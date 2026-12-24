@@ -134,10 +134,16 @@ pub fn guide(rel_pos: DVec3, rel_vel: DVec3, target_acc: DVec3) -> DVec3 {
     steer + sight * push
 }
 
-/// Lead for a railgun shot, in world space: direction and time of flight.
-pub fn rail_solution(shooter: &Ship, muzzle: DVec3, target: &Ship) -> Option<(DVec3, f64)> {
+/// Lead for a railgun shot at a system of the target, in world space: direction and time of
+/// flight.
+pub fn rail_solution(
+    shooter: &Ship,
+    muzzle: DVec3,
+    target: &Ship,
+    part: Option<ModuleKind>,
+) -> Option<(DVec3, f64)> {
     lead_direction(
-        target.pos - muzzle,
+        target.part_position(part) - muzzle,
         target.vel - shooter.vel,
         target.acc,
         SLUG_SPEED,
@@ -279,6 +285,9 @@ impl Battle {
             if enemy.team == ship.team || !enemy.is_effective() || distance > PDC_SHIP_RANGE {
                 continue;
             }
+            if !self.clear_line(muzzle, enemy.pos) {
+                continue;
+            }
             let lead = lead_direction(
                 enemy.pos - muzzle,
                 enemy.vel - ship.vel,
@@ -316,6 +325,7 @@ impl Battle {
             let aim = state.aim;
             state.cooldown = ship.spec.rail_reload;
             ship.slugs -= 1;
+            self.tallies[index].slugs_fired += 1;
             ship.heat += 0.045;
             let dir = ship.rot * self.rng.scatter(aim, spread);
             let pos = ship.to_world(mount.muzzle(aim));
@@ -369,6 +379,7 @@ impl Battle {
         ship.tubes[tube] = ship.spec.tube_reload;
         ship.launch_delay = 0.45;
         ship.torpedoes -= 1;
+        self.tallies[index].torpedoes_fired += 1;
         let nose = ship.rot * mount.axis;
         let pos = ship.to_world(mount.position);
         self.torpedoes.push(Torpedo {
@@ -449,7 +460,7 @@ impl Battle {
             torpedo.seek = self
                 .ships
                 .iter()
-                .filter(|ship| ship.team != torpedo.team && !ship.destroyed)
+                .filter(|ship| ship.team != torpedo.team && !ship.destroyed && !ship.withdrawn)
                 .filter(|ship| ship.pos.distance(torpedo.pos) < 25_000.0)
                 .min_by(|a, b| {
                     let a = a.pos.distance_squared(torpedo.pos);
@@ -460,7 +471,7 @@ impl Battle {
         let target = match torpedo.seek {
             Seek::Ship(id) => {
                 let ship = &self.ships[id.0];
-                if ship.destroyed {
+                if ship.destroyed || ship.withdrawn {
                     torpedo.seek = Seek::Lost;
                     None
                 } else {
@@ -479,9 +490,16 @@ impl Battle {
             && torpedo.age > TORPEDO_IGNITION
             && torpedo.delta_v > 0.0
         {
-            let offset = pos - torpedo.pos;
-            let mut command = guide(offset, vel - torpedo.vel, acc);
-            let distance = offset.length();
+            let distance = pos.distance(torpedo.pos);
+            // Rocks in the way are skirted before the terminal run.
+            let mut command = match self.detour(torpedo.pos, pos, 60.0) {
+                Some(way) => guide(
+                    way - torpedo.pos,
+                    vel * 0.2 - torpedo.vel * 0.9,
+                    DVec3::ZERO,
+                ),
+                None => guide(pos - torpedo.pos, vel - torpedo.vel, acc),
+            };
             if (900.0..8000.0).contains(&distance) {
                 // Weave to spoil the defenders' lead.
                 let side = torpedo.nose.any_orthonormal_vector();
@@ -504,9 +522,16 @@ impl Battle {
         if torpedo.age < TORPEDO_IGNITION {
             return false;
         }
+        if let Some((_, at)) = self.blocked_by(torpedo.prev_pos, torpedo.pos) {
+            self.events.push(Event::Detonation {
+                pos: torpedo.prev_pos.lerp(torpedo.pos, at),
+                vel: DVec3::ZERO,
+            });
+            return true;
+        }
         for index in 0..self.ships.len() {
             let ship = &self.ships[index];
-            if ship.team == torpedo.team {
+            if ship.team == torpedo.team || ship.withdrawn {
                 continue;
             }
             let from = torpedo.prev_pos - ship.prev_pos;

@@ -5,8 +5,9 @@
 
 use super::math::Box3;
 use bevy::math::DVec3;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Faction {
     Meridian,
     Vesper,
@@ -80,7 +81,7 @@ impl Faction {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ShipClass {
     Equinox,
     Twilight,
@@ -94,6 +95,10 @@ pub enum ShipClass {
     Prospector,
     Monsoon,
     Hive,
+    /// Unarmed ore carrier.
+    Hauler,
+    /// Armed depot; it turns but does not travel.
+    Depot,
 }
 
 impl ShipClass {
@@ -110,6 +115,24 @@ impl ShipClass {
         Self::Prospector,
         Self::Monsoon,
         Self::Hive,
+    ];
+
+    /// Combat classes plus the ones only missions use.
+    pub const EVERY: [Self; 14] = [
+        Self::Equinox,
+        Self::Twilight,
+        Self::Solstice,
+        Self::Zenith,
+        Self::Dagger,
+        Self::Stiletto,
+        Self::Halberd,
+        Self::Greatsword,
+        Self::Gravel,
+        Self::Prospector,
+        Self::Monsoon,
+        Self::Hive,
+        Self::Hauler,
+        Self::Depot,
     ];
 
     /// Classes of a faction, smallest first.
@@ -130,8 +153,8 @@ impl ShipClass {
     pub fn tier(self) -> u8 {
         match self {
             Self::Equinox | Self::Dagger | Self::Stiletto | Self::Gravel | Self::Prospector => 0,
-            Self::Twilight | Self::Solstice | Self::Halberd | Self::Monsoon => 1,
-            Self::Zenith | Self::Greatsword | Self::Hive => 2,
+            Self::Twilight | Self::Solstice | Self::Halberd | Self::Monsoon | Self::Hauler => 1,
+            Self::Zenith | Self::Greatsword | Self::Hive | Self::Depot => 2,
         }
     }
 }
@@ -280,6 +303,16 @@ impl Role {
             Self::Sensors => "Operador de sensores",
         }
     }
+
+    /// Department, which reads the same for anyone.
+    pub fn department(self) -> &'static str {
+        match self {
+            Self::Pilot => "pilotagem",
+            Self::Gunner => "artilharia",
+            Self::Engineer => "engenharia",
+            Self::Sensors => "sensores",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -346,6 +379,42 @@ pub struct ShipSpec {
 }
 
 impl ShipSpec {
+    pub fn names(&self) -> &'static [&'static str] {
+        match self.class {
+            ShipClass::Hauler => &[
+                "Boa Carga",
+                "Formiga",
+                "Frete Certo",
+                "Vagarosa",
+                "Dona Benta",
+                "Estrada Longa",
+            ],
+            ShipClass::Depot => &[
+                "Entreposto Nove",
+                "Porto Seco",
+                "Doca Alta",
+                "Posto Avançado",
+            ],
+            ShipClass::Equinox
+            | ShipClass::Twilight
+            | ShipClass::Solstice
+            | ShipClass::Zenith
+            | ShipClass::Dagger
+            | ShipClass::Stiletto
+            | ShipClass::Halberd
+            | ShipClass::Greatsword
+            | ShipClass::Gravel
+            | ShipClass::Prospector
+            | ShipClass::Monsoon
+            | ShipClass::Hive => self.faction.ship_names(),
+        }
+    }
+
+    /// Cargo ships neither fight nor take orders.
+    pub fn is_civilian(&self) -> bool {
+        self.class == ShipClass::Hauler
+    }
+
     /// Acceleration commanded by a throttle setting; see `Controls::throttle`.
     pub fn thrust_g(&self, throttle: f64) -> f64 {
         let cruise = throttle.clamp(0.0, 1.0);
@@ -475,6 +544,8 @@ pub fn spec(class: ShipClass) -> ShipSpec {
         ShipClass::Greatsword => greatsword(),
         ShipClass::Gravel => gravel(),
         ShipClass::Hive => hive(),
+        ShipClass::Hauler => hauler(),
+        ShipClass::Depot => depot(),
         ShipClass::Solstice => solstice(),
         ShipClass::Stiletto => stiletto(),
         ShipClass::Halberd => halberd(),
@@ -1409,6 +1480,154 @@ fn hive() -> ShipSpec {
     }
 }
 
+/// Ore carrier: a cab, a long truss of holds and one tired drive.
+fn hauler() -> ShipSpec {
+    let mut l = Layout::new();
+    l.hull([0.0, 1.0, -48.0], [7.0, 5.6, 8.0], 22.0);
+    l.hull([0.0, 0.0, -2.0], [2.6, 2.6, 38.0], 18.0);
+    l.hull([9.4, 0.0, -8.0], [5.4, 6.4, 24.0], 14.0);
+    l.hull([-9.4, 0.0, -8.0], [5.4, 6.4, 24.0], 14.0);
+    l.hull([0.0, 0.0, 42.0], [7.6, 7.6, 7.0], 22.0);
+    let bridge = l.module(K::Bridge, [0.0, 1.6, -50.0], [4.4, 3.0, 2.6]);
+    let quarters = l.module(K::Quarters, [0.0, 1.0, -43.6], [4.6, 3.2, 2.8]);
+    let engineering = l.module(K::Engineering, [0.0, 0.0, 37.6], [4.0, 4.0, 2.0]);
+    l.module(K::Reactor, [0.0, 0.0, 43.6], [4.6, 4.6, 4.0]);
+    l.module(K::Drive, [0.0, 0.0, 56.0], [6.2, 6.2, 6.4]);
+    l.mirrored(K::Tank, [8.4, 0.0, 25.0], [5.2, 5.2, 5.2]);
+    l.module(K::Sensors, [3.4, 8.8, -46.0], [1.0, 2.2, 1.0]);
+    l.mirrored(K::Thrusters, [8.0, 1.0, -52.0], [0.9, 0.9, 1.3]);
+    l.mirrored(K::Thrusters, [8.6, 0.0, 42.0], [0.9, 0.9, 1.3]);
+    l.mirrored(K::Radiator, [16.0, 6.6, 40.0], [7.0, 0.3, 6.0]);
+    l.pdc([0.0, 6.6, -47.0], [0.0, 1.0, 0.0]);
+    l.pdc([0.0, -7.6, 42.0], [0.0, -1.0, 0.1]);
+    l.crew(bridge, &[Pilot, Sensors, Gunner]);
+    l.crew(quarters, &[Pilot, Gunner]);
+    l.crew(engineering, &[Engineer, Engineer]);
+    ShipSpec {
+        class: ShipClass::Hauler,
+        faction: Faction::Rings,
+        name: "Carreta",
+        role: "Cargueiro de minério",
+        length: 124.0,
+        radius: 66.0,
+        cruise_g: 1.0,
+        max_g: 1.8,
+        strafe_g: 0.2,
+        turn_acceleration: 0.1,
+        turn_rate: 0.22,
+        delta_v: 18_000.0,
+        pdc_rounds: 1200,
+        rail_reload: 9.0,
+        rail_slugs: 0,
+        torpedoes: 0,
+        tube_reload: 9.0,
+        decoys: 6,
+        hull: l.hull,
+        modules: l.modules,
+        crew: l.crew,
+        pdcs: l.pdcs,
+        railguns: l.railguns,
+        tubes: l.tubes,
+    }
+}
+
+/// Armed depot: crew ring, ore racks and guns, with only thrusters to turn itself.
+fn depot() -> ShipSpec {
+    let mut l = Layout::new();
+    l.hull([0.0, 0.0, -52.0], [13.0, 12.0, 15.0], 110.0);
+    l.hull([0.0, 0.0, 2.0], [5.0, 5.0, 42.0], 70.0);
+    l.hull([17.0, 0.0, 16.0], [8.0, 9.0, 17.0], 60.0);
+    l.hull([-17.0, 0.0, 16.0], [8.0, 9.0, 17.0], 60.0);
+    l.hull([0.0, 0.0, 56.0], [15.0, 15.0, 14.0], 90.0);
+    l.hull([29.0, 0.0, -20.0], [4.2, 19.0, 5.0], 30.0);
+    l.hull([-29.0, 0.0, -20.0], [4.2, 19.0, 5.0], 30.0);
+    l.hull([0.0, 29.0, -20.0], [19.0, 4.2, 5.0], 30.0);
+    l.hull([0.0, -29.0, -20.0], [19.0, 4.2, 5.0], 30.0);
+    let bridge = l.module(K::Bridge, [0.0, 1.0, -56.0], [7.4, 5.4, 4.2]);
+    let quarters = l.module(K::Quarters, [0.0, 0.0, -44.0], [8.0, 6.4, 5.0]);
+    let engineering = l.module(K::Engineering, [0.0, 0.0, 46.0], [7.4, 7.4, 3.4]);
+    l.module(K::Reactor, [0.0, 0.0, 59.0], [8.0, 8.0, 7.6]);
+    l.module(K::Tank, [0.0, 14.0, 16.0], [8.4, 8.4, 8.4]);
+    l.module(K::Tank, [0.0, -14.0, 16.0], [8.4, 8.4, 8.4]);
+    l.mirrored(K::Magazine, [17.0, 0.0, 18.0], [4.0, 4.0, 6.0]);
+    l.module(K::Sensors, [7.0, 16.0, -50.0], [2.0, 4.4, 2.0]);
+    l.mirrored(K::Thrusters, [14.4, 0.0, -60.0], [1.4, 1.4, 2.0]);
+    l.mirrored(K::Thrusters, [16.4, 0.0, 60.0], [1.4, 1.4, 2.0]);
+    l.mirrored(K::Radiator, [30.0, 14.0, 56.0], [13.0, 0.45, 12.0]);
+    l.mirrored(K::Radiator, [30.0, -14.0, 56.0], [13.0, 0.45, 12.0]);
+    l.railgun(
+        [0.0, 12.6, -50.0],
+        [2.6, 2.2, 4.0],
+        [0.0, 15.6, -50.0],
+        120.0,
+    );
+    l.railgun(
+        [0.0, -12.6, -50.0],
+        [2.6, 2.2, 4.0],
+        [0.0, -15.6, -50.0],
+        120.0,
+    );
+    l.railgun([0.0, 15.6, 52.0], [2.6, 2.2, 4.0], [0.0, 18.6, 52.0], 120.0);
+    l.railgun(
+        [0.0, -15.6, 52.0],
+        [2.6, 2.2, 4.0],
+        [0.0, -18.6, 52.0],
+        120.0,
+    );
+    for x in [14.0, 20.0, -14.0, -20.0] {
+        l.tube(
+            [x, 5.0, 4.0],
+            [0.9, 0.9, 5.0],
+            [x, 5.0, -1.4],
+            [0.0, 0.0, -1.0],
+        );
+    }
+    for z in [-58.0, -46.0] {
+        l.pdc([13.0, 4.0, z], [1.0, 0.2, 0.0]);
+        l.pdc([-13.0, 4.0, z], [-1.0, 0.2, 0.0]);
+    }
+    for x in [1.0, -1.0] {
+        l.pdc([x * 25.0, 0.0, 22.0], [x, 0.0, 0.0]);
+        l.pdc([x * 15.0, 0.0, 50.0], [x, 0.0, 0.1]);
+        l.pdc([x * 6.0, -15.0, 60.0], [x * 0.2, -1.0, 0.2]);
+        l.pdc([x * 6.0, 15.0, 62.0], [x * 0.2, 1.0, 0.2]);
+    }
+    l.crew(bridge, &[Pilot, Gunner, Sensors, Gunner, Pilot, Sensors]);
+    l.crew(
+        quarters,
+        &[
+            Gunner, Engineer, Gunner, Engineer, Pilot, Gunner, Gunner, Sensors,
+        ],
+    );
+    l.crew(engineering, &[Engineer; 8]);
+    ShipSpec {
+        class: ShipClass::Depot,
+        faction: Faction::Rings,
+        name: "Entreposto",
+        role: "Estação armada",
+        length: 146.0,
+        radius: 84.0,
+        cruise_g: 0.02,
+        max_g: 0.04,
+        strafe_g: 0.05,
+        turn_acceleration: 0.05,
+        turn_rate: 0.12,
+        delta_v: 2_000.0,
+        pdc_rounds: 4000,
+        rail_reload: 7.5,
+        rail_slugs: 240,
+        torpedoes: 40,
+        tube_reload: 8.0,
+        decoys: 10,
+        hull: l.hull,
+        modules: l.modules,
+        crew: l.crew,
+        pdcs: l.pdcs,
+        railguns: l.railguns,
+        tubes: l.tubes,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1443,7 +1662,7 @@ mod tests {
 
     #[test]
     fn vital_modules_sit_behind_armor() {
-        for class in ShipClass::ALL {
+        for class in ShipClass::EVERY {
             let ship = spec(class);
             for module in &ship.modules {
                 let exposed = module.kind.is_external() || module.kind == K::Tank;
@@ -1462,7 +1681,7 @@ mod tests {
 
     #[test]
     fn crew_sits_inside_the_assigned_station() {
-        for class in ShipClass::ALL {
+        for class in ShipClass::EVERY {
             let ship = spec(class);
             for member in &ship.crew {
                 let station = ship.modules[member.station].shape;

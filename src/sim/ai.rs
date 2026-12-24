@@ -8,8 +8,28 @@ use super::spec::ModuleKind;
 use super::{Battle, ShipId};
 use bevy::math::DVec3;
 
+/// Standing instruction from the squadron leader.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum Order {
+    /// Pick targets and distance freely.
+    #[default]
+    Free,
+    Focus(ShipId),
+    /// Stay close to a ship and engage whatever threatens it.
+    Cover(ShipId),
+    /// Leave the fight.
+    Withdraw,
+    /// Fly along a direction and leave when possible; for cargo ships.
+    Transit(DVec3),
+}
+
 #[derive(Debug, Clone)]
 pub struct Pilot {
+    pub order: Order,
+    /// Never gives up, whatever the damage; for ships defending their home.
+    pub stands_ground: bool,
+    /// System this captain likes to shoot at.
+    favourite: Option<ModuleKind>,
     /// 0 is a conscript, 1 is a veteran.
     skill: f64,
     rng: Rng,
@@ -30,6 +50,9 @@ impl Pilot {
         Self {
             skill,
             rng: Rng::new(seed),
+            order: Order::Free,
+            stands_ground: false,
+            favourite: preferred_part(skill, seed),
             target: None,
             burning: false,
             jink: DVec3::ZERO,
@@ -40,6 +63,10 @@ impl Pilot {
             aim_error: DVec3::ZERO,
             aim_left: 0.0,
         }
+    }
+
+    pub fn is_civilian(&self) -> bool {
+        matches!(self.order, Order::Transit(_))
     }
 
     pub fn think(&mut self, battle: &Battle, id: ShipId, dt: f64) -> Controls {
@@ -62,7 +89,36 @@ impl Pilot {
         if let Core::Breaching(left) = me.core {
             controls.eject_core = left < 9.0 - 5.0 * self.skill;
         }
-        self.target = pick_target(battle, me, self.target);
+        match self.order {
+            Order::Withdraw => return self.flee(battle, me, controls),
+            Order::Transit(way) => {
+                controls.pdc_mode = PdcMode::Defend;
+                controls.heading = steer_clear(battle, me, way);
+                controls.throttle = if me.forward().dot(controls.heading) > 0.9 {
+                    1.0
+                } else {
+                    0.0
+                };
+                controls.retreat = true;
+                let danger = battle
+                    .inbound(me.id)
+                    .first()
+                    .map_or(f64::INFINITY, |(_, t)| *t);
+                controls.drop_decoy = danger < 5.0;
+                return controls;
+            }
+            Order::Free | Order::Focus(_) | Order::Cover(_) => {}
+        }
+        if me.is_broken() && !self.stands_ground && me.output(ModuleKind::Drive) > 0.0 {
+            return self.flee(battle, me, controls);
+        }
+        self.target = match self.order {
+            Order::Focus(target) if battle.ship(target).is_effective() => Some(target),
+            Order::Cover(ward) => nearest_threat(battle, battle.ship(ward)),
+            Order::Free | Order::Focus(_) | Order::Withdraw | Order::Transit(_) => {
+                pick_target(battle, me, self.target)
+            }
+        };
         let Some(target) = self.target else {
             return controls;
         };
@@ -80,8 +136,24 @@ impl Pilot {
         let preferred = (me.spec.length * 52.0).clamp(2_600.0, 9_000.0);
         let approach = ((distance - preferred) * 0.055).clamp(-220.0, 520.0);
         let tangent = (self.side - sight * self.side.dot(sight)).normalize_or(DVec3::Y);
-        let wanted = sight * approach + tangent * 140.0;
-        let correction = wanted - (me.vel - enemy.vel);
+        let mut wanted = sight * approach + tangent * 140.0;
+        let mut frame = enemy.vel;
+        if let Order::Cover(ward) = self.order {
+            let ward = battle.ship(ward);
+            let gap = ward.pos - me.pos;
+            if gap.length() > 2200.0 {
+                // Closing up comes before position against the enemy.
+                wanted = gap * 0.09;
+                wanted = wanted.clamp_length_max(420.0);
+                frame = ward.vel;
+            }
+        }
+        // Without a line of fire, go around whatever is in the way.
+        if let Some(way) = battle.detour(me.pos, enemy.pos, me.spec.radius + 160.0) {
+            wanted = (way - me.pos).normalize_or(sight) * 260.0;
+            frame = DVec3::ZERO;
+        }
+        let correction = wanted - (me.vel - frame);
         let error = correction.length();
         // Ships with a fixed gun must stop burning and face the enemy when it is loaded.
         let loaded = me.railguns.first().is_some_and(|gun| gun.cooldown < 1.6);
@@ -91,7 +163,7 @@ impl Pilot {
 
         let aim = me.spec.railguns.first().and_then(|mount| {
             let muzzle = me.to_world(mount.position);
-            rail_solution(me, muzzle, enemy)
+            rail_solution(me, muzzle, enemy, self.favourite)
         });
         if self.burning {
             controls.heading = correction / error;
@@ -126,7 +198,10 @@ impl Pilot {
         if let Some((dir, flight)) = aim {
             controls.rail_aim = Some((dir + self.aim_error).normalize());
             // Green crews hold fire until the shot is easy.
-            controls.fire_rail = flight < 0.9 + 1.5 * self.skill && me.heat < 0.9;
+            controls.aim_part = self.favourite;
+            controls.fire_rail = flight < 0.9 + 1.5 * self.skill
+                && me.heat < 0.9
+                && battle.clear_line(me.pos, enemy.pos);
         }
         let in_reach = distance < 45_000.0 && enemy.is_effective();
         if self.salvo_wait <= 0.0 && in_reach && me.torpedoes > 0 {
@@ -135,8 +210,47 @@ impl Pilot {
         }
         controls.fire_torpedo = self.salvo_left > 0.0;
         controls.drop_decoy = danger < 3.0 + 3.0 * self.skill && threats.len() > 1;
+        // Terrain beats everything: nothing else matters after hitting a rock.
+        let clear = steer_clear(battle, me, controls.heading);
+        if clear != controls.heading {
+            controls.heading = clear;
+            controls.throttle = if me.forward().dot(clear) > 0.8 {
+                1.0
+            } else {
+                0.0
+            };
+        }
         let exposed = danger < 6.0 || distance < 4000.0;
         controls.radiators_out = !exposed || me.heat > 0.75;
+        controls
+    }
+
+    /// Runs from the closest enemy, still shooting down whatever follows.
+    fn flee(&mut self, battle: &Battle, me: &Ship, mut controls: Controls) -> Controls {
+        let Some(hunter) = nearest_threat(battle, me) else {
+            controls.retreat = true;
+            return controls;
+        };
+        let away = (me.pos - battle.ship(hunter).pos).normalize_or(DVec3::Y);
+        controls.target = Some(hunter);
+        controls.retreat = true;
+        controls.heading = steer_clear(battle, me, away);
+        let aligned = me.forward().dot(controls.heading) > 0.9;
+        controls.throttle = match (aligned, me.strain < 0.6) {
+            (true, true) => 2.0,
+            (true, false) => 1.0,
+            (false, _) => 0.0,
+        };
+        controls.strafe = self.jink;
+        let danger = battle
+            .inbound(me.id)
+            .first()
+            .map_or(f64::INFINITY, |(_, t)| *t);
+        controls.drop_decoy = danger < 5.0;
+        controls.fire_torpedo = me.torpedoes > 0 && self.salvo_wait <= 0.0;
+        if self.salvo_wait <= -3.0 {
+            self.salvo_wait = 20.0;
+        }
         controls
     }
 
@@ -164,6 +278,59 @@ impl Pilot {
     }
 }
 
+/// Better crews go for what ends a fight; green ones shoot at the middle of the silhouette.
+fn preferred_part(skill: f64, seed: u64) -> Option<ModuleKind> {
+    if skill < 0.45 {
+        return None;
+    }
+    [
+        None,
+        Some(ModuleKind::Drive),
+        Some(ModuleKind::Railgun),
+        Some(ModuleKind::Reactor),
+    ][(seed % 4) as usize]
+}
+
+fn nearest_threat(battle: &Battle, me: &Ship) -> Option<ShipId> {
+    battle
+        .ships
+        .iter()
+        .filter(|ship| ship.team != me.team && ship.is_effective())
+        .min_by(|a, b| {
+            let range = |ship: &Ship| ship.pos.distance_squared(me.pos);
+            range(a).total_cmp(&range(b))
+        })
+        .map(|ship| ship.id)
+}
+
+/// The heading asked for, or one that slides past a rock or ship on a collision course.
+fn steer_clear(battle: &Battle, me: &Ship, heading: DVec3) -> DVec3 {
+    let margin = me.spec.radius + 140.0;
+    let ahead = me.pos + me.vel * 9.0;
+    if let Some(way) = battle.detour(me.pos, ahead, margin) {
+        // Push sideways; the speed already carries the ship forward.
+        let sideways = way - me.pos;
+        let along = me.vel.normalize_or(heading);
+        return (sideways - along * sideways.dot(along)).normalize_or(heading);
+    }
+    for other in &battle.ships {
+        if other.id == me.id || other.withdrawn {
+            continue;
+        }
+        let offset = me.pos - other.pos;
+        let drift = me.vel - other.vel;
+        let time = -offset.dot(drift) / drift.length_squared().max(1.0);
+        if !(0.0..5.0).contains(&time) {
+            continue;
+        }
+        let miss = offset + drift * time;
+        if miss.length() < me.spec.radius + other.spec.radius + 40.0 {
+            return miss.normalize_or(DVec3::Y);
+        }
+    }
+    heading
+}
+
 fn pick_target(battle: &Battle, me: &Ship, current: Option<ShipId>) -> Option<ShipId> {
     let mut best: Option<(f64, ShipId)> = None;
     for enemy in &battle.ships {
@@ -182,6 +349,13 @@ fn pick_target(battle: &Battle, me: &Ship, current: Option<ShipId>) -> Option<Sh
             .filter(|ship| ship.controls.target == Some(enemy.id))
             .count();
         cost *= 1.0 + 0.2 * shared as f64;
+        // Cargo is what raiders came for.
+        if enemy.spec.is_civilian() {
+            cost *= 0.55;
+        }
+        if enemy.controls.retreat && !enemy.spec.is_civilian() {
+            cost *= 1.8;
+        }
         if enemy.output(ModuleKind::Drive) <= 0.0 {
             cost *= 1.4;
         }

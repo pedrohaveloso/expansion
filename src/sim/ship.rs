@@ -1,11 +1,70 @@
 //! One ship: flight, crew, power, heat and damage control. No hit points anywhere: a ship is
 //! the sum of its modules and the people running them.
 
+use super::damage::Weapon;
 use super::math::{G, Rng, look_rotation};
+use super::mission::Fate;
 use super::spec::{ModuleKind, Role, ShipSpec};
-use super::{Event, ShipId};
+use super::{Event, Loss, ShipId};
 use bevy::math::{DQuat, DVec3};
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
+
+const SURNAMES: [&str; 53] = [
+    "Rocha",
+    "Okafor",
+    "Lindqvist",
+    "Amaral",
+    "Tanaka",
+    "Moreau",
+    "Siqueira",
+    "Haddad",
+    "Novak",
+    "Prates",
+    "Iyer",
+    "Castelo",
+    "Bjarne",
+    "Quispe",
+    "Duarte",
+    "Zhou",
+    "Farias",
+    "Mbeki",
+    "Ivanova",
+    "Teixeira",
+    "Kowal",
+    "Braga",
+    "Nakano",
+    "Salgado",
+    "Petrov",
+    "Lacerda",
+    "Adeyemi",
+    "Fontes",
+    "Rasmus",
+    "Vilela",
+    "Osei",
+    "Marchetti",
+    "Pimentel",
+    "Sato",
+    "Guerra",
+    "Halloran",
+    "Bastos",
+    "Yilmaz",
+    "Campos",
+    "Dvorak",
+    "Nogueira",
+    "Achebe",
+    "Serrano",
+    "Lund",
+    "Paiva",
+    "Rahman",
+    "Torquato",
+    "Weiss",
+    "Jardim",
+    "Maliki",
+    "Estrela",
+    "Costa",
+    "Brandt",
+];
 
 /// Seconds of battery after the reactor goes dark.
 pub const BATTERY_SECONDS: f64 = 150.0;
@@ -55,7 +114,7 @@ impl Module {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Health {
     Fit,
     Wounded,
@@ -64,6 +123,7 @@ pub enum Health {
 
 #[derive(Debug, Clone)]
 pub struct CrewMember {
+    pub name: String,
     pub role: Role,
     pub station: usize,
     pub position: DVec3,
@@ -88,6 +148,16 @@ pub enum PdcMode {
     Hold,
 }
 
+/// What engineers fix first when several things are broken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RepairFocus {
+    #[default]
+    Balanced,
+    Mobility,
+    Weapons,
+    Survival,
+}
+
 /// What the pilot, human or not, is asking for.
 #[derive(Debug, Clone)]
 #[expect(
@@ -104,6 +174,8 @@ pub struct Controls {
     /// Ship-space manoeuvring thrust, each axis in -1..=1.
     pub strafe: DVec3,
     pub target: Option<ShipId>,
+    /// System of the target to aim at; its centre when `None`.
+    pub aim_part: Option<ModuleKind>,
     /// World direction railguns should point along.
     pub rail_aim: Option<DVec3>,
     pub fire_rail: bool,
@@ -116,6 +188,9 @@ pub struct Controls {
     /// Cabin open to vacuum: no fires, slower repairs.
     pub vented: bool,
     pub eject_core: bool,
+    /// Leaving the fight: the ship is gone once it is far enough from every enemy.
+    pub retreat: bool,
+    pub repair_focus: RepairFocus,
 }
 
 impl Default for Controls {
@@ -126,6 +201,7 @@ impl Default for Controls {
             throttle: 0.0,
             strafe: DVec3::ZERO,
             target: None,
+            aim_part: None,
             rail_aim: None,
             fire_rail: false,
             fire_torpedo: false,
@@ -135,6 +211,8 @@ impl Default for Controls {
             radiators_out: true,
             vented: true,
             eject_core: false,
+            retreat: false,
+            repair_focus: RepairFocus::Balanced,
         }
     }
 }
@@ -192,11 +270,21 @@ pub struct Ship {
     pub radiators: f64,
     pub core: Core,
     pub destroyed: bool,
+    /// Left the area under its own power.
+    pub withdrawn: bool,
+    /// Who hit this ship last, and with what.
+    pub last_hit: Option<(ShipId, Weapon)>,
     /// Drive output in the last step, 0..=1 of the structural maximum.
     pub burn: f64,
     pub controls: Controls,
     /// Turning effort of the last step in ship space, each axis relative to full authority.
     pub torque: DVec3,
+    /// Accuracy gained with experience; 1 for a new crew.
+    pub drill: f64,
+    /// Multiplier on repair work.
+    pub workshop: f64,
+    /// Set by whatever destroyed the ship.
+    pub lost_to: Option<Loss>,
     helm_vacant: f64,
 }
 
@@ -214,7 +302,11 @@ impl Ship {
         let crew = spec
             .crew
             .iter()
-            .map(|member| CrewMember {
+            .enumerate()
+            .map(|(seat, member)| CrewMember {
+                // Strides of a prime keep one crew from repeating a name.
+                name: SURNAMES[(id.0 * 17 + seat * 7 + usize::from(team) * 29) % SURNAMES.len()]
+                    .into(),
                 role: member.role,
                 station: member.station,
                 position: member.position,
@@ -268,9 +360,14 @@ impl Ship {
             radiators: 1.0,
             core: Core::Online,
             destroyed: false,
+            withdrawn: false,
+            last_hit: None,
             burn: 0.0,
             controls: Controls::default(),
             torque: DVec3::ZERO,
+            drill: 1.0,
+            workshop: 1.0,
+            lost_to: None,
             helm_vacant: 0.0,
             spec,
         }
@@ -349,7 +446,7 @@ impl Ship {
     pub fn fire_control(&self) -> f64 {
         let crew = 0.35 + 0.65 * self.role_strength(Role::Gunner);
         let eyes = 0.4 + 0.6 * self.output(ModuleKind::Sensors);
-        crew * eyes * (1.0 - 0.5 * self.strain.min(1.0))
+        crew * eyes * self.drill * (1.0 - 0.5 * self.strain.min(1.0))
     }
 
     pub fn can_steer(&self) -> bool {
@@ -358,7 +455,7 @@ impl Ship {
 
     /// Whether the ship can still influence the battle.
     pub fn is_effective(&self) -> bool {
-        if self.destroyed || self.alive_crew() == 0 {
+        if self.destroyed || self.withdrawn || self.alive_crew() == 0 {
             return false;
         }
         let drive = self.main_power() * self.output(ModuleKind::Drive) > 0.0 && self.delta_v > 0.0;
@@ -369,6 +466,65 @@ impl Ship {
             && self.output(ModuleKind::Tube) > 0.0
             && self.output(ModuleKind::Magazine) > 0.0;
         drive || guns || tubes
+    }
+
+    /// Why a ship that is no longer effective got that way.
+    pub fn fate(&self) -> Fate {
+        if self.withdrawn {
+            Fate::Withdrew
+        } else if let Some(cause) = self.lost_to {
+            match cause {
+                Loss::Reactor => Fate::ReactorExploded,
+                Loss::Magazine => Fate::MagazineExploded,
+                Loss::Collision => Fate::Collision,
+            }
+        } else if self.alive_crew() == 0 {
+            Fate::CrewLost
+        } else {
+            Fate::Disabled
+        }
+    }
+
+    /// World position of a system worth aiming at; the ship's centre when it is gone.
+    pub fn part_position(&self, part: Option<ModuleKind>) -> DVec3 {
+        let index = part.and_then(|kind| {
+            self.spec
+                .modules_of(kind)
+                .find(|&index| self.modules[index].integrity > 0.0)
+        });
+        index.map_or(self.pos, |index| {
+            self.to_world(self.spec.modules[index].shape.center)
+        })
+    }
+
+    /// Whether the captain should think about saving the crew instead of fighting on.
+    pub fn is_broken(&self) -> bool {
+        let guns = self.output(ModuleKind::Railgun) > 0.0 && self.slugs > 0;
+        let tubes = self.output(ModuleKind::Tube) > 0.0
+            && self.output(ModuleKind::Magazine) > 0.0
+            && self.torpedoes > 0;
+        let toothless = !(guns || tubes || self.spec.is_civilian());
+        toothless || self.alive_crew() * 3 < self.crew.len()
+    }
+
+    /// Restocks a share of every consumable and patches what can still be patched.
+    pub fn resupply(&mut self, share: f64) {
+        if self.destroyed {
+            return;
+        }
+        let top_up = |now: u32, full: u32| full.min(now + (f64::from(full) * share).ceil() as u32);
+        self.slugs = top_up(self.slugs, self.spec.rail_slugs);
+        self.torpedoes = top_up(self.torpedoes, self.spec.torpedoes);
+        self.decoys = top_up(self.decoys, self.spec.decoys);
+        for pdc in &mut self.pdcs {
+            pdc.ammo = top_up(pdc.ammo, self.spec.pdc_rounds);
+        }
+        self.delta_v = (self.delta_v + self.spec.delta_v * share).min(self.spec.delta_v);
+        for module in &mut self.modules {
+            if module.integrity > 0.0 {
+                module.integrity = (module.integrity + share * 0.6).min(1.0);
+            }
+        }
     }
 
     pub fn step(&mut self, dt: f64, rng: &mut Rng, events: &mut Vec<Event>) {
@@ -403,9 +559,10 @@ impl Ship {
                     events.push(Event::CoreEjected { ship: self.id });
                 } else if left <= dt {
                     self.destroyed = true;
+                    self.lost_to = Some(Loss::Reactor);
                     events.push(Event::ShipDestroyed {
                         ship: self.id,
-                        cause: ModuleKind::Reactor,
+                        cause: Loss::Reactor,
                     });
                 } else {
                     self.core = Core::Breaching(left - dt);
@@ -469,6 +626,7 @@ impl Ship {
         member.health = next;
         events.push(Event::CrewHurt {
             ship: self.id,
+            member: index,
             role: member.role,
             health: next,
         });
@@ -573,7 +731,7 @@ impl Ship {
         let workshop = 0.4 + 0.6 * self.output(ModuleKind::Engineering);
         let pressure = 0.6 + 0.4 * self.atmosphere;
         let load = (1.0 - (self.acc.length() / G - 3.0).max(0.0) * 0.25).max(0.0);
-        let mut effort = engineers * workshop * pressure * load;
+        let mut effort = engineers * workshop * pressure * load * self.workshop;
 
         for index in 0..self.modules.len() {
             if self.modules[index].fire <= 0.0 {
@@ -601,7 +759,7 @@ impl Ship {
             .filter(|(_, m)| m.integrity < 0.7 && m.fire <= 0.0)
             .filter(|(_, m)| m.integrity > 0.0 || !m.kind.is_external())
             .filter(|(_, m)| m.kind != ModuleKind::Reactor || m.integrity > 0.0)
-            .min_by_key(|(_, m)| repair_priority(m.kind))
+            .min_by_key(|(_, m)| repair_priority(m.kind, self.controls.repair_focus))
             .map(|(index, _)| index);
         if let Some(index) = job
             && effort > 0.0
@@ -662,9 +820,10 @@ impl Ship {
                 self.torpedoes -= self.torpedoes / magazines;
                 if rng.chance(0.65 * loaded) {
                     self.destroyed = true;
+                    self.lost_to = Some(Loss::Magazine);
                     events.push(Event::ShipDestroyed {
                         ship: self.id,
-                        cause: ModuleKind::Magazine,
+                        cause: Loss::Magazine,
                     });
                 }
             }
@@ -684,8 +843,30 @@ impl Ship {
     }
 }
 
-fn repair_priority(kind: ModuleKind) -> u8 {
-    match kind {
+fn repair_priority(kind: ModuleKind, focus: RepairFocus) -> u8 {
+    let favoured = match focus {
+        RepairFocus::Balanced => false,
+        RepairFocus::Mobility => matches!(
+            kind,
+            ModuleKind::Drive | ModuleKind::Thrusters | ModuleKind::Tank | ModuleKind::Bridge
+        ),
+        RepairFocus::Weapons => matches!(
+            kind,
+            ModuleKind::Railgun
+                | ModuleKind::Pdc
+                | ModuleKind::Tube
+                | ModuleKind::Magazine
+                | ModuleKind::Sensors
+        ),
+        RepairFocus::Survival => matches!(
+            kind,
+            ModuleKind::Reactor
+                | ModuleKind::Radiator
+                | ModuleKind::Quarters
+                | ModuleKind::Engineering
+        ),
+    };
+    let rank = match kind {
         ModuleKind::Reactor => 0,
         ModuleKind::Drive => 1,
         ModuleKind::Bridge => 2,
@@ -699,7 +880,8 @@ fn repair_priority(kind: ModuleKind) -> u8 {
         ModuleKind::Engineering => 10,
         ModuleKind::Radiator => 11,
         ModuleKind::Quarters => 12,
-    }
+    };
+    if favoured { rank } else { rank + 20 }
 }
 
 #[cfg(test)]
@@ -848,6 +1030,36 @@ mod tests {
         run(&mut open, 60.0);
         run(&mut folded, 60.0);
         assert!(folded.heat > open.heat * 1.5);
+    }
+
+    #[test]
+    fn engineers_follow_the_repair_focus() {
+        for (focus, first) in [
+            (RepairFocus::Mobility, ModuleKind::Drive),
+            (RepairFocus::Weapons, ModuleKind::Railgun),
+            (RepairFocus::Survival, ModuleKind::Engineering),
+        ] {
+            let mut ship = ship(ShipClass::Equinox);
+            ship.controls.repair_focus = focus;
+            for module in &mut ship.modules {
+                if matches!(
+                    module.kind,
+                    ModuleKind::Drive | ModuleKind::Railgun | ModuleKind::Engineering
+                ) {
+                    module.integrity = 0.4;
+                }
+            }
+            run(&mut ship, 3.0);
+            for module in &ship.modules {
+                let fixed = module.integrity > 0.4 && module.integrity < 0.9;
+                assert_eq!(
+                    fixed,
+                    module.kind == first,
+                    "{focus:?} worked on {:?}",
+                    module.kind
+                );
+            }
+        }
     }
 
     #[test]

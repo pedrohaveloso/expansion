@@ -2,24 +2,39 @@
 
 pub mod ai;
 pub mod damage;
+pub mod field;
 pub mod math;
+pub mod mission;
 pub mod ordnance;
+pub mod scenario;
 pub mod ship;
 pub mod spec;
 
 use ai::Pilot;
 use bevy::math::DVec3;
 use damage::{Impact, Penetrator, Weapon, strike};
+use field::Rock;
 use math::{Rng, closest_approach};
+use mission::{Director, Fate, Objective, Tally};
 use ordnance::{Decoy, Round, Seek, Torpedo};
 use ship::{Health, ModuleState, Ship};
-use spec::{ModuleKind, Role, ShipClass, spec};
+use spec::{ModuleKind, Role, ShipClass, ShipSpec, spec};
 use std::sync::Arc;
 
 pub const DT: f64 = 1.0 / 60.0;
+/// Distance from every enemy at which a retreating ship gets away, metres.
+pub const ESCAPE_RANGE: f64 = 22_000.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ShipId(pub usize);
+
+/// What finished off a hull.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Loss {
+    Reactor,
+    Magazine,
+    Collision,
+}
 
 #[derive(Debug, Clone)]
 pub enum Event {
@@ -61,6 +76,7 @@ pub enum Event {
     },
     CrewHurt {
         ship: ShipId,
+        member: usize,
         role: Role,
         health: Health,
     },
@@ -79,7 +95,28 @@ pub enum Event {
     },
     ShipDestroyed {
         ship: ShipId,
-        cause: ModuleKind,
+        cause: Loss,
+    },
+    /// Something struck a rock.
+    RockHit {
+        pos: DVec3,
+        weapon: Weapon,
+    },
+    Collision {
+        ship: ShipId,
+        speed: f64,
+    },
+    /// A ship left the fight, one way or another.
+    Defeated {
+        ship: ShipId,
+        fate: Fate,
+        by: Option<(ShipId, Weapon)>,
+    },
+    Reinforcements {
+        team: u8,
+    },
+    Wave {
+        number: u32,
     },
 }
 
@@ -90,13 +127,18 @@ pub enum Verdict {
     Draw,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Battle {
     pub time: f64,
     pub ships: Vec<Ship>,
     pub rounds: Vec<Round>,
     pub torpedoes: Vec<Torpedo>,
     pub decoys: Vec<Decoy>,
+    pub rocks: Vec<Rock>,
+    pub objective: Objective,
+    pub director: Director,
+    /// One per ship, same order.
+    pub tallies: Vec<Tally>,
     /// Filled by `step`; the caller drains it.
     pub events: Vec<Event>,
     pilots: Vec<Option<Pilot>>,
@@ -113,6 +155,10 @@ impl Battle {
             rounds: Vec::new(),
             torpedoes: Vec::new(),
             decoys: Vec::new(),
+            rocks: Vec::new(),
+            objective: Objective::default(),
+            director: Director::default(),
+            tallies: Vec::new(),
             events: Vec::new(),
             pilots: Vec::new(),
             rng: Rng::new(seed),
@@ -138,9 +184,9 @@ impl Battle {
                 let pos = outward * radius
                     + beam * (slot * 900.0 + battle.rng.range(-80.0, 80.0))
                     + DVec3::Y * (slot.abs() * 260.0 + battle.rng.range(-150.0, 150.0));
-                let faction = spec(class).faction;
-                let names = faction.ship_names();
-                let used = &mut named[faction as usize];
+                let spec = spec(class);
+                let names = spec.names();
+                let used = &mut named[spec.faction as usize];
                 let name = names[*used % names.len()].to_string();
                 *used += 1;
                 let pilot = Pilot::new(skill, battle.rng.next_u64());
@@ -161,10 +207,23 @@ impl Battle {
         pos: DVec3,
         pilot: Option<Pilot>,
     ) -> ShipId {
+        self.enlist(spec(class), name, team, pos, pilot)
+    }
+
+    /// Like `add_ship`, for hulls that were modified after leaving the yard.
+    pub fn enlist(
+        &mut self,
+        spec: ShipSpec,
+        name: String,
+        team: u8,
+        pos: DVec3,
+        pilot: Option<Pilot>,
+    ) -> ShipId {
         let id = ShipId(self.ships.len());
         self.ships
-            .push(Ship::new(id, Arc::new(spec(class)), name, team, pos));
+            .push(Ship::new(id, Arc::new(spec), name, team, pos));
         self.pilots.push(pilot);
+        self.tallies.push(Tally::default());
         id
     }
 
@@ -175,19 +234,6 @@ impl Battle {
 
     pub fn ship(&self, id: ShipId) -> &Ship {
         &self.ships[id.0]
-    }
-
-    /// The battle ends when at most one side can still fight.
-    pub fn verdict(&self) -> Verdict {
-        let mut standing = None;
-        for ship in self.ships.iter().filter(|ship| ship.is_effective()) {
-            match standing {
-                None => standing = Some(ship.team),
-                Some(team) if team == ship.team => {}
-                Some(_) => return Verdict::Ongoing,
-            }
-        }
-        standing.map_or(Verdict::Draw, Verdict::Won)
     }
 
     pub fn step(&mut self) {
@@ -205,15 +251,53 @@ impl Battle {
                 ship.spin += self.rng.direction() * 0.25;
             }
         }
+        self.step_retreats();
+        self.step_collisions();
         self.step_decoys();
         self.step_torpedoes();
         self.step_rounds();
         // Last, so whatever is fired starts exactly at this step's muzzle position.
         for index in 0..self.ships.len() {
-            if !self.ships[index].destroyed {
+            if !self.ships[index].destroyed && !self.ships[index].withdrawn {
                 self.step_weapons(index);
             }
         }
+        self.settle_accounts();
+        self.step_director();
+    }
+
+    /// A ship that is retreating and has opened enough distance is out of the battle.
+    fn step_retreats(&mut self) {
+        for index in 0..self.ships.len() {
+            let ship = &self.ships[index];
+            if ship.controls.retreat
+                && ship.is_effective()
+                && self.pursuit(ShipId(index)) > ESCAPE_RANGE
+            {
+                self.ships[index].withdrawn = true;
+            }
+        }
+    }
+
+    /// Every ship of a side that can still fly leaves at once.
+    pub fn concede(&mut self, team: u8) {
+        for ship in self.ships.iter_mut().filter(|ship| ship.team == team) {
+            let drive = ship.main_power() * ship.output(ModuleKind::Drive);
+            if ship.is_effective() && drive > 0.0 {
+                ship.withdrawn = true;
+            }
+        }
+        self.settle_accounts();
+    }
+
+    /// Distance to the closest enemy that can still give chase.
+    pub fn pursuit(&self, id: ShipId) -> f64 {
+        let ship = self.ship(id);
+        self.ships
+            .iter()
+            .filter(|other| other.team != ship.team && other.is_effective())
+            .map(|other| other.pos.distance(ship.pos))
+            .fold(f64::INFINITY, f64::min)
     }
 
     fn step_weapons(&mut self, index: usize) {
@@ -256,6 +340,13 @@ impl Battle {
 
     /// Resolves collisions of one round during the current step.
     fn round_hits(&mut self, round: &Round) -> bool {
+        if let Some((_, at)) = self.blocked_by(round.prev_pos, round.pos) {
+            self.events.push(Event::RockHit {
+                pos: round.prev_pos.lerp(round.pos, at),
+                weapon: round.weapon,
+            });
+            return true;
+        }
         for torpedo in &mut self.torpedoes {
             if torpedo.team == round.team || torpedo.hits_left == 0 {
                 continue;
@@ -271,12 +362,17 @@ impl Battle {
                     Weapon::Slug => 0,
                     Weapon::Pdc | Weapon::Torpedo | Weapon::Fragment => torpedo.hits_left - 1,
                 };
+                if torpedo.hits_left == 0
+                    && let Some(tally) = self.tallies.get_mut(round.owner.0)
+                {
+                    tally.torpedoes_stopped += 1;
+                }
                 return true;
             }
         }
         for index in 0..self.ships.len() {
             let ship = &self.ships[index];
-            if ship.team == round.team {
+            if ship.team == round.team || ship.withdrawn {
                 continue;
             }
             let from = round.prev_pos - ship.prev_pos;
@@ -303,6 +399,12 @@ impl Battle {
                 &mut self.rng,
                 &mut self.events,
             ) {
+                self.ships[index].last_hit = Some((round.owner, round.weapon));
+                if round.weapon == Weapon::Slug
+                    && let Some(tally) = self.tallies.get_mut(round.owner.0)
+                {
+                    tally.slugs_hit += 1;
+                }
                 self.events.push(Event::Impact {
                     ship: ShipId(index),
                     by: round.owner,
@@ -368,6 +470,10 @@ impl Battle {
             }
         }
         if let Some(impact) = result {
+            self.ships[target].last_hit = Some((by, Weapon::Torpedo));
+            if let Some(tally) = self.tallies.get_mut(by.0) {
+                tally.torpedoes_hit += 1;
+            }
             self.events.push(Event::Impact {
                 ship: ShipId(target),
                 by,
