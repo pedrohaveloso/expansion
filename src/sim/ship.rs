@@ -99,10 +99,8 @@ pub struct Controls {
     pub heading: DVec3,
     /// World direction for the dorsal side.
     pub up: DVec3,
-    /// 0..=1 up to the cruise limit.
+    /// 0..=1 reaches the cruise limit, 1..=2 pushes on to the structural one.
     pub throttle: f64,
-    /// Push past the cruise limit up to the structural one.
-    pub hard_burn: bool,
     /// Ship-space manoeuvring thrust, each axis in -1..=1.
     pub strafe: DVec3,
     pub target: Option<ShipId>,
@@ -126,7 +124,6 @@ impl Default for Controls {
             heading: DVec3::NEG_Z,
             up: DVec3::Y,
             throttle: 0.0,
-            hard_burn: false,
             strafe: DVec3::ZERO,
             target: None,
             rail_aim: None,
@@ -198,6 +195,8 @@ pub struct Ship {
     /// Drive output in the last step, 0..=1 of the structural maximum.
     pub burn: f64,
     pub controls: Controls,
+    /// Turning effort of the last step in ship space, each axis relative to full authority.
+    pub torque: DVec3,
     helm_vacant: f64,
 }
 
@@ -271,6 +270,7 @@ impl Ship {
             destroyed: false,
             burn: 0.0,
             controls: Controls::default(),
+            torque: DVec3::ZERO,
             helm_vacant: 0.0,
             spec,
         }
@@ -376,6 +376,7 @@ impl Ship {
         self.prev_rot = self.rot;
         if self.destroyed {
             self.acc = DVec3::ZERO;
+            self.torque = DVec3::ZERO;
             self.burn = 0.0;
             self.pos += self.vel * dt;
             self.rot = (DQuat::from_scaled_axis(self.spin * dt) * self.rot).normalize();
@@ -481,6 +482,7 @@ impl Ship {
         };
         let max_acc = self.spec.turn_acceleration * authority;
         let max_rate = self.spec.turn_rate * authority.sqrt();
+        self.torque = DVec3::ZERO;
         if max_acc > 0.0 && self.controls.heading.length_squared() > 0.5 {
             let goal = look_rotation(self.controls.heading.normalize(), self.controls.up);
             let mut error = goal * self.rot.inverse();
@@ -491,18 +493,16 @@ impl Ship {
             // Fastest rate from which the turn can still be stopped on target.
             let rate = (2.0 * max_acc * 0.7 * angle).sqrt().min(angle / dt * 0.2);
             let change = axis * rate.min(max_rate) - self.spin;
-            self.spin += change.clamp_length_max(max_acc * dt);
+            let push = change.clamp_length_max(max_acc * dt);
+            self.spin += push;
+            self.torque = self.rot.inverse() * push / (self.spec.turn_acceleration * dt);
         }
         self.rot = (DQuat::from_scaled_axis(self.spin * dt) * self.rot).normalize();
     }
 
     fn step_thrust(&mut self, dt: f64) {
         let steer = self.can_steer();
-        let limit = if self.controls.hard_burn {
-            self.spec.max_g
-        } else {
-            self.spec.cruise_g * self.controls.throttle.clamp(0.0, 1.0)
-        };
+        let limit = self.spec.thrust_g(self.controls.throttle);
         let drive = self.output(ModuleKind::Drive) * self.main_power();
         let mut main = if steer && self.delta_v > 0.0 {
             limit * G * drive
@@ -738,6 +738,29 @@ mod tests {
     }
 
     #[test]
+    fn thrusters_push_to_start_a_turn_and_again_to_stop_it() {
+        let mut ship = ship(ShipClass::Equinox);
+        ship.controls.heading = DVec3::X;
+        let (mut left, mut right) = (0, 0);
+        for _ in 0..600 {
+            ship.step(1.0 / 60.0, &mut Rng::new(1), &mut Vec::new());
+            left += usize::from(ship.torque.y > 0.5);
+            right += usize::from(ship.torque.y < -0.5);
+        }
+        assert!(left > 10 && right > 10, "{left} against {right}");
+        assert!(ship.torque.length() < 0.05, "still firing after settling");
+    }
+
+    #[test]
+    fn throttle_past_cruise_reaches_the_structural_limit() {
+        let spec = spec(ShipClass::Halberd);
+        assert!((spec.thrust_g(1.0) - spec.cruise_g).abs() < 1e-9);
+        assert!((spec.thrust_g(2.0) - spec.max_g).abs() < 1e-9);
+        assert!((spec.thrust_g(9.0) - spec.max_g).abs() < 1e-9);
+        assert!(spec.thrust_g(-1.0).abs() < 1e-9);
+    }
+
+    #[test]
     fn momentum_is_kept_when_the_drive_stops() {
         let mut ship = ship(ShipClass::Equinox);
         ship.controls.throttle = 1.0;
@@ -762,7 +785,7 @@ mod tests {
     #[test]
     fn sustained_hard_burn_hurts_the_crew() {
         let mut ship = ship(ShipClass::Stiletto);
-        ship.controls.hard_burn = true;
+        ship.controls.throttle = 2.0;
         let events = run(&mut ship, 60.0);
         assert!(events.iter().any(|e| matches!(e, Event::CrewHurt { .. })));
     }

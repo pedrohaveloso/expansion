@@ -26,6 +26,8 @@ pub enum Event {
     RailFired {
         ship: ShipId,
         gun: usize,
+        /// `id` of the slug.
+        round: u64,
     },
     TorpedoLaunched {
         ship: ShipId,
@@ -100,6 +102,7 @@ pub struct Battle {
     pilots: Vec<Option<Pilot>>,
     rng: Rng,
     next_torpedo: u64,
+    next_round: u64,
 }
 
 impl Battle {
@@ -114,27 +117,37 @@ impl Battle {
             pilots: Vec::new(),
             rng: Rng::new(seed),
             next_torpedo: 0,
+            next_round: 0,
         }
     }
 
-    /// Two lines of ships facing each other across `distance` metres.
-    pub fn skirmish(seed: u64, sides: [&[ShipClass]; 2], distance: f64, skill: f64) -> Self {
+    /// Every side in its own line, spread around the battlefield and facing its centre.
+    /// The first entry of the first side ends up as ship 0.
+    pub fn skirmish(seed: u64, sides: &[&[ShipClass]], distance: f64, skill: f64) -> Self {
         let mut battle = Self::new(seed);
+        let count = sides.len().max(2) as f64;
+        // Radius at which neighbouring sides start `distance` apart.
+        let radius = distance / (2.0 * (std::f64::consts::PI / count).sin());
+        let mut named = [0usize; 3];
         for (team, classes) in sides.iter().enumerate() {
-            let side = if team == 0 { -1.0 } else { 1.0 };
+            let angle = team as f64 / count * std::f64::consts::TAU;
+            let outward = DVec3::new(angle.sin(), 0.0, angle.cos());
+            let beam = outward.cross(DVec3::Y);
             for (index, &class) in classes.iter().enumerate() {
                 let slot = index as f64 - (classes.len() - 1) as f64 / 2.0;
-                let pos = DVec3::new(
-                    slot * 900.0 + battle.rng.range(-80.0, 80.0),
-                    slot.abs() * 260.0 + battle.rng.range(-150.0, 150.0),
-                    -side * distance / 2.0,
-                );
-                let names = spec(class).faction.ship_names();
-                let name = names[index % names.len()].to_string();
-                let id = battle.add_ship(class, name, team as u8, pos, Some(Pilot::new(skill)));
+                let pos = outward * radius
+                    + beam * (slot * 900.0 + battle.rng.range(-80.0, 80.0))
+                    + DVec3::Y * (slot.abs() * 260.0 + battle.rng.range(-150.0, 150.0));
+                let faction = spec(class).faction;
+                let names = faction.ship_names();
+                let used = &mut named[faction as usize];
+                let name = names[*used % names.len()].to_string();
+                *used += 1;
+                let pilot = Pilot::new(skill, battle.rng.next_u64());
+                let id = battle.add_ship(class, name, team as u8, pos, Some(pilot));
                 let ship = &mut battle.ships[id.0];
-                ship.face(DVec3::Z * side);
-                ship.vel = DVec3::Z * (side * 120.0);
+                ship.face(-outward);
+                ship.vel = -outward * 120.0;
             }
         }
         battle
@@ -164,18 +177,17 @@ impl Battle {
         &self.ships[id.0]
     }
 
+    /// The battle ends when at most one side can still fight.
     pub fn verdict(&self) -> Verdict {
-        let standing = |team| {
-            self.ships
-                .iter()
-                .any(|ship| ship.team == team && ship.is_effective())
-        };
-        match (standing(0), standing(1)) {
-            (true, true) => Verdict::Ongoing,
-            (true, false) => Verdict::Won(0),
-            (false, true) => Verdict::Won(1),
-            (false, false) => Verdict::Draw,
+        let mut standing = None;
+        for ship in self.ships.iter().filter(|ship| ship.is_effective()) {
+            match standing {
+                None => standing = Some(ship.team),
+                Some(team) if team == ship.team => {}
+                Some(_) => return Verdict::Ongoing,
+            }
         }
+        standing.map_or(Verdict::Draw, Verdict::Won)
     }
 
     pub fn step(&mut self) {
@@ -193,14 +205,15 @@ impl Battle {
                 ship.spin += self.rng.direction() * 0.25;
             }
         }
+        self.step_decoys();
+        self.step_torpedoes();
+        self.step_rounds();
+        // Last, so whatever is fired starts exactly at this step's muzzle position.
         for index in 0..self.ships.len() {
             if !self.ships[index].destroyed {
                 self.step_weapons(index);
             }
         }
-        self.step_decoys();
-        self.step_torpedoes();
-        self.step_rounds();
     }
 
     fn step_weapons(&mut self, index: usize) {
@@ -232,6 +245,7 @@ impl Battle {
         rounds.retain_mut(|round| {
             round.prev_pos = round.pos;
             round.pos += round.vel * DT;
+            round.age += DT;
             round.life -= DT;
             round.life > 0.0 && !self.round_hits(round)
         });
@@ -432,7 +446,7 @@ mod tests {
     fn same_seed_same_battle() {
         let play = || {
             let sides: [&[ShipClass]; 2] = [&[ShipClass::Equinox], &[ShipClass::Prospector]];
-            let mut battle = Battle::skirmish(9, sides, 24_000.0, 0.7);
+            let mut battle = Battle::skirmish(9, &sides, 24_000.0, 0.7);
             run(&mut battle, 60.0);
             (
                 battle.ships[0].pos,
@@ -449,12 +463,14 @@ mod tests {
         let class = ShipClass::Equinox;
         let target = battle.add_ship(class, "Alvo".into(), 1, DVec3::ZERO, None);
         battle.rounds.push(Round {
+            id: 0,
             weapon: Weapon::Slug,
             owner: ShipId(7),
             team: 0,
             pos: DVec3::new(1010.0, 0.0, 9.0),
             prev_pos: DVec3::ZERO,
             vel: DVec3::NEG_X * ordnance::SLUG_SPEED,
+            age: 0.0,
             life: 5.0,
         });
         for _ in 0..30 {
@@ -470,12 +486,47 @@ mod tests {
     #[test]
     fn verdict_follows_the_last_effective_ship() {
         let sides: [&[ShipClass]; 2] = [&[ShipClass::Equinox], &[ShipClass::Stiletto]];
-        let mut battle = Battle::skirmish(1, sides, 20_000.0, 0.5);
+        let mut battle = Battle::skirmish(1, &sides, 20_000.0, 0.5);
         assert_eq!(battle.verdict(), Verdict::Ongoing);
         battle.ships[1].destroyed = true;
         assert_eq!(battle.verdict(), Verdict::Won(0));
         battle.ships[0].destroyed = true;
         assert_eq!(battle.verdict(), Verdict::Draw);
+    }
+
+    #[test]
+    fn three_sides_fight_until_one_is_left() {
+        let sides: [&[ShipClass]; 3] = [
+            &[ShipClass::Equinox],
+            &[ShipClass::Stiletto],
+            &[ShipClass::Prospector],
+        ];
+        let mut battle = Battle::skirmish(4, &sides, 20_000.0, 0.5);
+        for (a, b) in [(0, 1), (1, 2), (2, 0)] {
+            let gap = battle.ships[a].pos.distance(battle.ships[b].pos);
+            assert!(
+                (gap - 20_000.0).abs() < 600.0,
+                "{a} and {b} start {gap} m apart"
+            );
+        }
+        battle.ships[0].destroyed = true;
+        assert_eq!(battle.verdict(), Verdict::Ongoing);
+        battle.ships[2].destroyed = true;
+        assert_eq!(battle.verdict(), Verdict::Won(1));
+    }
+
+    #[test]
+    fn captains_do_not_open_every_battle_alike() {
+        let opening = |seed| {
+            let sides: [&[ShipClass]; 2] = [&[ShipClass::Equinox], &[ShipClass::Equinox]];
+            let mut battle = Battle::skirmish(seed, &sides, 24_000.0, 0.7);
+            for _ in 0..600 {
+                battle.step();
+            }
+            battle.ships[0].forward()
+        };
+        let first = opening(1);
+        assert!((2..8).any(|seed| opening(seed).angle_between(first) > 0.2));
     }
 
     /// Prints a balance table: `cargo test --release balance -- --ignored --nocapture`.
@@ -486,7 +537,7 @@ mod tests {
         let mut pairs = Vec::new();
         for left in ShipClass::ALL {
             for right in ShipClass::ALL {
-                if left.is_heavy() == right.is_heavy() {
+                if left.tier() == right.tier() {
                     pairs.push((left, right));
                 }
             }
@@ -503,7 +554,7 @@ mod tests {
         let (mut wins, mut losses, mut draws, mut time) = (0, 0, 0, 0.0);
         let (mut torpedo, mut slug, mut pdc, mut blown) = (0, 0, 0, 0);
         for seed in 0..BATTLES {
-            let mut battle = Battle::skirmish(seed, [&[left], &[right]], 24_000.0, 0.7);
+            let mut battle = Battle::skirmish(seed, &[&[left], &[right]], 24_000.0, 0.7);
             match run(&mut battle, 420.0) {
                 Verdict::Won(0) => wins += 1,
                 Verdict::Won(_) => losses += 1,

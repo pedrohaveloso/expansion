@@ -12,7 +12,7 @@ use bevy::math::DVec3;
 pub struct Pilot {
     /// 0 is a conscript, 1 is a veteran.
     skill: f64,
-    rng: Option<Rng>,
+    rng: Rng,
     target: Option<ShipId>,
     burning: bool,
     jink: DVec3,
@@ -25,10 +25,11 @@ pub struct Pilot {
 }
 
 impl Pilot {
-    pub fn new(skill: f64) -> Self {
+    /// Captains with the same seed make the same choices.
+    pub fn new(skill: f64, seed: u64) -> Self {
         Self {
             skill,
-            rng: None,
+            rng: Rng::new(seed),
             target: None,
             burning: false,
             jink: DVec3::ZERO,
@@ -43,12 +44,10 @@ impl Pilot {
 
     pub fn think(&mut self, battle: &Battle, id: ShipId, dt: f64) -> Controls {
         let me = battle.ship(id);
-        let mut rng = self
-            .rng
-            .take()
-            .unwrap_or_else(|| Rng::new(id.0 as u64 * 7919 + me.pos.z.to_bits()));
+        // Taken out while deciding, so the rest of the captain can be borrowed too.
+        let mut rng = std::mem::replace(&mut self.rng, Rng::new(0));
         let controls = self.decide(battle, me, dt, &mut rng);
-        self.rng = Some(rng);
+        self.rng = rng;
         controls
     }
 
@@ -77,11 +76,8 @@ impl Pilot {
         let danger = threats.first().map_or(f64::INFINITY, |(_, time)| *time);
 
         // Velocity we would like to have relative to the enemy.
-        let preferred = if me.spec.class.is_heavy() {
-            8_000.0
-        } else {
-            3_500.0
-        };
+        // Long hulls shoot from further out; small ones have to get close.
+        let preferred = (me.spec.length * 52.0).clamp(2_600.0, 9_000.0);
         let approach = ((distance - preferred) * 0.055).clamp(-220.0, 520.0);
         let tangent = (self.side - sight * self.side.dot(sight)).normalize_or(DVec3::Y);
         let wanted = sight * approach + tangent * 140.0;
@@ -89,7 +85,7 @@ impl Pilot {
         let error = correction.length();
         // Ships with a fixed gun must stop burning and face the enemy when it is loaded.
         let loaded = me.railguns.first().is_some_and(|gun| gun.cooldown < 1.6);
-        let fixed = !me.spec.class.is_heavy() && me.output(ModuleKind::Railgun) > 0.0;
+        let fixed = !me.spec.has_turrets() && me.output(ModuleKind::Railgun) > 0.0;
         let gun_run = fixed && loaded && me.slugs > 0 && distance < 26_000.0 && error < 420.0;
         self.burning = !gun_run && error > if self.burning { 35.0 } else { 130.0 };
 
@@ -105,7 +101,9 @@ impl Pilot {
             } else {
                 0.0
             };
-            controls.hard_burn = aligned && me.strain < 0.55 && error > 300.0;
+            if aligned && me.strain < 0.55 && error > 300.0 {
+                controls.throttle = 2.0;
+            }
         } else if let Some((dir, _)) = aim {
             controls.heading = dir;
             controls.throttle = if gun_run && approach > 0.0 { 0.35 } else { 0.0 };
@@ -113,8 +111,11 @@ impl Pilot {
         // A torpedo about to arrive outranks everything: burn across its path.
         if danger < 5.0 && me.strain < 0.8 {
             controls.heading = tangent;
-            controls.throttle = 1.0;
-            controls.hard_burn = me.forward().dot(tangent) > 0.8;
+            controls.throttle = if me.forward().dot(tangent) > 0.8 {
+                2.0
+            } else {
+                0.0
+            };
         }
         controls.strafe = if slug_incoming(battle, me) {
             self.jink.signum()
@@ -173,6 +174,14 @@ fn pick_target(battle: &Battle, me: &Ship, current: Option<ShipId>) -> Option<Sh
         if current == Some(enemy.id) {
             cost *= 0.6;
         }
+        // Spread the squadron's fire a little.
+        let shared = battle
+            .ships
+            .iter()
+            .filter(|ship| ship.team == me.team && ship.id != me.id)
+            .filter(|ship| ship.controls.target == Some(enemy.id))
+            .count();
+        cost *= 1.0 + 0.2 * shared as f64;
         if enemy.output(ModuleKind::Drive) <= 0.0 {
             cost *= 1.4;
         }

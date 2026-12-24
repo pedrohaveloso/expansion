@@ -34,12 +34,15 @@ const WEAVE: f64 = 60.0;
 
 #[derive(Debug, Clone)]
 pub struct Round {
+    pub id: u64,
     pub weapon: Weapon,
     pub owner: ShipId,
     pub team: u8,
     pub pos: DVec3,
     pub prev_pos: DVec3,
     pub vel: DVec3,
+    /// Seconds in flight.
+    pub age: f64,
     pub life: f64,
 }
 
@@ -218,13 +221,16 @@ impl Battle {
                 ship.pdcs[gun].ammo = ship.pdcs[gun].ammo.saturating_sub(1);
                 let dir = ship.rot * self.rng.scatter(aim, spread);
                 let pos = ship.to_world(mount.position + mount.axis * 1.6 + aim * 2.0);
+                self.next_round += 1;
                 self.rounds.push(Round {
+                    id: self.next_round,
                     weapon: Weapon::Pdc,
                     owner: ShipId(index),
                     team: ship.team,
                     pos,
-                    prev_pos: pos,
+                    prev_pos: pos - ship.vel * DT,
                     vel: ship.vel + dir * PDC_SPEED,
+                    age: 0.0,
                     life: PDC_LIFE,
                 });
             }
@@ -312,21 +318,25 @@ impl Battle {
             ship.slugs -= 1;
             ship.heat += 0.045;
             let dir = ship.rot * self.rng.scatter(aim, spread);
-            let pos = ship.to_world(mount.position + aim * 4.0);
+            let pos = ship.to_world(mount.muzzle(aim));
             // Recoil of a 14 kg slug on a hull of thousands of tonnes.
             ship.vel -= dir * 0.12;
+            self.next_round += 1;
             self.rounds.push(Round {
+                id: self.next_round,
                 weapon: Weapon::Slug,
                 owner: ShipId(index),
                 team: ship.team,
                 pos,
-                prev_pos: pos,
+                prev_pos: pos - ship.vel * DT,
                 vel: ship.vel + dir * SLUG_SPEED,
+                age: 0.0,
                 life: 6.0,
             });
             self.events.push(Event::RailFired {
                 ship: ShipId(index),
                 gun,
+                round: self.next_round,
             });
         }
     }
@@ -367,7 +377,7 @@ impl Battle {
             team: ship.team,
             seek: Seek::Ship(target),
             pos,
-            prev_pos: pos,
+            prev_pos: pos - ship.vel * DT,
             vel: ship.vel + nose * 45.0,
             acc: DVec3::ZERO,
             nose,
@@ -669,6 +679,28 @@ mod tests {
         }
         assert_eq!(battle.torpedoes.len(), 2);
         assert_eq!(battle.ships[id.0].torpedoes, 6);
+    }
+
+    #[test]
+    fn slugs_leave_from_the_muzzle_of_a_moving_ship() {
+        for class in ShipClass::ALL {
+            let (mut battle, id) = duel(class);
+            let ship = &mut battle.ships[id.0];
+            ship.vel = DVec3::new(900.0, -400.0, 250.0);
+            ship.controls.fire_rail = true;
+            ship.controls.rail_aim = Some(DVec3::NEG_Z);
+            battle.step();
+            let ship = &battle.ships[id.0];
+            let round = battle.rounds.first().expect("fired");
+            // At both ends of the step the slug sits on the barrel, wherever the ship is.
+            for (hull, slug) in [(ship.pos, round.pos), (ship.prev_pos, round.prev_pos)] {
+                let gap = (0..ship.railguns.len())
+                    .map(|gun| ship.spec.railguns[gun].muzzle(DVec3::NEG_Z))
+                    .map(|muzzle| (slug - hull - ship.rot * muzzle).length())
+                    .fold(f64::INFINITY, f64::min);
+                assert!(gap < 0.2, "{class:?}: {gap} m off the muzzle");
+            }
+        }
     }
 
     #[test]
