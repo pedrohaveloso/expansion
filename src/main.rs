@@ -17,9 +17,9 @@ fn parse(mut args: impl Iterator<Item = String>) -> Options {
         match arg.as_str() {
             "--windowed" => options.windowed = true,
             "--demo" => options.demo = true,
-            "--heavy" => options.heavy = true,
-            "--faction" => options.faction = number(),
-            "--enemies" => options.enemies = number(),
+            "--ship" => options.ship = number(),
+            "--preset" => options.preset = number(),
+            "--distance" => options.distance = Some(number() as f64),
             "--burst" => options.burst = number() as u32,
             "--shot" => {
                 let path = args.next().unwrap_or_else(|| "shot.png".into());
@@ -39,17 +39,11 @@ mod tests {
     #[test]
     fn switches_are_read_in_any_order() {
         let args = [
-            "--enemies",
-            "3",
-            "--demo",
-            "--shot",
-            "a.png",
-            "7.5",
-            "--bogus",
+            "--preset", "2", "--demo", "--shot", "a.png", "7.5", "--bogus",
         ];
         let options = parse(args.into_iter().map(String::from));
-        assert_eq!(options.enemies, 3);
-        assert!(options.demo && !options.heavy);
+        assert_eq!(options.preset, 2);
+        assert!(options.demo && options.ship == 0);
         assert_eq!(options.shot, Some(("a.png".into(), 7.5)));
     }
 

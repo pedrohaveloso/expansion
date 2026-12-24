@@ -3,7 +3,7 @@
 use super::textures::Planet;
 use crate::sim::ai::Pilot;
 use crate::sim::ship::Ship;
-use crate::sim::spec::{Faction, ShipClass};
+use crate::sim::spec::{Faction, ShipClass, spec};
 use crate::sim::{Battle, DT, Event, ShipId, Verdict};
 use bevy::math::{DQuat, DVec3};
 use bevy::prelude::*;
@@ -17,54 +17,124 @@ pub enum Screen {
     Battle,
 }
 
+/// Ships one faction brings, besides the player's own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fleet {
+    /// Factions with the same side fight together.
+    pub side: u8,
+    /// How many of each class, in `ShipClass::of` order.
+    pub counts: [u8; 4],
+}
+
 /// Choices made in the menu.
 #[derive(Resource, Debug, Clone)]
 pub struct Setup {
-    pub faction: Faction,
-    pub heavy: bool,
-    pub enemy: Faction,
-    pub allies: usize,
-    pub enemies: usize,
+    pub player: ShipClass,
+    /// In `Faction::ALL` order.
+    pub fleets: [Fleet; 3],
     pub skill: f64,
     pub planet: Planet,
+    /// Metres between sides at the start.
+    pub distance: f64,
 }
+
+/// Limit that keeps the reference machine at 60 frames per second.
+pub const MAX_SHIPS: usize = 16;
 
 impl Default for Setup {
     fn default() -> Self {
-        Self {
-            faction: Faction::Meridian,
-            heavy: false,
-            enemy: Faction::Rings,
-            allies: 0,
-            enemies: 1,
+        let mut setup = Self {
+            player: ShipClass::Equinox,
+            fleets: [Fleet {
+                side: 0,
+                counts: [0; 4],
+            }; 3],
             skill: 0.2,
             planet: Planet::Saturn,
-        }
+            distance: 16_000.0,
+        };
+        setup.apply_duel();
+        setup
     }
 }
 
 impl Setup {
-    pub fn class(&self) -> ShipClass {
-        ShipClass::of(self.faction)[usize::from(self.heavy)]
+    pub fn faction(&self) -> Faction {
+        spec(self.player).faction
+    }
+
+    pub fn total(&self) -> usize {
+        let others: u32 = self
+            .fleets
+            .iter()
+            .flat_map(|fleet| fleet.counts)
+            .map(u32::from)
+            .sum();
+        others as usize + 1
+    }
+
+    /// One enemy of a similar size.
+    pub fn apply_duel(&mut self) {
+        self.clear();
+        self.fleets[(self.faction() as usize + 1) % 3].counts[1] = 1;
+    }
+
+    /// Two factions, four ships each.
+    pub fn apply_fleet_battle(&mut self) {
+        self.clear();
+        let mine = self.faction() as usize;
+        self.fleets[mine].counts = [1, 1, 1, 0];
+        self.fleets[(mine + 1) % 3].counts = [2, 1, 1, 0];
+    }
+
+    /// All three factions against each other.
+    pub fn apply_three_way(&mut self) {
+        self.clear();
+        let mine = self.faction() as usize;
+        for (index, fleet) in self.fleets.iter_mut().enumerate() {
+            fleet.counts = if index == mine {
+                [1, 1, 0, 0]
+            } else {
+                [2, 1, 0, 0]
+            };
+        }
+    }
+
+    fn clear(&mut self) {
+        for (index, fleet) in self.fleets.iter_mut().enumerate() {
+            *fleet = Fleet {
+                side: index as u8,
+                counts: [0; 4],
+            };
+        }
+    }
+
+    /// Ships of each side that has any, the player's side and ship first.
+    fn sides(&self) -> Vec<Vec<ShipClass>> {
+        let mut sides: [Vec<ShipClass>; 3] = Default::default();
+        let mine = usize::from(self.fleets[self.faction() as usize].side);
+        sides[mine].push(self.player);
+        for (faction, fleet) in Faction::ALL.into_iter().zip(&self.fleets) {
+            for (class, count) in ShipClass::of(faction).into_iter().zip(fleet.counts) {
+                sides[usize::from(fleet.side)].extend((0..count).map(|_| class));
+            }
+        }
+        sides.rotate_left(mine);
+        sides.into_iter().filter(|side| !side.is_empty()).collect()
+    }
+
+    /// Why this battle cannot start, if it cannot.
+    pub fn problem(&self) -> Option<String> {
+        if self.sides().len() < 2 {
+            return Some("Escolha ao menos uma nave em um lado adversário".into());
+        }
+        (self.total() > MAX_SHIPS).then(|| format!("O limite é de {MAX_SHIPS} naves"))
     }
 
     pub fn battle(&self, seed: u64) -> Battle {
-        // Everyone fields the same mix: the player's weight first, then alternating.
-        let line = |faction: Faction, count: usize| -> Vec<ShipClass> {
-            let [light, heavy] = ShipClass::of(faction);
-            (0..count)
-                .map(|slot| {
-                    if self.heavy ^ (slot % 2 == 1) {
-                        heavy
-                    } else {
-                        light
-                    }
-                })
-                .collect()
-        };
-        let friends = line(self.faction, self.allies + 1);
-        let enemies = line(self.enemy, self.enemies);
-        Battle::skirmish(seed, [&friends, &enemies], 26_000.0, self.skill)
+        let sides = self.sides();
+        let sides: Vec<&[ShipClass]> = sides.iter().map(Vec::as_slice).collect();
+        Battle::skirmish(seed, &sides, self.distance, self.skill)
     }
 }
 
@@ -125,6 +195,12 @@ impl Game {
         ship.prev_rot.slerp(ship.rot, self.alpha)
     }
 
+    /// Where something that is at `position` in the latest step appears on screen now.
+    /// Frames fall between steps, and at orbital speeds a step is worth several metres.
+    pub fn on_screen(&self, position: DVec3, velocity: DVec3) -> DVec3 {
+        position - velocity * ((1.0 - self.alpha) * DT)
+    }
+
     /// Simulation position to render space.
     pub fn place(&self, position: DVec3) -> Vec3 {
         (position - self.origin).as_vec3()
@@ -138,7 +214,9 @@ impl Game {
     /// Hands the helm to the computer or back.
     pub fn toggle_autopilot(&mut self) {
         self.demo = !self.demo;
-        let pilot = self.demo.then(|| Pilot::new(0.8));
+        let pilot = self
+            .demo
+            .then(|| Pilot::new(0.8, self.battle.time.to_bits()));
         self.battle.set_pilot(self.player, pilot);
     }
 }
@@ -191,16 +269,43 @@ mod tests {
     use super::*;
 
     #[test]
-    fn setup_fields_the_requested_ships() {
-        let setup = Setup {
-            allies: 2,
-            enemies: 3,
-            heavy: true,
+    fn player_leads_the_first_side() {
+        let mut setup = Setup {
+            player: ShipClass::Monsoon,
             ..default()
         };
+        setup.apply_three_way();
         let battle = setup.battle(1);
-        assert_eq!(battle.ships.iter().filter(|s| s.team == 0).count(), 3);
-        assert_eq!(battle.ships.iter().filter(|s| s.team == 1).count(), 3);
-        assert_eq!(battle.ships[0].spec.class, ShipClass::Solstice);
+        assert_eq!(battle.ships[0].spec.class, ShipClass::Monsoon);
+        assert_eq!(battle.ships.len(), setup.total());
+        for side in 0..3 {
+            let count = battle.ships.iter().filter(|s| s.team == side).count();
+            assert_eq!(count, 3, "side {side}");
+        }
+    }
+
+    #[test]
+    fn factions_can_share_a_side() {
+        let mut setup = Setup::default();
+        setup.apply_three_way();
+        setup.fleets[1].side = 0;
+        let battle = setup.battle(1);
+        assert_eq!(battle.ships.iter().filter(|s| s.team == 0).count(), 6);
+        assert!(battle.ships.iter().all(|s| s.team < 2));
+    }
+
+    #[test]
+    fn battles_without_an_opponent_or_too_large_are_refused() {
+        let mut setup = Setup::default();
+        assert!(setup.problem().is_none());
+        setup.fleets = [Fleet {
+            side: 0,
+            counts: [1; 4],
+        }; 3];
+        assert!(setup.problem().is_some());
+        setup.fleets[1].side = 1;
+        assert!(setup.problem().is_none());
+        setup.fleets[1].counts = [9; 4];
+        assert!(setup.problem().is_some());
     }
 }

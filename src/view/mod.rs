@@ -16,6 +16,7 @@ mod textures;
 mod ui;
 mod world;
 
+use crate::sim::spec::ShipClass;
 use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
@@ -33,9 +34,11 @@ pub struct Options {
     pub shot: Option<(PathBuf, f32)>,
     /// Frames to save, two seconds apart, numbered when there is more than one.
     pub burst: u32,
-    pub heavy: bool,
-    pub faction: usize,
-    pub enemies: usize,
+    /// Index into `ShipClass::ALL`.
+    pub ship: usize,
+    /// 0 duel, 1 fleets, 2 all three factions.
+    pub preset: usize,
+    pub distance: Option<f64>,
 }
 
 pub fn run(options: Options) -> AppExit {
@@ -52,8 +55,19 @@ pub fn run(options: Options) -> AppExit {
         mode,
         ..default()
     };
-    let faction = crate::sim::spec::Faction::ALL[options.faction % 3];
-    let enemy = crate::sim::spec::Faction::ALL[(options.faction + 2) % 3];
+    let classes = ShipClass::ALL;
+    let mut setup = Setup {
+        player: classes[options.ship % classes.len()],
+        ..default()
+    };
+    match options.preset {
+        0 => setup.apply_duel(),
+        1 => setup.apply_fleet_battle(),
+        _ => setup.apply_three_way(),
+    }
+    if let Some(distance) = options.distance {
+        setup.distance = distance;
+    }
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(window),
@@ -61,14 +75,7 @@ pub fn run(options: Options) -> AppExit {
         }))
         .add_plugins(FrameTimeDiagnosticsPlugin::default())
         .insert_resource(menu::AutoStart(options.demo))
-        .insert_resource(Setup {
-            faction,
-            enemy,
-            heavy: options.heavy,
-            enemies: options.enemies.max(1),
-            allies: options.enemies.saturating_sub(1),
-            ..default()
-        })
+        .insert_resource(setup)
         .insert_resource(options)
         .init_state::<Screen>()
         .add_systems(PreStartup, ui::load_fonts)
