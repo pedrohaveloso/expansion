@@ -18,7 +18,7 @@ const MAX_SCARS: usize = 220;
 pub struct ClassMeshes {
     pub sections: [[Option<Handle<Mesh>>; 3]; 3],
     pub flags: Vec<(Transform, Vec2)>,
-    pub nozzle: (Vec3, f32),
+    pub nozzles: Vec<(Vec3, f32)>,
     pub surface: Bvh,
     radiators: Vec<(usize, Handle<Mesh>)>,
 }
@@ -65,6 +65,7 @@ struct RadiatorView {
 #[derive(Component)]
 struct PlumeView {
     ship: ShipId,
+    nozzle: usize,
     material: Handle<GlowMaterial>,
 }
 
@@ -128,7 +129,7 @@ fn build_shipyard(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
             ClassMeshes {
                 sections,
                 flags: model.flags.iter().map(|f| (f.transform, f.size)).collect(),
-                nozzle: model.nozzle,
+                nozzles: model.nozzles,
                 surface: model.surface,
                 radiators: Vec::new(),
             },
@@ -244,7 +245,7 @@ pub fn spawn_display(
             ))
             .with_children(|head| spawn_parts(head, &yard.pdc_heads[index], &materials));
         }
-        for mount in ship.railguns.iter().filter(|mount| mount.arc > 1.0) {
+        for mount in ship.railguns.iter().filter(|mount| mount.is_turret()) {
             let side = Vec3::Y * mount.position.y.signum() as f32;
             root.spawn((
                 turret_transform(mount.position.as_vec3(), side, Vec3::NEG_Z),
@@ -322,7 +323,7 @@ fn spawn_ships(
                     .with_children(|head| spawn_parts(head, &yard.pdc_heads[index], &skins));
                 }
                 for (gun, mount) in ship.spec.railguns.iter().enumerate() {
-                    if mount.arc < 1.0 {
+                    if !mount.is_turret() {
                         continue;
                     }
                     root.spawn((
@@ -351,20 +352,24 @@ fn spawn_ships(
                     Faction::Vesper => LinearRgba::rgb(0.75, 0.34, 1.0),
                     Faction::Rings => LinearRgba::rgb(0.18, 0.85, 0.80),
                 };
-                let (exit, _) = entry.nozzle;
-                let material = glows.add(GlowMaterial::new(Effect::Plume, color, 0.0));
-                root.spawn((
-                    PlumeView {
-                        ship: id,
-                        material: material.clone(),
-                    },
-                    Mesh3d(yard.plume.clone()),
-                    MeshMaterial3d(material),
-                    Transform::from_translation(exit),
-                    Visibility::Hidden,
-                    NotShadowCaster,
-                    NotShadowReceiver,
-                ));
+                let mut stern = Vec3::ZERO;
+                for (nozzle, (exit, _)) in entry.nozzles.iter().enumerate() {
+                    stern += *exit / entry.nozzles.len() as f32;
+                    let material = glows.add(GlowMaterial::new(Effect::Plume, color, 0.0));
+                    root.spawn((
+                        PlumeView {
+                            ship: id,
+                            nozzle,
+                            material: material.clone(),
+                        },
+                        Mesh3d(yard.plume.clone()),
+                        MeshMaterial3d(material),
+                        Transform::from_translation(*exit),
+                        Visibility::Hidden,
+                        NotShadowCaster,
+                        NotShadowReceiver,
+                    ));
+                }
                 root.spawn((
                     DriveLight(id),
                     PointLight {
@@ -373,7 +378,7 @@ fn spawn_ships(
                         range: ship.spec.length as f32 * 2.0,
                         ..default()
                     },
-                    Transform::from_translation(exit + Vec3::Z * ship.spec.length as f32 * 0.12),
+                    Transform::from_translation(stern + Vec3::Z * ship.spec.length as f32 * 0.12),
                 ));
             });
     }
@@ -479,11 +484,14 @@ fn update_plumes(
             Visibility::Hidden
         };
         visibility.set_if_neq(wanted);
-        let Some(entry) = yard.classes.get(&ship.spec.class) else {
+        let nozzle = yard
+            .classes
+            .get(&ship.spec.class)
+            .and_then(|entry| entry.nozzles.get(view.nozzle));
+        let Some((_, radius)) = nozzle.copied() else {
             continue;
         };
         if burn > 0.004 {
-            let radius = entry.nozzle.1;
             let length = radius * (10.0 + 36.0 * burn.sqrt()) * flicker;
             transform.scale = Vec3::new(radius * 0.86, radius * 0.86, length);
             if let Some(mut material) = glows.get_mut(&view.material) {

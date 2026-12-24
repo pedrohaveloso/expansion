@@ -3,7 +3,7 @@
 
 use super::meshes::{Builder, Bvh, Paint, Ring, regular};
 use super::noise::hash;
-use crate::sim::spec::{Faction, ModuleKind, ShipClass, ShipSpec, spec};
+use crate::sim::spec::{Faction, HullVolume, ModuleKind, ShipClass, ShipSpec, spec};
 use bevy::prelude::*;
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
@@ -83,8 +83,8 @@ pub struct ShipModel {
     /// Bow, middle, stern.
     pub sections: [Section; 3],
     pub flags: Vec<Flag>,
-    /// Exit plane of the drive bell and its radius.
-    pub nozzle: (Vec3, f32),
+    /// Exit plane of each drive bell and its radius.
+    pub nozzles: Vec<(Vec3, f32)>,
     pub surface: Bvh,
 }
 
@@ -128,26 +128,51 @@ const LAMP_RED: Paint = [9.0, 0.5, 0.3];
 const LAMP_GREEN: Paint = [0.4, 7.0, 1.6];
 
 pub fn model(class: ShipClass) -> ShipModel {
+    let mut model = assemble(class);
+    for section in &mut model.sections {
+        model.surface.bake_occlusion(&mut section.hull);
+        model.surface.bake_occlusion(&mut section.machinery);
+    }
+    model
+}
+
+/// Geometry only; `model` adds the slower occlusion pass.
+fn assemble(class: ShipClass) -> ShipModel {
     let ship = spec(class);
     let paint = colors(ship.faction);
     let mut sections = [Section::new(), Section::new(), Section::new()];
-    let (nozzle, flags) = match ship.faction {
-        Faction::Meridian => meridian(&ship, &paint, &mut sections),
-        Faction::Vesper => vesper(&ship, &paint, &mut sections),
-        Faction::Rings => rings(&ship, &paint, &mut sections),
+    let flags = match class {
+        ShipClass::Equinox | ShipClass::Solstice | ShipClass::Zenith => {
+            meridian(&ship, &paint, &mut sections)
+        }
+        ShipClass::Twilight => twilight(&paint, &mut sections),
+        ShipClass::Dagger => dagger(&ship, &paint, &mut sections),
+        ShipClass::Stiletto | ShipClass::Halberd => vesper(&ship, &paint, &mut sections),
+        ShipClass::Greatsword => greatsword(&ship, &paint, &mut sections),
+        ShipClass::Gravel | ShipClass::Prospector | ShipClass::Monsoon | ShipClass::Hive => {
+            rings(&ship, &paint, &mut sections)
+        }
     };
+    let mut nozzles = Vec::new();
+    for module in ship.modules_of(ModuleKind::Drive) {
+        let shape = ship.modules[module].shape;
+        let (center, half) = (shape.center.as_vec3(), shape.half.as_vec3());
+        // Bells reach a little into the hull so no gap shows around the throat.
+        let (start, end) = (center.z - half.z * 1.15, center.z + half.z);
+        let mouth = half.x * 1.08;
+        sections[2].at(Transform::from_xyz(center.x, center.y, 0.0), |s| {
+            drive_bell(s, start, end, mouth * 0.42, mouth, &paint);
+        });
+        nozzles.push((center.truncate().extend(end), mouth));
+    }
     fittings(&ship, &paint, &mut sections);
     let [bow, middle, stern] = &sections;
     let solid = [bow, middle, stern].map(|section| [&section.hull, &section.machinery]);
     let surface = Bvh::build(solid.into_iter().flatten());
-    for section in &mut sections {
-        surface.bake_occlusion(&mut section.hull);
-        surface.bake_occlusion(&mut section.machinery);
-    }
     ShipModel {
         sections,
         flags,
-        nozzle,
+        nozzles,
         surface,
     }
 }
@@ -329,8 +354,7 @@ fn rcs_pod(s: &mut Section, position: Vec3, side: f32, size: f32, paint: &Colors
                 .block(Vec3::ZERO, v(0.55, 0.62, 0.9), 0.16, paint.second);
             s.machinery
                 .block(v(-side * 0.5, 0.0, 0.0), v(0.3, 0.4, 0.6), 0.1, paint.metal);
-            for dir in [Vec3::X * side, Vec3::Y, Vec3::NEG_Y, Vec3::Z, Vec3::NEG_Z] {
-                let reach = if dir.z == 0.0 { 0.55 } else { 0.9 };
+            for (dir, reach) in pod_nozzles(side) {
                 s.machinery.at(on_surface(dir * reach, dir), |b| {
                     b.lathe(&[(0.0, 0.13), (0.42, 0.3)], 14, |_| paint.metal);
                     b.lathe(&[(0.42, 0.27), (0.02, 0.1), (0.02, 0.0)], 14, |_| [0.05; 3]);
@@ -406,9 +430,25 @@ fn tube_mouth(s: &mut Section, radius: f32, paint: &Colors) {
     });
 }
 
+/// Size of thruster pods and launch tubes relative to a 66 m ship.
+pub fn pod_scale(ship: &ShipSpec) -> f32 {
+    (ship.length as f32 / 66.0).sqrt().clamp(0.75, 1.9)
+}
+
+/// Directions a thruster pod's nozzles face, and how far each sits from the pod's centre.
+pub fn pod_nozzles(side: f32) -> [(Vec3, f32); 5] {
+    [
+        (Vec3::X * side, 0.55),
+        (Vec3::Y, 0.55),
+        (Vec3::NEG_Y, 0.55),
+        (Vec3::Z, 0.9),
+        (Vec3::NEG_Z, 0.9),
+    ]
+}
+
 /// Parts every ship has, placed from its spec.
 fn fittings(ship: &ShipSpec, paint: &Colors, sections: &mut [Section; 3]) {
-    let big: f32 = if ship.class.is_heavy() { 1.6 } else { 1.0 };
+    let big = pod_scale(ship);
     let bounds = [-ship.length as f32 / 6.0, ship.length as f32 / 6.0];
     let pick = |z: f32| usize::from(z > bounds[0]) + usize::from(z > bounds[1]);
     for mount in &ship.pdcs {
@@ -456,8 +496,6 @@ fn fittings(ship: &ShipSpec, paint: &Colors, sections: &mut [Section; 3]) {
     }
 }
 
-type Finish = ((Vec3, f32), Vec<Flag>);
-
 fn side_flags(x: f32, y: f32, z: f32, width: f32) -> Vec<Flag> {
     [1.0f32, -1.0]
         .map(|side| Flag {
@@ -470,7 +508,7 @@ fn side_flags(x: f32, y: f32, z: f32, width: f32) -> Vec<Flag> {
 
 /// Meridian yards build outward from a spine: a spaced bow shield, an octagonal crew
 /// section, four long tanks in a frame, and the reactor drum.
-fn meridian(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 3]) -> Finish {
+fn meridian(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 3]) -> Vec<Flag> {
     let hull: Vec<_> = ship.hull.iter().map(|volume| volume.shape).collect();
     let (shield, neck, cluster, drum) = (hull[0], hull[1], hull[2], hull[3]);
     let ends = |shape: crate::sim::math::Box3| {
@@ -710,17 +748,12 @@ fn meridian(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section
             greebles(s, size, 0.6 * k, 8, paint, &mut dice);
         });
     }
-    let drive = ship.modules.iter().find(|m| m.kind == ModuleKind::Drive);
-    let end = drive.map_or(d1 + 8.0, |m| (m.shape.center.z + m.shape.half.z) as f32);
-    let mouth = drum.half.x as f32 * 0.84;
-    drive_bell(stern, d1 + 0.4 * k, end, mouth * 0.42, mouth, paint);
-
     for (x, lamp) in [(1.0, LAMP_GREEN), (-1.0, LAMP_RED)] {
         nav_lamp(bow, v(x * r * 0.93, 0.0, z1 - 1.0 * k), lamp);
         nav_lamp(stern, v(x * dr * 0.94, 0.0, d1 - 2.0 * k), lamp);
     }
     let keel = &ship.railguns[0];
-    if !ship.class.is_heavy() {
+    if !keel.is_turret() {
         // Keel gun muzzle emerging through the shield.
         let muzzle = keel.position.as_vec3();
         bow.machinery.block(
@@ -733,8 +766,7 @@ fn meridian(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section
             .block(muzzle - Vec3::Z * 0.45, v(0.3, 0.3, 0.1), 0.02, [0.02; 3]);
     }
     let apothem = neck.half.x as f32 * 0.955;
-    let flags = side_flags(apothem + 0.16, -nr * 0.02, n1 - 3.6 * k, 2.6 * k);
-    ((v(0.0, 0.0, end), mouth), flags)
+    side_flags(apothem + 0.16, -nr * 0.02, n1 - 3.6 * k, 2.6 * k)
 }
 
 /// Hexagonal section with sharp chines on the beam, as wide as `w` and as tall as `h`.
@@ -754,9 +786,9 @@ fn blade(z: f32, w: f32, h: f32) -> Ring {
 
 /// Vesper yards shape hulls like blades, a habit from building in a thick atmosphere:
 /// chined facets, layered shoulder plates and a split keel gun.
-fn vesper(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 3]) -> Finish {
-    let heavy = ship.class.is_heavy();
-    let k = if heavy { 2.12 } else { 1.0 };
+fn vesper(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 3]) -> Vec<Flag> {
+    let k =
+        ship.modules[0].shape.half.x as f32 / 2.8 * if ship.length > 100.0 { 1.187 } else { 1.0 };
     let mut dice = Dice(ship.class as u32 + 31, 0);
     let skin = |segment: usize, side: usize| match side {
         // Upper facets ivory, lower ones wine, with an amber band.
@@ -855,42 +887,7 @@ fn vesper(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 
         }
     }
 
-    // Split keel gun: two rails with bracing, running most of the bow.
-    let gun = ship.railguns[0].position.as_vec3();
-    let tail = gun.z + 26.0 * k;
-    for y in [0.42 * k, -0.42 * k] {
-        bow.machinery.block(
-            v(
-                0.0,
-                gun.y + y - 1.55 * k,
-                f32::midpoint(gun.z, tail - 9.0 * k),
-            ),
-            v(0.34 * k, 0.15 * k, (tail - 9.0 * k - gun.z) * 0.5),
-            0.05 * k,
-            paint.metal,
-        );
-    }
-    for brace in 0..9 {
-        let z = gun.z + 1.2 * k + brace as f32 * 1.9 * k;
-        bow.machinery.block(
-            v(0.0, gun.y - 1.55 * k, z),
-            v(0.52 * k, 0.72 * k, 0.24 * k),
-            0.08 * k,
-            if brace % 3 == 0 {
-                paint.accent
-            } else {
-                paint.dark
-            },
-        );
-        if brace > 1 {
-            bow.machinery.block(
-                v(0.0, gun.y - 0.7 * k, z),
-                v(0.22 * k, 0.6 * k, 0.16 * k),
-                0.05 * k,
-                paint.metal,
-            );
-        }
-    }
+    keel_gun(bow, ship.railguns[0].position.as_vec3(), 17.0 * k, k, paint);
 
     // Dorsal and ventral machinery trenches.
     for (up, z, length) in [(1.0f32, -4.0, 8.0), (-1.0, 1.0, 9.0), (1.0, 5.0, 5.0)] {
@@ -930,29 +927,24 @@ fn vesper(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 
         }
     }
 
-    let end = 29.6 * k;
-    let mouth = 3.7 * k;
     stern.machinery.lathe(
         &[(21.8 * k, 3.4 * k), (23.4 * k, 3.1 * k), (23.4 * k, 0.0)],
         32,
         |_| paint.dark,
     );
-    drive_bell(stern, 22.8 * k, end, 1.5 * k, mouth, paint);
-    let flags = [1.0f32, -1.0]
+    [1.0f32, -1.0]
         .map(|side| Flag {
             transform: Transform::from_xyz(side * 0.45 * k + side * 0.43, 4.75 * k, 13.0 * k)
                 .with_rotation(Quat::from_rotation_y(side * FRAC_PI_2)),
             size: Vec2::new(1.65, 1.1) * k * 0.9,
         })
-        .into();
-    ((v(0.0, 0.0, end), mouth), flags)
+        .into()
 }
 
 /// Rings crews never throw anything away: lattice spine, spherical tanks in cages,
 /// mismatched panels, cargo racks turned into launchers.
-fn rings(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 3]) -> Finish {
-    let heavy = ship.class.is_heavy();
-    let k = if heavy { 1.95 } else { 1.0 };
+fn rings(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 3]) -> Vec<Flag> {
+    let k = ship.hull[0].shape.half.x as f32 / 5.0;
     let mut dice = Dice(ship.class as u32 + 71, 0);
     let patch = |dice: &mut Dice| match dice.roll() {
         r if r < 0.42 => scaled(paint.main, dice.range(0.75, 1.15)),
@@ -1121,7 +1113,13 @@ fn rings(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 3
     }
 
     // Cargo racks, now magazines.
-    let engine_index = ship.hull.len() - 1;
+    // Hull volumes: cabin, spine, racks, engine, then anything else.
+    let engine_index = ship
+        .hull
+        .iter()
+        .skip(2)
+        .position(|v| v.shape.center.x == 0.0 && v.shape.center.z > 0.0)
+        .map_or(ship.hull.len() - 1, |index| index + 2);
     for volume in &ship.hull[2..engine_index] {
         let (center, half) = (volume.shape.center.as_vec3(), volume.shape.half.as_vec3());
         let boxes = 3;
@@ -1212,77 +1210,607 @@ fn rings(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 3
             );
         });
     }
-    let drive = ship.modules.iter().find(|m| m.kind == ModuleKind::Drive);
-    let end = drive.map_or(center.z + 14.0, |m| {
-        (m.shape.center.z + m.shape.half.z) as f32
-    });
-    let start = center.z + half.z * 0.92;
-    let mouth = half.x * 0.78;
-    drive_bell(stern, start, end, mouth * 0.4, mouth, paint);
+    habitat(
+        ship,
+        &ship.hull[engine_index + 1..],
+        middle,
+        paint,
+        &mut dice,
+    );
 
-    if !heavy {
+    let keel = ship.railguns[0];
+    if !keel.is_turret() {
         // Salvaged railgun clamped under the port side.
-        let muzzle = ship.railguns[0].position.as_vec3();
-        let length = 15.0;
-        for y in [0.32f32, -0.32] {
-            bow.machinery.block(
-                muzzle + v(0.0, y, length * 0.5),
-                v(0.26, 0.12, length * 0.5),
-                0.04,
-                paint.metal,
-            );
-        }
-        for clamp in 0..6 {
-            let z = 1.0 + clamp as f32 * 2.6;
-            bow.machinery.block(
-                muzzle + v(0.0, 0.0, z),
-                v(0.46, 0.58, 0.25),
-                0.08,
-                paint.dark,
-            );
-            if clamp > 1 {
-                bow.machinery.pipe(
-                    muzzle + v(0.0, 0.4, z),
-                    muzzle + v(0.8, 1.7, z),
-                    0.16,
-                    8,
-                    paint.accent,
+        let place = Transform::from_translation(keel.position.as_vec3()).with_scale(Vec3::splat(k));
+        let (muzzle, length) = (Vec3::ZERO, 15.0);
+        bow.at(place, |bow| {
+            for y in [0.32f32, -0.32] {
+                bow.machinery.block(
+                    muzzle + v(0.0, y, length * 0.5),
+                    v(0.26, 0.12, length * 0.5),
+                    0.04,
+                    paint.metal,
                 );
             }
-        }
-        bow.hull.block(
-            muzzle + v(0.0, 0.0, 14.0),
-            v(0.8, 0.85, 1.8),
-            0.2,
-            paint.second,
-        );
+            for clamp in 0..6 {
+                let z = 1.0 + clamp as f32 * 2.6;
+                bow.machinery.block(
+                    muzzle + v(0.0, 0.0, z),
+                    v(0.46, 0.58, 0.25),
+                    0.08,
+                    paint.dark,
+                );
+                if clamp > 1 {
+                    bow.machinery.pipe(
+                        muzzle + v(0.0, 0.4, z),
+                        muzzle + v(0.8, 1.7, z),
+                        0.16,
+                        8,
+                        paint.accent,
+                    );
+                }
+            }
+            bow.hull.block(
+                muzzle + v(0.0, 0.0, 14.0),
+                v(0.8, 0.85, 1.8),
+                0.2,
+                paint.second,
+            );
+        });
     }
     nav_lamp(
         bow,
-        v(
-            half.x.min(cabin.half.x as f32) * 1.02,
-            2.0 * k,
-            center.z.min(-20.0 * k),
-        ),
+        v(cabin.half.x as f32 * 1.02, 2.0 * k, center.z.min(-20.0 * k)),
         LAMP_GREEN,
     );
     nav_lamp(
         bow,
         v(
-            -half.x.min(cabin.half.x as f32) * 1.02,
+            -cabin.half.x as f32 * 1.02,
             2.0 * k,
             center.z.min(-20.0 * k),
         ),
         LAMP_RED,
     );
     let side = cabin.half.x as f32;
-    let flags = side_flags(
+    side_flags(
         side + 0.36 * k,
         cabin.center.y as f32 + cabin.half.y as f32 * 0.1,
         cabin.center.z as f32 + cabin.half.z as f32 * 0.55,
         2.7 * k,
+    )
+}
+
+/// Split keel gun: two rails with bracing. `muzzle` is where the slug leaves.
+fn keel_gun(s: &mut Section, muzzle: Vec3, length: f32, k: f32, paint: &Colors) {
+    for y in [0.42 * k, -0.42 * k] {
+        s.machinery.block(
+            muzzle + v(0.0, y, length * 0.5),
+            v(0.34 * k, 0.15 * k, length * 0.5),
+            0.05 * k,
+            paint.metal,
+        );
+    }
+    let braces = (length / (1.9 * k)).max(2.0) as usize;
+    for brace in 0..braces {
+        let at = muzzle + Vec3::Z * k * (1.2 + brace as f32 * 1.9);
+        let tone = if brace % 3 == 0 {
+            paint.accent
+        } else {
+            paint.dark
+        };
+        s.machinery
+            .block(at, v(0.52, 0.72, 0.24) * k, 0.08 * k, tone);
+        if brace > 1 {
+            s.machinery.block(
+                at + Vec3::Y * 0.95 * k,
+                v(0.22, 0.6, 0.16) * k,
+                0.05 * k,
+                paint.metal,
+            );
+        }
+    }
+}
+
+/// Frame that maps local X to the hull's length and local Z to the outward normal.
+fn facing_out(position: Vec3, out: Vec3) -> Transform {
+    let turn = Quat::from_mat3(&Mat3::from_cols(Vec3::Z, out.cross(Vec3::Z), out));
+    Transform::from_translation(position).with_rotation(turn)
+}
+
+/// Octagon stretched to different half widths, for booms and decks.
+fn oval(z: f32, x: f32, y: f32) -> Ring {
+    let mut ring = regular(z, 8, 1.0 / (PI / 8.0).cos());
+    for point in &mut ring.points {
+        *point *= Vec2::new(x, y);
+    }
+    ring
+}
+
+/// Meridian gunboat: twin booms, each complete with shield, tank and drive, joined by a
+/// low gun deck.
+fn twilight(paint: &Colors, [bow, middle, stern]: &mut [Section; 3]) -> Vec<Flag> {
+    let mut dice = Dice(17, 0);
+    let (x, y) = (5.4f32, 6.0f32);
+    for side in [1.0f32, -1.0] {
+        let place = Transform::from_xyz(side * 13.5, 0.0, 0.0);
+        bow.at(place, |s| {
+            // Two spaced plates ahead of the boom.
+            s.hull.loft(
+                &[
+                    oval(-42.6, x * 0.92, y * 0.92),
+                    oval(-42.0, x * 1.22, y * 1.22),
+                    oval(-41.0, x * 1.22, y * 1.22),
+                ],
+                |_, facet| {
+                    if facet % 4 == 1 {
+                        paint.accent
+                    } else {
+                        paint.second
+                    }
+                },
+            );
+            s.hull.loft(
+                &[
+                    oval(-40.2, x * 1.16, y * 1.16),
+                    oval(-39.4, x * 1.16, y * 1.16),
+                ],
+                |_, _| paint.main,
+            );
+            s.hull.loft(
+                &[
+                    oval(-41.5, x * 0.8, y * 0.8),
+                    oval(-37.0, x, y),
+                    oval(-30.0, x, y),
+                    oval(-29.2, x * 0.94, y * 0.94),
+                    oval(-15.0, x * 0.94, y * 0.94),
+                ],
+                |segment, facet| match segment {
+                    1 => paint.second,
+                    _ if facet % 2 == 0 => paint.main,
+                    _ => scaled(paint.main, 0.84),
+                },
+            );
+        });
+        middle.at(place, |s| {
+            s.hull.loft(
+                &[
+                    oval(-15.0, x * 0.94, y * 0.94),
+                    oval(-14.0, x, y),
+                    oval(-3.0, x, y),
+                ],
+                |segment, _| {
+                    if segment == 0 {
+                        paint.accent
+                    } else {
+                        paint.main
+                    }
+                },
+            );
+            // Exposed tank between the two armoured ends of the boom.
+            s.hull.lathe(
+                &[(-3.0, 4.2), (-1.5, 4.9), (15.0, 4.9), (17.0, 4.2)],
+                36,
+                |segment| {
+                    if segment == 1 {
+                        scaled(paint.main, 0.9)
+                    } else {
+                        paint.second
+                    }
+                },
+            );
+            for band in 0..5 {
+                let z = 0.0 + band as f32 * 3.6;
+                s.machinery.lathe(
+                    &[(z, 4.9), (z, 5.25), (z + 0.6, 5.25), (z + 0.6, 4.9)],
+                    36,
+                    |_| paint.dark,
+                );
+            }
+            for angle in [0.6f32, 2.4, 3.9, 5.5] {
+                let at = Vec2::from_angle(angle) * 5.5;
+                s.machinery
+                    .pipe(at.extend(-4.0), at.extend(18.0), 0.32, 8, paint.metal);
+            }
+        });
+        stern.at(place, |s| {
+            s.hull.loft(
+                &[
+                    oval(16.0, x * 0.9, y * 0.9),
+                    oval(18.0, x, y),
+                    oval(31.0, x, y),
+                    oval(34.6, x * 0.8, y * 0.72),
+                ],
+                |segment, facet| match segment {
+                    0 => paint.accent,
+                    1 if facet % 2 == 1 => paint.second,
+                    1 => paint.main,
+                    _ => paint.dark,
+                },
+            );
+        });
+        for (section, z, length) in [(&mut *bow, -23.0, 11.0), (&mut *stern, 24.5, 10.0)] {
+            for out in [Vec3::X * side, Vec3::Y] {
+                let lift = if out.y > 0.0 { y } else { x };
+                section.at(
+                    facing_out(v(side * 13.5, 0.0, z) + out * lift * 0.94, out),
+                    |s| {
+                        greebles(s, Vec2::new(length, 4.4), 0.7, 10, paint, &mut dice);
+                    },
+                );
+            }
+        }
+        bow.at(
+            facing_out(v(side * (13.5 + x * 0.94), 0.0, -31.5), Vec3::X * side),
+            |s| {
+                windows(s, 6, 0.95, Vec2::new(0.55, 0.3), LAMP_WARM, &mut dice);
+            },
+        );
+        nav_lamp(
+            bow,
+            v(side * 20.2, 0.0, -41.0),
+            if side > 0.0 { LAMP_GREEN } else { LAMP_RED },
+        );
+    }
+
+    // Gun deck and cross beams.
+    let deck = |segment: usize, facet: usize| match segment {
+        1 => paint.accent,
+        _ if facet % 4 == 1 => paint.second,
+        _ => paint.main,
+    };
+    bow.hull.loft(
+        &[
+            oval(-28.0, 3.6, 2.2),
+            oval(-22.0, 6.0, 4.4),
+            oval(-15.0, 6.0, 4.4),
+        ],
+        |_, facet| deck(0, facet),
     );
-    ((v(0.0, 0.0, end), mouth), flags)
+    middle.hull.loft(
+        &[
+            oval(-15.0, 6.0, 4.4),
+            oval(-14.0, 6.3, 4.6),
+            oval(12.0, 6.3, 4.6),
+            oval(20.0, 4.0, 2.6),
+        ],
+        |segment, facet| deck(segment + 2, facet),
+    );
+    let beam = |s: &mut Section, z: f32| {
+        for y in [2.0f32, -2.0] {
+            s.hull
+                .block(v(0.0, y, z), v(10.5, 0.9, 1.7), 0.35, paint.second);
+        }
+        s.machinery
+            .block(v(0.0, 0.0, z), v(10.0, 1.2, 0.9), 0.2, paint.metal);
+    };
+    beam(bow, -20.0);
+    beam(middle, -9.0);
+    beam(middle, 8.0);
+    stern
+        .machinery
+        .block(v(0.0, 0.0, 28.0), v(9.0, 0.7, 1.0), 0.2, paint.metal);
+    for (up, z) in [(1.0f32, 5.0), (-1.0, -12.0)] {
+        middle.at(facing_out(v(0.0, up * 4.4, z), Vec3::Y * up), |s| {
+            greebles(s, Vec2::new(9.0, 7.0), 0.7, 14, paint, &mut dice);
+        });
+    }
+    side_flags(13.5 + x + 0.18, 0.0, -9.0, 5.4)
+}
+
+/// Vesper interceptor: a blade with swept strakes and the gun slung underneath.
+fn dagger(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 3]) -> Vec<Flag> {
+    let mut dice = Dice(41, 0);
+    let skin = |segment: usize, side: usize| match side {
+        _ if segment == 1 => paint.accent,
+        0..=2 => paint.main,
+        _ => paint.second,
+    };
+    bow.hull.loft(
+        &[
+            blade(-17.6, 0.35, 0.2),
+            blade(-12.0, 1.35, 0.9),
+            blade(-11.4, 1.4, 0.95),
+            blade(-6.0, 2.1, 1.5),
+        ],
+        skin,
+    );
+    middle.hull.loft(
+        &[
+            blade(-6.0, 2.1, 1.5),
+            blade(2.0, 3.2, 1.9),
+            blade(6.0, 4.4, 2.0),
+        ],
+        |s, side| skin(s * 2, side),
+    );
+    stern.hull.loft(
+        &[
+            blade(6.0, 4.4, 2.0),
+            blade(11.4, 4.6, 2.0),
+            blade(12.2, 4.4, 1.9),
+            blade(13.4, 3.0, 1.7),
+        ],
+        skin,
+    );
+    for side in [1.0f32, -1.0] {
+        // Swept strake from the cockpit to the radiator root.
+        for up in [0.16f32, -0.16] {
+            let mut outline = [
+                v(side * 2.0, up, -8.0),
+                v(side * 5.2, up * 0.6, 7.0),
+                v(side * 5.2, up * 0.6, 11.8),
+                v(side * 2.0, up, 11.8),
+            ];
+            if side * up > 0.0 {
+                outline.reverse();
+            }
+            middle
+                .hull
+                .quad(outline, if up > 0.0 { paint.main } else { paint.second });
+        }
+        stern.hull.block(
+            v(side * 4.8, 0.0, 7.6),
+            v(0.5, 0.45, 4.6),
+            0.18,
+            paint.accent,
+        );
+        middle.at(
+            facing_out(
+                v(side * 1.4, 1.62, 1.6),
+                v(side * 0.35, 1.0, 0.0).normalize(),
+            ),
+            |s| {
+                greebles(s, Vec2::new(4.6, 1.1), 0.24, 7, paint, &mut dice);
+            },
+        );
+        nav_lamp(
+            stern,
+            v(side * 5.4, 0.0, 11.6),
+            if side > 0.0 { LAMP_GREEN } else { LAMP_RED },
+        );
+    }
+    bow.at(facing_out(v(0.0, 1.28, -7.4), Vec3::Y), |s| {
+        windows(s, 3, 0.62, Vec2::new(0.46, 0.8), LAMP_COLD, &mut dice);
+    });
+    keel_gun(bow, ship.railguns[0].position.as_vec3(), 12.5, 0.62, paint);
+    // Twin fins carry the colours.
+    for side in [1.0f32, -1.0] {
+        stern.hull.at(
+            Transform::from_xyz(side * 2.6, 1.8, 9.8)
+                .with_rotation(Quat::from_rotation_z(-side * 0.38)),
+            |b| b.block(v(0.0, 1.5, 0.0), v(0.11, 1.7, 1.5), 0.08, paint.second),
+        );
+    }
+    [1.0f32, -1.0]
+        .map(|side| {
+            let lean = Quat::from_rotation_z(-side * 0.38);
+            Flag {
+                transform: Transform::from_translation(
+                    v(side * 2.6, 1.8, 9.8) + lean * v(side * 0.13, 1.8, 0.0),
+                )
+                .with_rotation(lean * Quat::from_rotation_y(side * FRAC_PI_2)),
+                size: Vec2::new(2.1, 1.4),
+            }
+        })
+        .into()
+}
+
+/// Vesper battlecruiser: a long centre blade with an armed outrigger on each side.
+fn greatsword(
+    ship: &ShipSpec,
+    paint: &Colors,
+    [bow, middle, stern]: &mut [Section; 3],
+) -> Vec<Flag> {
+    let mut dice = Dice(59, 0);
+    let skin = |segment: usize, side: usize| match side {
+        _ if segment % 3 == 1 => paint.accent,
+        0..=2 => paint.main,
+        _ => paint.second,
+    };
+    bow.hull.loft(
+        &[
+            blade(-86.0, 1.6, 1.0),
+            blade(-66.0, 5.6, 3.8),
+            blade(-65.0, 5.8, 3.9),
+            blade(-32.0, 8.4, 5.8),
+        ],
+        skin,
+    );
+    middle.hull.loft(
+        &[
+            blade(-32.0, 8.4, 5.8),
+            blade(-31.0, 8.6, 6.0),
+            blade(0.0, 11.0, 7.6),
+            blade(31.0, 14.0, 9.2),
+        ],
+        |segment, side| skin(segment + 1, side),
+    );
+    stern.hull.loft(
+        &[
+            blade(31.0, 14.0, 9.2),
+            blade(32.2, 14.6, 9.6),
+            blade(58.0, 14.6, 9.6),
+            blade(72.0, 9.6, 8.0),
+        ],
+        |segment, side| skin(segment + 1, side),
+    );
+    for side in [1.0f32, -1.0] {
+        let place = Transform::from_xyz(side * 30.0, 0.0, 0.0);
+        bow.at(place, |s| {
+            s.hull.loft(
+                &[blade(-52.0, 0.8, 0.7), blade(-32.0, 4.4, 3.4)],
+                |_, facet| skin(0, facet),
+            );
+            keel_gun(
+                s,
+                v(0.0, ship.railguns[0].position.y as f32, -62.0),
+                34.0,
+                1.5,
+                paint,
+            );
+        });
+        middle.at(place, |s| {
+            s.hull.loft(
+                &[
+                    blade(-32.0, 4.4, 3.4),
+                    blade(-31.0, 4.6, 3.6),
+                    blade(4.0, 6.0, 4.9),
+                    blade(31.0, 6.0, 4.9),
+                ],
+                |segment, facet| skin(segment + 1, facet),
+            );
+            for (up, z) in [(1.0f32, -14.0f32), (-1.0, 4.0), (1.0, 20.0)] {
+                s.at(facing_out(v(0.0, up * 4.4, z), Vec3::Y * up), |s| {
+                    greebles(s, Vec2::new(13.0, 4.0), 0.9, 12, paint, &mut dice);
+                });
+            }
+            let face = Quat::from_rotation_y(side * FRAC_PI_2) * Quat::from_rotation_x(0.75);
+            s.at(
+                Transform::from_xyz(side * 4.6, -2.5, 12.0).with_rotation(face),
+                |s| {
+                    windows(s, 12, 1.5, Vec2::new(0.8, 0.4), LAMP_COLD, &mut dice);
+                },
+            );
+        });
+        stern.at(place, |s| {
+            s.hull.loft(
+                &[
+                    blade(31.0, 6.0, 4.9),
+                    blade(32.0, 6.2, 5.0),
+                    blade(52.0, 6.2, 5.0),
+                    blade(58.0, 4.6, 4.2),
+                ],
+                |segment, facet| skin(segment + 1, facet),
+            );
+        });
+        // Pylons: swept arms with ducting along the trailing edge.
+        for (section, z, reach) in [(&mut *middle, -8.0f32, 2.6f32), (&mut *stern, 42.0, 3.4)] {
+            let (inner, outer) = (side * 9.0, side * 27.0);
+            let half = 0.9;
+            section.hull.block(
+                v(f32::midpoint(inner, outer), 0.0, z),
+                v((outer - inner).abs() * 0.5, half, reach),
+                0.4,
+                paint.second,
+            );
+            for y in [1.0f32, -1.0] {
+                section.machinery.pipe(
+                    v(inner, y * 0.7, z + reach + 0.3),
+                    v(outer, y * 0.7, z + reach + 0.3),
+                    0.42,
+                    10,
+                    paint.metal,
+                );
+                section.hull.block(
+                    v(side * 18.0, y * 1.0, z),
+                    v(4.0, 0.25, reach * 0.8),
+                    0.1,
+                    paint.accent,
+                );
+            }
+        }
+        nav_lamp(
+            middle,
+            v(side * 36.4, 0.0, 10.0),
+            if side > 0.0 { LAMP_GREEN } else { LAMP_RED },
+        );
+    }
+    for up in [1.0f32, -1.0] {
+        stern.hull.block(
+            v(0.0, up * 10.0, 38.0),
+            v(1.8, 1.3, 21.0),
+            0.6,
+            paint.second,
+        );
+        for (section, z, length, lift) in [
+            (&mut *middle, -8.0f32, 13.0f32, 6.9f32),
+            (&mut *stern, 52.0, 14.0, 9.3),
+        ] {
+            for x in [4.0f32, -4.0] {
+                section.at(facing_out(v(x, up * lift, z), Vec3::Y * up), |s| {
+                    greebles(s, Vec2::new(length, 4.6), 1.1, 13, paint, &mut dice);
+                });
+            }
+        }
+    }
+    [1.0f32, -1.0]
+        .map(|side| Flag {
+            transform: Transform::from_xyz(side * 1.95, 10.2, 30.0)
+                .with_rotation(Quat::from_rotation_y(side * FRAC_PI_2)),
+            size: Vec2::new(3.4, 2.27),
+        })
+        .into()
+}
+
+/// Crew ring of a Rings station: four long galleries joined at the corners, with spokes
+/// running back to the spine. `volumes` are its hit boxes; empty means there is no ring.
+fn habitat(
+    ship: &ShipSpec,
+    volumes: &[HullVolume],
+    s: &mut Section,
+    paint: &Colors,
+    dice: &mut Dice,
+) {
+    let mut corners = Vec::new();
+    for volume in volumes {
+        let (center, half) = (volume.shape.center.as_vec3(), volume.shape.half.as_vec3());
+        let out = center.truncate().normalize_or(Vec2::Y).extend(0.0);
+        let along = Vec3::Z.cross(out);
+        let reach = along.dot(half * along.abs()).abs();
+        let bays = 6;
+        for bay in 0..bays {
+            let at = center + along * reach * ((bay as f32 + 0.5) / bays as f32 * 2.0 - 1.0);
+            let size = along.abs() * reach / bays as f32 * 0.94
+                + out.abs() * half.dot(out.abs()) * 0.96
+                + Vec3::Z * half.z * 0.96;
+            let tone =
+                [paint.main, paint.accent, paint.main, paint.second][(bay + corners.len()) % 4];
+            s.hull
+                .block(at, size, 0.7, scaled(tone, dice.range(0.8, 1.1)));
+        }
+        let turn = Quat::from_mat3(&Mat3::from_cols(along, out.cross(along), out));
+        let face = Transform::from_translation(center + out * half.dot(out.abs()) * 0.97)
+            .with_rotation(turn);
+        s.at(face, |s| {
+            for row in [-1.6f32, 1.6] {
+                s.at(Transform::from_xyz(0.0, row, 0.0), |s| {
+                    windows(s, 14, reach * 0.13, Vec2::new(1.0, 0.6), LAMP_WARM, dice);
+                });
+            }
+        });
+        s.machinery
+            .pipe(center * v(0.12, 0.12, 1.0), center, 1.5, 14, paint.metal);
+        for step in 1..5 {
+            let at = center * v(0.2 * step as f32, 0.2 * step as f32, 1.0);
+            s.machinery.at(on_surface(at, out), |b| {
+                b.lathe(
+                    &[(-0.4, 1.5), (-0.4, 1.95), (0.4, 1.95), (0.4, 1.5)],
+                    14,
+                    |_| paint.accent,
+                );
+            });
+        }
+        corners.push([center + along * reach, center - along * reach]);
+    }
+    // Corner tunnels: each gallery end meets the closest end of another gallery.
+    for (index, ends) in corners.iter().enumerate() {
+        for end in ends {
+            let near = corners
+                .iter()
+                .enumerate()
+                .filter(|(other, _)| *other > index)
+                .flat_map(|(_, ends)| ends)
+                .min_by(|a, b| {
+                    a.distance_squared(*end)
+                        .total_cmp(&b.distance_squared(*end))
+                });
+            if let Some(near) = near
+                && near.distance(*end) < ship.length as f32 * 0.12
+            {
+                s.hull.pipe(*end, *near, 2.6, 12, scaled(paint.main, 0.85));
+            }
+        }
+    }
 }
 
 /// Rotating part of a defence turret. Barrels point along -Z, mount axis is +Y.
@@ -1444,7 +1972,7 @@ mod tests {
     #[test]
     fn every_model_is_sound_and_matches_its_hit_volume() {
         for class in ShipClass::ALL {
-            let model = model(class);
+            let model = assemble(class);
             let ship = spec(class);
             let mut triangles = 0;
             for section in &model.sections {

@@ -313,7 +313,7 @@ fn pick_hit(
                     Health::Dead => 2,
                 };
                 // Thrust is "up" inside the ship, so people stand along Z.
-                let scale = if ship.spec.class.is_heavy() { 1.6 } else { 1.0 };
+                let scale = (ship.spec.length as f32 / 66.0).clamp(0.8, 2.2);
                 root.spawn((
                     Mesh3d(assets.ball.clone()),
                     MeshMaterial3d(assets.crew[state].clone()),
