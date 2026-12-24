@@ -2,12 +2,13 @@
 
 use super::camera::{MainCamera, Shake};
 use super::game::{Game, Screen, step_battle};
+use super::hulls::{pod_nozzles, pod_scale};
 use super::noise::hash;
 use super::ships::{Scars, ShipView, Shipyard, add_scar};
 use super::world::{BEACON_LAYER, Palette, SpriteBatch};
 use crate::sim::damage::{Impact, Outcome, Weapon};
-use crate::sim::ship::Core;
-use crate::sim::spec::Faction;
+use crate::sim::ship::{Core, Ship};
+use crate::sim::spec::{Faction, ModuleKind};
 use crate::sim::{Event, ShipId};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
@@ -35,10 +36,12 @@ struct Particle {
     look: Look,
 }
 
-/// Fading line left by a railgun slug.
+/// Fading line left by a railgun slug, from the muzzle to wherever the slug got to.
 struct Trail {
+    round: u64,
     from: DVec3,
-    to: DVec3,
+    head: DVec3,
+    /// Velocity of the ship that fired; the line drifts along with it.
     vel: DVec3,
     age: f32,
 }
@@ -246,11 +249,18 @@ fn react(
     let fx = &mut *fx;
     for event in &game.events {
         match event {
-            Event::RailFired { ship, gun } => {
+            Event::RailFired { ship, gun, round } => {
                 let shooter = game.battle.ship(*ship);
                 let mount = shooter.spec.railguns[*gun];
                 let aim = shooter.railguns[*gun].aim;
-                let muzzle = shooter.to_world(mount.position + aim * 13.0);
+                let muzzle = game.on_screen(shooter.to_world(mount.muzzle(aim)), shooter.vel);
+                fx.trails.push(Trail {
+                    round: *round,
+                    from: muzzle,
+                    head: muzzle,
+                    vel: shooter.vel,
+                    age: 0.0,
+                });
                 let dir = shooter.rot * aim;
                 let blue = Vec3::new(0.5, 0.75, 1.0);
                 fx.puff(
@@ -283,7 +293,9 @@ fn react(
                     }
                 }
             }
-            Event::TorpedoKilled { pos, vel } => fx.explosion(*pos, *vel, 7.0),
+            Event::TorpedoKilled { pos, vel } => {
+                fx.explosion(game.on_screen(*pos, *vel), *vel, 7.0);
+            }
             Event::Detonation { pos, vel } => {
                 fx.explosion(*pos, *vel * 0.2 + game.me().vel * 0.8, 20.0);
                 let distance = pos.distance(game.me().pos) as f32;
@@ -376,7 +388,7 @@ fn show_impact(
     let hot = Vec3::new(1.0, 0.7, 0.36) * 9.0;
     let (point, normal) =
         surface(impact.entry, dir).unwrap_or((impact.entry.as_vec3(), impact.normal.as_vec3()));
-    let world = ship.to_world(point.as_dvec3());
+    let world = game.on_screen(ship.to_world(point.as_dvec3()), ship.vel);
     let out = ship.rot * normal.as_dvec3();
     let bounce = if impact.outcome == Outcome::Ricochet {
         out + ship.rot * impact.dir
@@ -397,7 +409,7 @@ fn show_impact(
     }
     if let Some(exit) = impact.exit {
         let (point, normal) = surface(exit, -dir).unwrap_or((exit.as_vec3(), impact.dir.as_vec3()));
-        let world = ship.to_world(point.as_dvec3());
+        let world = game.on_screen(ship.to_world(point.as_dvec3()), ship.vel);
         let out = ship.rot * impact.dir;
         fx.sparks(world, ship.vel, out, count * 2, speed * 1.3, hot);
         if let Some(entity) = entity {
@@ -450,7 +462,7 @@ fn simulate(time: Res<Time>, game: Res<Game>, mut fx: ResMut<Fx>) {
     fx.trails.retain_mut(|t| {
         t.age += dt;
         t.from += t.vel * step;
-        t.to += t.vel * step;
+        t.head += t.vel * step;
         t.age < 1.1
     });
     fx.flashes.retain_mut(|f| {
@@ -471,7 +483,7 @@ fn simulate(time: Res<Time>, game: Res<Game>, mut fx: ResMut<Fx>) {
             let scatter = fx.direction() * 3.0;
             let strength = (leak.left / 7.0).min(1.0);
             let gas = Vec3::new(0.80, 0.86, 0.94) * 0.85 * strength;
-            let pos = ship.to_world(leak.point);
+            let pos = game.on_screen(ship.to_world(leak.point), ship.vel);
             fx.puff(
                 pos,
                 ship.vel + push + scatter,
@@ -517,20 +529,16 @@ fn simulate(time: Res<Time>, game: Res<Game>, mut fx: ResMut<Fx>) {
             );
         }
     }
-    for round in &game.battle.rounds {
-        if round.weapon == Weapon::Slug {
-            let owner = game.battle.ship(round.owner);
-            fx.trails.push(Trail {
-                from: round.prev_pos,
-                to: round.pos,
-                vel: owner.vel,
-                age: 0.0,
-            });
+    for trail in &mut fx.trails {
+        let slug = game.battle.rounds.iter().find(|r| r.id == trail.round);
+        if let Some(slug) = slug {
+            trail.head = game.blend(slug.prev_pos, slug.pos);
+            trail.age = trail.age.min(0.15);
         }
     }
     for torpedo in game.battle.torpedoes.iter().filter(|t| t.is_burning()) {
         if fx.roll() < dt * 26.0 {
-            let back = torpedo.pos - torpedo.nose * 4.0;
+            let back = game.on_screen(torpedo.pos, torpedo.vel) - torpedo.nose * 4.0;
             let drift = torpedo.vel - torpedo.nose * 160.0;
             fx.puff(
                 back,
@@ -544,6 +552,60 @@ fn simulate(time: Res<Time>, game: Res<Game>, mut fx: ResMut<Fx>) {
     }
     let excess = fx.particles.len().saturating_sub(MAX_PARTICLES);
     fx.particles.drain(..excess);
+}
+
+fn closest_on_segment(a: Vec3, b: Vec3, point: Vec3) -> Vec3 {
+    let along = b - a;
+    let t = (point - a).dot(along) / along.length_squared().max(1e-6);
+    a + along * t.clamp(0.0, 1.0)
+}
+
+struct Jet {
+    /// Ship space.
+    nozzle: Vec3,
+    /// Way the gas leaves, ship space.
+    dir: Vec3,
+    /// 0..=1
+    force: f32,
+    size: f32,
+}
+
+/// Nozzles that must be firing for the ship to be turning and sliding the way it is.
+fn thruster_jets(ship: &Ship) -> Vec<Jet> {
+    const LEAST: f32 = 0.06;
+    let mut jets = Vec::new();
+    let slide = if ship.can_steer() {
+        ship.controls.strafe.as_vec3()
+    } else {
+        Vec3::ZERO
+    };
+    let torque = ship.torque.as_vec3();
+    if ship.destroyed || slide.length() + torque.length() < LEAST {
+        return jets;
+    }
+    let size = pod_scale(&ship.spec);
+    for module in ship.spec.modules_of(ModuleKind::Thrusters) {
+        let health = ship.modules[module].output() as f32;
+        if health <= 0.0 {
+            continue;
+        }
+        let pod = ship.spec.modules[module].shape.center.as_vec3();
+        for (dir, reach) in pod_nozzles(pod.x.signum()) {
+            // Gas one way, push the other.
+            let push = -dir;
+            let turning = pod.cross(push).normalize_or_zero().dot(torque);
+            let force = (slide.dot(push) + turning).clamp(0.0, 1.0) * health;
+            if force > LEAST {
+                jets.push(Jet {
+                    nozzle: pod + dir * (reach + 0.42) * size,
+                    dir,
+                    force,
+                    size,
+                });
+            }
+        }
+    }
+    jets
 }
 
 fn tracer_color(faction: Faction) -> Vec3 {
@@ -585,14 +647,17 @@ fn draw(
             (side, to_eye.cross(side))
         };
         let mut line = |a: Vec3, b: Vec3, width: f32, color: Vec3| {
-            let middle = a.midpoint(b);
-            let along = (b - a) * 0.5;
-            let side = along.cross(eye - middle).normalize_or_zero();
-            let far = middle.distance(eye);
-            let least = far * pixel * 0.85;
-            add.quad(middle, along, side * width, color.extend(1.0), 2);
-            if least > width {
-                beacon.quad(middle, along, side * least, color.extend(1.0), 2);
+            // Each end faces the camera on its own: long trails pass close by one of them.
+            let side = |at: Vec3| (b - a).cross(eye - at).normalize_or_zero();
+            let sides = [side(a), side(b)];
+            add.ribbon([a, b], sides.map(|side| side * width), color.extend(1.0));
+            let least = [a, b].map(|at| at.distance(eye) * pixel * 0.85);
+            if least[0].max(least[1]) > width {
+                let sides = [
+                    sides[0] * least[0].max(width),
+                    sides[1] * least[1].max(width),
+                ];
+                beacon.ribbon([a, b], sides, color.extend(1.0));
             }
         };
         let my_velocity = game.me().vel;
@@ -600,9 +665,11 @@ fn draw(
             let owner = game.battle.ship(round.owner);
             let head = game.place(game.blend(round.prev_pos, round.pos));
             let motion = (round.vel - my_velocity).as_vec3();
+            // A streak cannot be longer than the distance flown, or it would stick out behind the gun.
+            let flown = round.age as f32;
             match round.weapon {
                 Weapon::Slug => line(
-                    head - motion * 0.012,
+                    head - motion * flown.min(0.012),
                     head,
                     0.5,
                     Vec3::new(0.7, 0.88, 1.0) * 22.0,
@@ -610,19 +677,28 @@ fn draw(
                 Weapon::Pdc | Weapon::Torpedo | Weapon::Fragment => {
                     let fade = (round.life as f32 * 1.6).min(1.0);
                     let tint = tracer_color(owner.spec.faction) * 6.5 * fade;
-                    line(head - motion * 0.011, head, 0.11, tint);
+                    line(head - motion * flown.min(0.013), head, 0.13, tint);
                 }
             }
         }
         for trail in &fx.trails {
             let fade = (1.0 - trail.age / 1.1).powi(3);
             let tint = Vec3::new(0.30, 0.52, 1.0) * 1.5 * fade;
-            line(
-                game.place(trail.from),
-                game.place(trail.to),
-                0.25 + trail.age * 0.7,
-                tint,
-            );
+            let (from, head) = (game.place(trail.from), game.place(trail.head));
+            // Pieces are finer near the camera, where a long quad would warp.
+            let nearest = closest_on_segment(from, head, eye);
+            let width = 0.25 + trail.age * 0.7;
+            for end in [from, head] {
+                let (mut at, reach) = (nearest, end.distance(nearest));
+                let mut step = 40.0;
+                while reach > 1.0 && at.distance(nearest) < reach - 0.5 {
+                    let next = nearest
+                        + (end - nearest) / reach * (at.distance(nearest) + step).min(reach);
+                    line(at, next, width, tint);
+                    at = next;
+                    step *= 2.2;
+                }
+            }
         }
         for particle in &fx.particles {
             let t = particle.age / particle.life;
@@ -680,12 +756,16 @@ fn draw(
             lamp(at, 3.0, 6.0, Vec3::new(1.0, 0.9, 0.7) * 14.0 * fade);
         }
         for ship in &game.battle.ships {
-            let stern = DVec3::Z * ship.spec.length * 0.53;
             let transform = game.ship_transform(ship);
-            let at = transform.transform_point(stern.as_vec3());
             let burn = ship.burn as f32;
-            if burn > 0.004 {
-                let size = ship.spec.length as f32 * 0.16;
+            for drive in ship.spec.modules_of(ModuleKind::Drive) {
+                if burn <= 0.004 {
+                    break;
+                }
+                let shape = ship.spec.modules[drive].shape;
+                let exit = shape.center + DVec3::Z * shape.half.z * 1.15;
+                let at = transform.transform_point(exit.as_vec3());
+                let size = shape.half.x as f32 * 2.5;
                 let hot = Vec3::new(0.62, 0.80, 1.0);
                 lamp(
                     at,
@@ -693,12 +773,26 @@ fn draw(
                     5.0 + 7.0 * burn,
                     hot * (1.5 + 3.0 * burn),
                 );
-                lamp(
-                    at,
-                    size * 2.2,
-                    0.0,
-                    Vec3::new(0.34, 0.55, 1.0) * 0.05 * (0.4 + burn),
-                );
+                let haze = Vec3::new(0.34, 0.55, 1.0) * 0.05 * (0.4 + burn);
+                lamp(at, size * 2.2, 0.0, haze);
+            }
+            for jet in thruster_jets(ship) {
+                let at = transform.transform_point(jet.nozzle);
+                let dir = transform.rotation * jet.dir;
+                let flicker = 0.8 + 0.4 * hash(fx.dice.wrapping_add(jet.nozzle.z as i32), 3, 8);
+                let gas = Vec3::new(0.72, 0.86, 1.0) * jet.force * flicker;
+                // Overlapping puffs that widen and thin out read as a cone of cold gas.
+                let reach = jet.size * 8.5 * (0.45 + 0.55 * jet.force);
+                for puff in 0..14 {
+                    let t = puff as f32 / 13.0;
+                    let light = 3.2 * (1.0 - t).powi(3) + 0.03;
+                    lamp(
+                        at + dir * reach * t * t,
+                        jet.size * (0.42 + 1.9 * t * t),
+                        0.0,
+                        gas * light,
+                    );
+                }
             }
         }
         for (light, mut point, mut transform) in &mut lights {
@@ -749,5 +843,70 @@ fn dust(game: &Game, view: &Transform, add: &mut SpriteBatch) {
         let reach = along * (speed * 0.006).clamp(0.1, 14.0);
         let side = reach.cross(view.translation - at).normalize_or_zero() * 0.05;
         add.quad(at, reach, side, Vec3::splat(light).extend(1.0), 2);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sim::spec::{ShipClass, spec};
+    use std::sync::Arc;
+
+    fn ship(class: ShipClass) -> Ship {
+        Ship::new(
+            ShipId(0),
+            Arc::new(spec(class)),
+            "Teste".into(),
+            0,
+            DVec3::ZERO,
+        )
+    }
+
+    #[test]
+    fn a_resting_ship_vents_nothing() {
+        assert!(thruster_jets(&ship(ShipClass::Halberd)).is_empty());
+    }
+
+    #[test]
+    fn jets_push_the_way_the_ship_moves() {
+        for class in ShipClass::ALL {
+            let mut ship = ship(class);
+            for axis in [DVec3::X, DVec3::Y, DVec3::Z] {
+                for sign in [1.0, -1.0] {
+                    ship.torque = DVec3::ZERO;
+                    ship.controls.strafe = axis * sign;
+                    let jets = thruster_jets(&ship);
+                    let thrust: Vec3 = jets.iter().map(|jet| -jet.dir * jet.force).sum();
+                    assert!(
+                        thrust.dot((axis * sign).as_vec3()) > 0.5,
+                        "{class:?} slides {axis}"
+                    );
+
+                    ship.controls.strafe = DVec3::ZERO;
+                    ship.torque = axis * sign;
+                    let jets = thruster_jets(&ship);
+                    let torque: Vec3 = jets
+                        .iter()
+                        .map(|jet| jet.nozzle.cross(-jet.dir * jet.force))
+                        .sum();
+                    assert!(
+                        torque.dot((axis * sign).as_vec3()) > 0.5,
+                        "{class:?} turns {axis}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn broken_thrusters_stay_silent() {
+        let mut ship = ship(ShipClass::Equinox);
+        ship.torque = DVec3::Y;
+        for module in &mut ship.modules {
+            if module.kind == ModuleKind::Thrusters {
+                module.integrity = 0.0;
+            }
+        }
+        assert!(thruster_jets(&ship).is_empty());
     }
 }
