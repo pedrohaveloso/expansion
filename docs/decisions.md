@@ -41,3 +41,19 @@ Radiadores expostos entram como módulo atingível para dar uma escolha durante 
 ## 2026-12-25: exceção no cargo deny
 
 `ttf-parser` consta como sem manutenção e chega apenas pelo Bevy. A exceção está em `deny.toml` e deve sair quando o Bevy trocar a dependência.
+
+## 2026-12-25: a câmera não gira a nave
+
+O mouse só olha. `W` vira a nave para a câmera e acelera, `S` vira para o lado oposto e acelera, e soltar a tecla desliga o motor. Assim dá para observar a batalha sem gastar manobra, e virar para frear acontece com uma tecla. `Shift` e `Ctrl` ajustam a potência, com uma parada em 100% para a queima máxima ser escolha, e não acidente.
+
+## 2026-12-25: jatos de manobra deduzidos da física
+
+A simulação informa o torque aplicado, e a tela acende só os bocais que produziriam aquele movimento. Nenhuma animação é decorativa: propulsor destruído não acende.
+
+## 2026-12-25: sons abafados pelo casco
+
+O usuário pediu sons mais próximos de batalhas espaciais de séries. Medimos características gerais de alguns trechos (cerca de 75% da energia abaixo de 200 Hz, quase nada acima de 2 kHz) e apagamos a gravação. Os sons continuam sintetizados do zero, com um filtro que imita a vibração chegando pelo casco. Um teste em `audio.rs` protege esse perfil.
+
+## 2026-12-25: até três lados e 16 naves
+
+Cada nação escolhe um lado, então cabem duelos, alianças e batalhas de três nações com a mesma regra de vitória. O limite de 16 naves foi escolhido pensando na GTX 1050.

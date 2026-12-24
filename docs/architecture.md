@@ -46,10 +46,13 @@ No espaço da nave, a proa aponta para -Z, a popa para +Z e o dorso para +Y, em 
 - Camadas: 0 é o mundo, 1 são os hologramas da câmera de impacto, 2 são os brilhos aumentados para serem vistos de longe. O telescópio não vê a camada 2.
 - Efeitos aditivos em `glow.wesl` devolvem alfa 0. O Bevy usa mistura pré-multiplicada, e qualquer alfa escurece o fundo.
 - Partículas e traçantes vão em três malhas refeitas a cada quadro.
+- Os quadros caem entre dois passos da simulação. Um efeito criado a partir de uma posição da simulação precisa passar por `Game::on_screen`, ou aparece deslocado alguns metros da nave.
+- Os jatos de manobra em `fx.rs` são deduzidos do giro e do deslocamento da nave: acende o bocal cujo empurrão ajuda o movimento.
 - O planeta e os anéis têm a luz do Sol gravada nas cores dos vértices, porque o Sol não se move.
 
 ## Nova classe de nave
 
 1. Acrescente a variante em `ShipClass` e a função de layout em `spec.rs`.
-2. Modele o casco em `hulls.rs`, na função da facção.
-3. Rode os testes e o relatório de balanceamento.
+2. Modele o casco em `hulls.rs`, na função da facção ou em uma própria.
+3. Inclua a nave em `ShipClass::of` e em `ShipClass::tier`.
+4. Rode os testes e o relatório de balanceamento.

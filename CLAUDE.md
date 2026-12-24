@@ -34,10 +34,10 @@ cargo deny check                        # licenças e avisos de segurança
 Para ver o jogo sem jogar, as opções abaixo abrem a janela, salvam capturas e fecham:
 
 ```bash
-cold-vector --demo --faction 1 --heavy --enemies 2 --shot /caminho/a.png 5 --burst 10
+cargo run -- --demo --ship 5 --preset 2 --distance 7000 --shot /caminho/a.png 5 --burst 10
 ```
 
-`--demo` põe o computador em todas as naves, `--shot` recebe arquivo e segundos de espera, e `--burst` salva várias imagens com 2 s de intervalo. Mudança visual só está pronta depois de olhar as capturas.
+`--ship` é a posição em `ShipClass::ALL`, `--preset` é 0 duelo, 1 esquadras ou 2 três nações, `--demo` põe o computador em todas as naves, `--shot` recebe arquivo e segundos de espera, e `--burst` salva várias imagens com 2 s de intervalo. O usuário pode estar usando o computador: não envie teclado nem mouse sintéticos para testar. Os controles têm testes em `view/camera.rs`, e o modo `--demo` não depende de foco. Mudança visual só está pronta depois de olhar as capturas.
 
 ## Código
 

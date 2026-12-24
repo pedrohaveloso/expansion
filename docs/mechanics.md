@@ -2,13 +2,25 @@
 
 Os números vivem no código. Esta página explica as regras e aponta onde cada valor está.
 
+## Classes
+
+| Facção | Leve | Pesada | Capital |
+| --- | --- | --- | --- |
+| Pacto Meridiano | Equinócio, 66 m | Crepúsculo, 94 m; Solstício, 150 m | Zênite, 216 m |
+| Diretório Vésper | Punhal, 38 m; Estilete, 60 m | Alabarda, 138 m | Montante, 188 m |
+| Comuna dos Anéis | Cascalho, 41 m; Garimpeiro, 62 m | Monção, 156 m | Colmeia, 182 m |
+
+Uma batalha tem até três lados e termina quando sobra só um capaz de lutar.
+
 ## Voo
 
 A nave guarda a velocidade que tem. O motor principal só empurra para a frente, então frear exige virar. Cada queima consome Δv, que não volta.
 
-- Empuxo normal vai até o limite de cruzeiro da classe (2,4 a 5 g). `Shift` passa disso, até o limite estrutural (5 a 10 g).
+- Empuxo normal vai até o limite de cruzeiro da classe (1,7 a 7 g). Com a potência acima de 100%, vai até o limite estrutural (3,4 a 13 g).
 - Acima de 4,5 g o esforço da tripulação sobe; abaixo, desce. Passando de 100%, pessoas se ferem e o motor é limitado a 2 g quando elas apagam.
-- Propulsores laterais dão de 0,4 a 1,1 g em qualquer direção e servem para sair da linha de tiro.
+- O motor só queima depois que o nariz chega à direção pedida: a nave corta, vira e então acelera.
+- Quem gira a nave são os propulsores de manobra. Eles disparam para começar a virada e de novo, do outro lado, para pará-la. Destruídos, a nave vira devagar.
+- Os mesmos propulsores dão de 0,3 a 1,6 g de lado e servem para sair da linha de tiro.
 
 Valores por classe: `src/sim/spec.rs`. Regras: `src/sim/ship.rs`.
 
@@ -52,10 +64,10 @@ Reator, motor e railgun geram calor, e só os radiadores o jogam fora. Abertos, 
 | --- | --- | --- | --- |
 | Velocidade | 14 km/s | 2,4 km/s | aproxima até 1,9 km/s, com 26 g |
 | Penetração | 950 mm | 62 mm | 520 mm, mais 26 estilhaços |
-| Munição | 30 a 100 | 1.900 a 3.000 por torre | 6 a 36 |
+| Munição | 18 a 180 | 1.500 a 3.600 por torre | 4 a 56 |
 | Uso | qualquer distância; quanto mais longe, mais fácil de desviar | torpedos, e naves a até 4,2 km | salvas |
 
-- As naves leves têm a railgun fixa na proa: é preciso apontar a nave. As pesadas têm torres.
+- As naves leves têm a railgun fixa na proa, e a nave se vira sozinha para atirar. As maiores têm torres.
 - O torpedo usa navegação proporcional, serpenteia na aproximação final e aguenta 3 acertos de canhão; o quarto o destrói.
 - Iscas têm 42% de chance de desviar cada torpedo a menos de 12 km.
 
@@ -66,11 +78,17 @@ Referência da defesa de ponto, em torpedos que passam por salva (média de 8 si
 | Classe | 2 | 4 | 8 | 16 |
 | --- | --- | --- | --- | --- |
 | Equinócio | 0 | 0,4 | 2,8 | 9,6 |
+| Crepúsculo | 0 | 0,4 | 1,2 | 7,2 |
 | Solstício | 0 | 0 | 1,2 | 7,8 |
+| Zênite | 0 | 0 | 0,6 | 5 |
+| Punhal | 1 | 2,8 | 6,8 | 14,6 |
 | Estilete | 0 | 0,9 | 4,4 | 11,9 |
 | Alabarda | 0 | 0,1 | 1,2 | 8,6 |
+| Montante | 0 | 0 | 0,5 | 5,6 |
+| Cascalho | 1,2 | 2,6 | 6,9 | 15,1 |
 | Garimpeiro | 0 | 0,8 | 4,9 | 12,2 |
 | Monção | 0 | 0 | 1,1 | 8,1 |
+| Colmeia | 0 | 0,1 | 1,8 | 8,6 |
 
 Para medir de novo:
 
