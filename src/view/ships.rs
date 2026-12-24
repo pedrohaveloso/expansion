@@ -1,0 +1,607 @@
+//! Ship, turret and torpedo entities kept in step with the simulation.
+
+use super::game::{Game, Screen, step_battle};
+use super::hulls::{self, ShipModel, Skin};
+use super::meshes::Bvh;
+use super::world::{Effect, GlowMaterial, Palette, SpriteBatch, faction_index};
+use crate::sim::ShipId;
+use crate::sim::ordnance::within_arc;
+use crate::sim::spec::{Faction, ModuleKind, ShipClass, spec};
+use bevy::asset::RenderAssetUsages;
+use bevy::light::{NotShadowCaster, NotShadowReceiver};
+use bevy::platform::collections::HashMap;
+use bevy::prelude::*;
+
+const MAX_SCARS: usize = 220;
+
+/// Meshes of one class, uploaded once.
+pub struct ClassMeshes {
+    pub sections: [[Option<Handle<Mesh>>; 3]; 3],
+    pub flags: Vec<(Transform, Vec2)>,
+    pub nozzle: (Vec3, f32),
+    pub surface: Bvh,
+    radiators: Vec<(usize, Handle<Mesh>)>,
+}
+
+#[derive(Resource)]
+pub struct Shipyard {
+    pub classes: HashMap<ShipClass, ClassMeshes>,
+    pdc_heads: [[Option<Handle<Mesh>>; 3]; 3],
+    rail_heads: [[Option<Handle<Mesh>>; 3]; 3],
+    torpedoes: [[Option<Handle<Mesh>>; 3]; 3],
+    plume: Handle<Mesh>,
+    flag: Handle<Mesh>,
+    scar: Handle<Mesh>,
+}
+
+#[derive(Component)]
+pub struct ShipView(pub ShipId);
+
+#[derive(Component)]
+struct SectionView {
+    ship: ShipId,
+    index: usize,
+}
+
+#[derive(Component)]
+struct PdcView {
+    ship: ShipId,
+    gun: usize,
+}
+
+#[derive(Component)]
+struct RailView {
+    ship: ShipId,
+    gun: usize,
+}
+
+#[derive(Component)]
+struct RadiatorView {
+    ship: ShipId,
+    module: usize,
+    material: Handle<StandardMaterial>,
+}
+
+#[derive(Component)]
+struct PlumeView {
+    ship: ShipId,
+    material: Handle<GlowMaterial>,
+}
+
+#[derive(Component)]
+struct DriveLight(ShipId);
+
+#[derive(Component)]
+struct TorpedoView(u64);
+
+/// Seconds since a ship was lost, for the breakup animation.
+#[derive(Resource, Default)]
+struct Wrecks(HashMap<ShipId, f32>);
+
+/// Damage marks per ship, oldest first.
+#[derive(Resource, Default)]
+pub struct Scars(HashMap<ShipId, Vec<Entity>>);
+
+pub struct ShipsPlugin;
+
+impl Plugin for ShipsPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Wrecks>()
+            .init_resource::<Scars>()
+            .add_systems(Startup, build_shipyard)
+            .add_systems(OnEnter(Screen::Battle), spawn_ships)
+            .add_systems(
+                Update,
+                (
+                    move_ships,
+                    aim_turrets,
+                    update_radiators,
+                    update_plumes,
+                    sync_torpedoes,
+                    break_up,
+                )
+                    .after(step_battle)
+                    .run_if(in_state(Screen::Battle)),
+            );
+    }
+}
+
+fn build_shipyard(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
+    let models: Vec<ShipModel> = std::thread::scope(|scope| {
+        let jobs = ShipClass::ALL.map(|class| scope.spawn(move || hulls::model(class)));
+        jobs.into_iter().filter_map(|job| job.join().ok()).collect()
+    });
+    let mut upload = |section: hulls::Section| {
+        Skin::ALL.map(|skin| {
+            let mesh = section.mesh(skin);
+            (!mesh.is_empty()).then(|| meshes.add(mesh.clone().into_mesh()))
+        })
+    };
+    let pdc_heads = Faction::ALL.map(|f| upload(hulls::pdc_head(f)));
+    let rail_heads = Faction::ALL.map(|f| upload(hulls::rail_head(f)));
+    let torpedoes = Faction::ALL.map(|f| upload(hulls::torpedo(f)));
+    let mut classes = HashMap::default();
+    for (class, model) in ShipClass::ALL.into_iter().zip(models) {
+        let sections = model.sections.map(&mut upload);
+        classes.insert(
+            class,
+            ClassMeshes {
+                sections,
+                flags: model.flags.iter().map(|f| (f.transform, f.size)).collect(),
+                nozzle: model.nozzle,
+                surface: model.surface,
+                radiators: Vec::new(),
+            },
+        );
+    }
+    for (class, entry) in &mut classes {
+        let ship = spec(*class);
+        for index in ship.modules_of(ModuleKind::Radiator) {
+            let half = ship.modules[index].shape.half.as_vec3();
+            let mesh = meshes.add(hulls::radiator(half).into_mesh());
+            entry.radiators.push((index, mesh));
+        }
+    }
+    let mut scar = SpriteBatch::default();
+    scar.quad(
+        Vec3::ZERO,
+        Vec3::X,
+        Vec3::Y,
+        Vec4::new(0.012, 0.011, 0.01, 0.94),
+        3,
+    );
+    commands.insert_resource(Shipyard {
+        classes,
+        pdc_heads,
+        rail_heads,
+        torpedoes,
+        plume: meshes.add(plume_mesh()),
+        flag: meshes.add(Rectangle::new(1.0, 1.0)),
+        scar: meshes.add(scar.into_mesh(RenderAssetUsages::RENDER_WORLD)),
+    });
+}
+
+/// Unit plume along +Z: radius 1 at the nozzle, swelling slightly, ending in a point.
+fn plume_mesh() -> Mesh {
+    let mut builder = super::meshes::Builder::new();
+    let profile: Vec<(f32, f32)> = (0..=28)
+        .map(|step| {
+            let t = step as f32 / 28.0;
+            (t, (1.0 + 1.1 * t) * (1.0 - t.powf(1.8)).max(0.0).sqrt())
+        })
+        .collect();
+    builder.lathe(&profile, 32, |_| [1.0; 3]);
+    // The shader wants the distance along the plume and the turn around it.
+    for (uv, position) in builder.uvs.iter_mut().zip(&builder.positions) {
+        *uv = Vec2::new(
+            position.z,
+            position.y.atan2(position.x) / std::f32::consts::TAU,
+        );
+    }
+    builder.into_mesh()
+}
+
+fn skins(palette: &Palette, faction: Faction) -> [Handle<StandardMaterial>; 3] {
+    [
+        palette.hull[faction_index(faction)].clone(),
+        palette.machinery.clone(),
+        palette.glow.clone(),
+    ]
+}
+
+fn spawn_parts(
+    parent: &mut ChildSpawnerCommands,
+    meshes: &[Option<Handle<Mesh>>; 3],
+    materials: &[Handle<StandardMaterial>; 3],
+) {
+    for (mesh, material) in meshes.iter().zip(materials) {
+        if let Some(mesh) = mesh {
+            parent.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone())));
+        }
+    }
+}
+
+/// Static ship for the menu, with folded-out radiators and turrets at rest.
+pub fn spawn_display(
+    commands: &mut Commands,
+    yard: &Shipyard,
+    palette: &Palette,
+    class: ShipClass,
+) -> Entity {
+    let ship = spec(class);
+    let index = faction_index(ship.faction);
+    let materials = skins(palette, ship.faction);
+    let root = commands
+        .spawn((Transform::default(), Visibility::default()))
+        .id();
+    let Some(entry) = yard.classes.get(&class) else {
+        return root;
+    };
+    commands.entity(root).with_children(|root| {
+        for section in &entry.sections {
+            spawn_parts(root, section, &materials);
+        }
+        for (transform, size) in &entry.flags {
+            root.spawn((
+                Mesh3d(yard.flag.clone()),
+                MeshMaterial3d(palette.flag_materials[index].clone()),
+                transform.with_scale(size.extend(1.0)),
+                NotShadowCaster,
+            ));
+        }
+        for (module, mesh) in &entry.radiators {
+            let center = ship.modules[*module].shape.center.as_vec3();
+            root.spawn((
+                Mesh3d(mesh.clone()),
+                MeshMaterial3d(palette.radiator.clone()),
+                Transform::from_translation(center),
+            ));
+        }
+        for mount in &ship.pdcs {
+            root.spawn((
+                turret_transform(mount.position.as_vec3(), mount.axis.as_vec3(), Vec3::NEG_Z),
+                Visibility::default(),
+            ))
+            .with_children(|head| spawn_parts(head, &yard.pdc_heads[index], &materials));
+        }
+        for mount in ship.railguns.iter().filter(|mount| mount.arc > 1.0) {
+            let side = Vec3::Y * mount.position.y.signum() as f32;
+            root.spawn((
+                turret_transform(mount.position.as_vec3(), side, Vec3::NEG_Z),
+                Visibility::default(),
+            ))
+            .with_children(|head| spawn_parts(head, &yard.rail_heads[index], &materials));
+        }
+    });
+    root
+}
+
+/// Head whose barrel (-Z) follows `aim` while its base (+Y) stays near the mount axis.
+fn turret_transform(position: Vec3, axis: Vec3, aim: Vec3) -> Transform {
+    let up = if aim.dot(axis).abs() > 0.995 {
+        axis.any_orthonormal_vector()
+    } else {
+        axis
+    };
+    Transform::from_translation(position).looking_to(aim, up)
+}
+
+fn spawn_ships(
+    mut commands: Commands,
+    game: Res<Game>,
+    yard: Res<Shipyard>,
+    palette: Res<Palette>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut glows: ResMut<Assets<GlowMaterial>>,
+    mut wrecks: ResMut<Wrecks>,
+    mut scars: ResMut<Scars>,
+) {
+    wrecks.0.clear();
+    scars.0.clear();
+    for ship in &game.battle.ships {
+        let Some(entry) = yard.classes.get(&ship.spec.class) else {
+            continue;
+        };
+        let id = ship.id;
+        let faction = ship.spec.faction;
+        let index = faction_index(faction);
+        let skins = skins(&palette, faction);
+        commands
+            .spawn((
+                ShipView(id),
+                game.ship_transform(ship),
+                Visibility::default(),
+                DespawnOnExit(Screen::Battle),
+            ))
+            .with_children(|root| {
+                for (part, section) in entry.sections.iter().enumerate() {
+                    root.spawn((
+                        SectionView {
+                            ship: id,
+                            index: part,
+                        },
+                        Transform::default(),
+                        Visibility::default(),
+                    ))
+                    .with_children(|parent| spawn_parts(parent, section, &skins));
+                }
+                for (transform, size) in &entry.flags {
+                    root.spawn((
+                        Mesh3d(yard.flag.clone()),
+                        MeshMaterial3d(palette.flag_materials[index].clone()),
+                        transform.with_scale(size.extend(1.0)),
+                        NotShadowCaster,
+                    ));
+                }
+                for (gun, mount) in ship.spec.pdcs.iter().enumerate() {
+                    root.spawn((
+                        PdcView { ship: id, gun },
+                        Transform::from_translation(mount.position.as_vec3()),
+                        Visibility::default(),
+                    ))
+                    .with_children(|head| spawn_parts(head, &yard.pdc_heads[index], &skins));
+                }
+                for (gun, mount) in ship.spec.railguns.iter().enumerate() {
+                    if mount.arc < 1.0 {
+                        continue;
+                    }
+                    root.spawn((
+                        RailView { ship: id, gun },
+                        Transform::from_translation(mount.position.as_vec3()),
+                        Visibility::default(),
+                    ))
+                    .with_children(|head| spawn_parts(head, &yard.rail_heads[index], &skins));
+                }
+                for (module, mesh) in &entry.radiators {
+                    let cold = materials.get(&palette.radiator).cloned();
+                    let material = materials.add(cold.unwrap_or_default());
+                    root.spawn((
+                        RadiatorView {
+                            ship: id,
+                            module: *module,
+                            material: material.clone(),
+                        },
+                        Mesh3d(mesh.clone()),
+                        MeshMaterial3d(material),
+                        Transform::default(),
+                    ));
+                }
+                let color = match faction {
+                    Faction::Meridian => LinearRgba::rgb(0.22, 0.50, 1.0),
+                    Faction::Vesper => LinearRgba::rgb(0.75, 0.34, 1.0),
+                    Faction::Rings => LinearRgba::rgb(0.18, 0.85, 0.80),
+                };
+                let (exit, _) = entry.nozzle;
+                let material = glows.add(GlowMaterial::new(Effect::Plume, color, 0.0));
+                root.spawn((
+                    PlumeView {
+                        ship: id,
+                        material: material.clone(),
+                    },
+                    Mesh3d(yard.plume.clone()),
+                    MeshMaterial3d(material),
+                    Transform::from_translation(exit),
+                    Visibility::Hidden,
+                    NotShadowCaster,
+                    NotShadowReceiver,
+                ));
+                root.spawn((
+                    DriveLight(id),
+                    PointLight {
+                        color: Color::srgb(0.7, 0.84, 1.0),
+                        intensity: 0.0,
+                        range: ship.spec.length as f32 * 2.0,
+                        ..default()
+                    },
+                    Transform::from_translation(exit + Vec3::Z * ship.spec.length as f32 * 0.12),
+                ));
+            });
+    }
+}
+
+fn move_ships(game: Res<Game>, mut views: Query<(&ShipView, &mut Transform)>) {
+    for (view, mut transform) in &mut views {
+        *transform = game.ship_transform(game.battle.ship(view.0));
+    }
+}
+
+fn aim_turrets(
+    game: Res<Game>,
+    mut pdcs: Query<(&PdcView, &mut Transform, &mut Visibility), Without<RailView>>,
+    mut rails: Query<(&RailView, &mut Transform, &mut Visibility)>,
+) {
+    let shown = |alive: bool| {
+        if alive {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        }
+    };
+    for (view, mut transform, mut visibility) in &mut pdcs {
+        let ship = game.battle.ship(view.ship);
+        let mount = ship.spec.pdcs[view.gun];
+        let aim = ship.pdcs[view.gun].aim;
+        let rest = if within_arc(&mount, aim) {
+            aim
+        } else {
+            mount.axis
+        };
+        *transform = turret_transform(
+            mount.position.as_vec3(),
+            mount.axis.as_vec3(),
+            rest.as_vec3(),
+        );
+        let intact = ship.modules[mount.module].integrity > 0.0 && !ship.destroyed;
+        visibility.set_if_neq(shown(intact));
+    }
+    for (view, mut transform, mut visibility) in &mut rails {
+        let ship = game.battle.ship(view.ship);
+        let mount = ship.spec.railguns[view.gun];
+        let side = Vec3::Y * mount.position.y.signum() as f32;
+        let aim = ship.railguns[view.gun].aim.as_vec3();
+        *transform = turret_transform(mount.position.as_vec3(), side, aim);
+        visibility.set_if_neq(shown(!ship.destroyed));
+    }
+}
+
+fn update_radiators(
+    game: Res<Game>,
+    mut views: Query<(&RadiatorView, &mut Transform, &mut Visibility)>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    for (view, mut transform, mut visibility) in &mut views {
+        let ship = game.battle.ship(view.ship);
+        let shape = ship.spec.modules[view.module].shape;
+        let intact = ship.modules[view.module].integrity > 0.0 && !ship.destroyed;
+        let out = ship.radiators as f32;
+        let wanted = if intact && out > 0.02 {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        visibility.set_if_neq(wanted);
+        // Panels fold toward the hull axis.
+        let center = shape.center.as_vec3();
+        let side = center.truncate().extend(0.0);
+        let inner = side - side.normalize_or(Vec3::Y) * shape.half.truncate().max_element() as f32;
+        let mut scale = Vec3::ONE;
+        if shape.half.x > shape.half.y {
+            scale.x = out.max(0.02);
+        } else {
+            scale.y = out.max(0.02);
+        }
+        transform.translation = inner.lerp(side, out) + Vec3::Z * center.z;
+        transform.scale = scale;
+        if let Some(mut material) = materials.get_mut(&view.material) {
+            let heat = (ship.heat as f32).clamp(0.0, 1.3);
+            // Dull red through orange as the coolant gets hotter.
+            let glow = LinearRgba::rgb(heat * heat * 1.5, heat.powi(4) * 0.8, heat.powi(7) * 0.3);
+            material.emissive = glow;
+        }
+    }
+}
+
+fn update_plumes(
+    time: Res<Time>,
+    game: Res<Game>,
+    yard: Res<Shipyard>,
+    mut plumes: Query<(&PlumeView, &mut Transform, &mut Visibility)>,
+    mut lights: Query<(&DriveLight, &mut PointLight)>,
+    mut glows: ResMut<Assets<GlowMaterial>>,
+) {
+    let flicker = 1.0 + 0.04 * (time.elapsed_secs() * 47.0).sin();
+    for (view, mut transform, mut visibility) in &mut plumes {
+        let ship = game.battle.ship(view.ship);
+        let burn = ship.burn as f32;
+        let wanted = if burn > 0.004 {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        visibility.set_if_neq(wanted);
+        let Some(entry) = yard.classes.get(&ship.spec.class) else {
+            continue;
+        };
+        if burn > 0.004 {
+            let radius = entry.nozzle.1;
+            let length = radius * (10.0 + 36.0 * burn.sqrt()) * flicker;
+            transform.scale = Vec3::new(radius * 0.86, radius * 0.86, length);
+            if let Some(mut material) = glows.get_mut(&view.material) {
+                material.params.y = 1.6 + 4.0 * burn.sqrt();
+                material.params.z = view.ship.0 as f32 * 3.7;
+            }
+        }
+    }
+    for (light, mut point) in &mut lights {
+        let ship = game.battle.ship(light.0);
+        let size = ship.spec.length as f32 / 60.0;
+        point.intensity = ship.burn as f32 * 3.2e7 * size * size * flicker;
+    }
+}
+
+fn sync_torpedoes(
+    mut commands: Commands,
+    game: Res<Game>,
+    yard: Res<Shipyard>,
+    palette: Res<Palette>,
+    mut views: Query<(Entity, &TorpedoView, &mut Transform)>,
+) {
+    let mut missing: HashMap<u64, usize> = game
+        .battle
+        .torpedoes
+        .iter()
+        .enumerate()
+        .map(|(index, torpedo)| (torpedo.id, index))
+        .collect();
+    let pose = |index: usize| {
+        let torpedo = &game.battle.torpedoes[index];
+        let nose = torpedo.nose.as_vec3();
+        Transform::from_translation(game.place(game.blend(torpedo.prev_pos, torpedo.pos)))
+            .looking_to(nose, nose.any_orthonormal_vector())
+    };
+    for (entity, view, mut transform) in &mut views {
+        match missing.remove(&view.0) {
+            Some(index) => *transform = pose(index),
+            None => commands.entity(entity).despawn(),
+        }
+    }
+    for (id, index) in missing {
+        let owner = game.battle.torpedoes[index].owner;
+        let faction = game.battle.ship(owner).spec.faction;
+        commands
+            .spawn((
+                TorpedoView(id),
+                pose(index),
+                Visibility::default(),
+                DespawnOnExit(Screen::Battle),
+            ))
+            .with_children(|parent| {
+                spawn_parts(
+                    parent,
+                    &yard.torpedoes[faction_index(faction)],
+                    &skins(&palette, faction),
+                );
+            });
+    }
+}
+
+/// Splits a dead ship along its section joints.
+fn break_up(
+    time: Res<Time>,
+    game: Res<Game>,
+    mut wrecks: ResMut<Wrecks>,
+    mut sections: Query<(&SectionView, &mut Transform)>,
+) {
+    if game.paused {
+        return;
+    }
+    for ship in game.battle.ships.iter().filter(|ship| ship.destroyed) {
+        *wrecks.0.entry(ship.id).or_default() += time.delta_secs();
+    }
+    for (section, mut transform) in &mut sections {
+        let Some(age) = wrecks.0.get(&section.ship) else {
+            continue;
+        };
+        let size = game.battle.ship(section.ship).spec.length as f32;
+        let along = section.index as f32 - 1.0;
+        let drift = Vec3::new(0.012 * along, 0.03 - 0.045 * along.abs(), 0.05 * along);
+        let pivot = Vec3::Z * along * size * 0.33;
+        let axis = Vec3::new(1.0, 0.4 * along, 0.3).normalize();
+        let turn = Quat::from_axis_angle(axis, age * (0.05 + 0.11 * along));
+        // Rotate about the section's own middle, not the ship's.
+        transform.rotation = turn;
+        transform.translation = pivot - turn * pivot + drift * size * *age;
+    }
+}
+
+/// Burns a mark into the hull where a shot landed, in ship space.
+pub fn add_scar(
+    commands: &mut Commands,
+    yard: &Shipyard,
+    palette: &Palette,
+    scars: &mut Scars,
+    ship: (ShipId, Entity),
+    point: Vec3,
+    normal: Vec3,
+    radius: f32,
+) {
+    let spin = Quat::from_axis_angle(Vec3::Z, point.x * 12.7 + point.z * 5.1);
+    let turn = Quat::from_rotation_arc(Vec3::Z, normal) * spin;
+    let scar = commands
+        .spawn((
+            Mesh3d(yard.scar.clone()),
+            MeshMaterial3d(palette.sprites_blend.clone()),
+            Transform::from_translation(point + normal * 0.05)
+                .with_rotation(turn)
+                .with_scale(Vec3::splat(radius)),
+            NotShadowCaster,
+            NotShadowReceiver,
+            ChildOf(ship.1),
+        ))
+        .id();
+    let marks = scars.0.entry(ship.0).or_default();
+    marks.push(scar);
+    if marks.len() > MAX_SCARS {
+        commands.entity(marks.remove(0)).despawn();
+    }
+}

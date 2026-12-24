@@ -1,0 +1,61 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+use cold_vector::view::{Options, run};
+
+fn main() -> bevy::app::AppExit {
+    run(parse(std::env::args().skip(1)))
+}
+
+fn parse(mut args: impl Iterator<Item = String>) -> Options {
+    let mut options = Options::default();
+    while let Some(arg) = args.next() {
+        let mut number = || {
+            args.next()
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(0)
+        };
+        match arg.as_str() {
+            "--windowed" => options.windowed = true,
+            "--demo" => options.demo = true,
+            "--heavy" => options.heavy = true,
+            "--faction" => options.faction = number(),
+            "--enemies" => options.enemies = number(),
+            "--burst" => options.burst = number() as u32,
+            "--shot" => {
+                let path = args.next().unwrap_or_else(|| "shot.png".into());
+                let after = args.next().and_then(|value| value.parse().ok());
+                options.shot = Some((path.into(), after.unwrap_or(5.0)));
+            }
+            _ => {}
+        }
+    }
+    options
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn switches_are_read_in_any_order() {
+        let args = [
+            "--enemies",
+            "3",
+            "--demo",
+            "--shot",
+            "a.png",
+            "7.5",
+            "--bogus",
+        ];
+        let options = parse(args.into_iter().map(String::from));
+        assert_eq!(options.enemies, 3);
+        assert!(options.demo && !options.heavy);
+        assert_eq!(options.shot, Some(("a.png".into(), 7.5)));
+    }
+
+    #[test]
+    fn missing_values_fall_back() {
+        let options = parse(["--shot"].into_iter().map(String::from));
+        assert_eq!(options.shot, Some(("shot.png".into(), 5.0)));
+    }
+}
