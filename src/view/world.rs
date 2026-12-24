@@ -1,7 +1,7 @@
 //! Scenery and shared render assets: materials, sun, stars and the planet behind the battle.
 
 use super::noise::hash;
-use super::textures::{self, Planet, SurfaceImages};
+use super::textures::{self, Icon, Planet, SurfaceImages};
 use crate::sim::spec::Faction;
 use bevy::asset::{RenderAssetUsages, embedded_asset, load_embedded_asset};
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
@@ -74,6 +74,8 @@ pub struct Palette {
     /// Cold radiator; ships in battle get their own copy that glows with heat.
     pub radiator: Handle<StandardMaterial>,
     pub flags: [Handle<Image>; 3],
+    /// In `Icon::ALL` order.
+    pub icons: [Handle<Image>; 6],
     pub flag_materials: [Handle<StandardMaterial>; 3],
     pub sprites_add: Handle<StandardMaterial>,
     pub sprites_blend: Handle<StandardMaterial>,
@@ -149,6 +151,7 @@ fn load_palette(
     };
     let hull = hulls.map(|maps| surface(maps, 0.45));
     let machinery = surface(machinery, 0.5);
+    let icons = Icon::ALL.map(|icon| images.add(textures::icon(icon)));
     let flags = flags.map(|image| images.add(image.unwrap_or_default()));
     let flag_materials = flags.clone().map(|texture| {
         materials.add(StandardMaterial {
@@ -203,6 +206,7 @@ fn load_palette(
         glow,
         radiator,
         flags,
+        icons,
         flag_materials,
         sprites_add,
         sprites_blend,
@@ -481,6 +485,20 @@ impl SpriteBatch {
             self.positions.push(center + side * x + up * y);
             let uv = Vec2::new(x, y) * (0.25 - INSET) + 0.25;
             self.uvs.push(corner + uv);
+            self.colors.push(color);
+        }
+        self.indices
+            .extend([0, 1, 2, 0, 2, 3].map(|offset| first + offset));
+    }
+
+    /// Streak between two points with its own half width at each end.
+    pub fn ribbon(&mut self, ends: [Vec3; 2], sides: [Vec3; 2], color: Vec4) {
+        const INSET: f32 = 0.004;
+        let first = self.positions.len() as u32;
+        for (end, across) in [(0, -1.0f32), (1, -1.0), (1, 1.0), (0, 1.0)] {
+            self.positions.push(ends[end] + sides[end] * across);
+            let uv = Vec2::new(end as f32 * 2.0 - 1.0, across) * (0.25 - INSET) + 0.25;
+            self.uvs.push(Vec2::new(0.0, 0.5) + uv);
             self.colors.push(color);
         }
         self.indices

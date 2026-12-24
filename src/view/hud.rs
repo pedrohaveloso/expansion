@@ -2,9 +2,11 @@
 
 use super::camera::{Assist, Helm, MainCamera, TelescopeImage, Trigger, concerns_player};
 use super::game::{Game, Screen, step_battle};
+use super::textures::Icon;
 use super::ui::{
     BAD, DIM, FOE, FRIEND, Fonts, GOOD, LINE, PANEL, TEXT, WARN, distance, set_text, speed,
 };
+use super::world::Palette;
 use crate::sim::math::{G, lead_direction};
 use crate::sim::ordnance::{PDC_SPEED, rail_solution};
 use crate::sim::ship::{Core, Health, ModuleState, PdcMode, Ship};
@@ -33,8 +35,6 @@ struct MarkerLabel;
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum Readout {
     Alert,
-    Weapons,
-    Pdc,
     Flight,
     Assist,
     Paused,
@@ -53,8 +53,28 @@ enum Gauge {
     Strain,
     Pressure,
     Throttle,
-    Rail(usize),
 }
+
+/// Frame of one box in the weapon bar.
+#[derive(Component)]
+struct Slot(Icon);
+
+#[derive(Component)]
+struct SlotIcon(Icon);
+
+#[derive(Component, Clone, Copy)]
+enum SlotText {
+    Count(Icon),
+    State(Icon),
+}
+
+/// Shade that drains as the weapon reloads.
+#[derive(Component)]
+struct SlotShade(Icon);
+
+/// One lamp per gun, turret or tube.
+#[derive(Component)]
+struct SlotLamp(Icon, usize);
 
 #[derive(Component)]
 struct ModuleBox(usize);
@@ -86,6 +106,7 @@ impl Plugin for HudPlugin {
                     write_log,
                     update_readouts,
                     update_gauges,
+                    update_slots,
                     update_schematic,
                     update_panels,
                 )
@@ -121,6 +142,7 @@ fn spawn_hud(
     fonts: Res<Fonts>,
     game: Res<Game>,
     telescope: Res<TelescopeImage>,
+    palette: Res<Palette>,
     mut log: ResMut<Log>,
 ) {
     log.0.clear();
@@ -139,7 +161,7 @@ fn spawn_hud(
         .with_children(|root| {
             spawn_markers(root, f, &game);
             spawn_status(root, f, me);
-            spawn_weapons(root, f, me);
+            spawn_weapons(root, f, &palette.icons, me);
             spawn_target(root, f, &telescope);
 
             root.spawn(Node {
@@ -380,42 +402,374 @@ fn block(at: Vec2, size: Vec2) -> Node {
     }
 }
 
-fn spawn_weapons(root: &mut ChildSpawnerCommands, f: &Fonts, me: &Ship) {
+const SLOT: f32 = 96.0;
+
+/// How many separate units a slot stands for.
+fn units(me: &Ship, icon: Icon) -> usize {
+    match icon {
+        Icon::Railgun => me.railguns.len(),
+        Icon::Pdc => me.pdcs.len(),
+        Icon::Torpedo => me.tubes.len(),
+        Icon::Decoy | Icon::Radiator | Icon::Cabin => 0,
+    }
+}
+
+fn slot_key(icon: Icon) -> &'static str {
+    match icon {
+        Icon::Railgun => "1",
+        Icon::Pdc => "2",
+        Icon::Torpedo => "3",
+        Icon::Decoy => "V",
+        Icon::Radiator => "L",
+        Icon::Cabin => "K",
+    }
+}
+
+fn spawn_weapons(
+    root: &mut ChildSpawnerCommands,
+    f: &Fonts,
+    icons: &[Handle<Image>; 6],
+    me: &Ship,
+) {
     root.spawn(Node {
         position_type: PositionType::Absolute,
         width: percent(100),
         bottom: px(20),
-        justify_content: JustifyContent::Center,
+        flex_direction: FlexDirection::Column,
+        align_items: AlignItems::Center,
+        row_gap: px(7),
         ..default()
     })
-    .with_children(|row| {
-        row.spawn((
+    .with_children(|column| {
+        column.spawn((f.bold("", 14.0, GOOD), Readout::Assist));
+        column.spawn((f.text("", 14.0, TEXT), Readout::Flight));
+        column
+            .spawn(Node {
+                column_gap: px(6),
+                align_items: AlignItems::FlexEnd,
+                ..default()
+            })
+            .with_children(|row| {
+                spawn_throttle(row);
+                for (icon, image) in Icon::ALL.into_iter().zip(icons) {
+                    if icon == Icon::Decoy {
+                        // Weapons to the left, ship systems to the right.
+                        row.spawn(Node {
+                            width: px(12),
+                            ..default()
+                        });
+                    }
+                    spawn_slot(row, f, image, icon, units(me, icon));
+                }
+            });
+    });
+}
+
+fn spawn_throttle(row: &mut ChildSpawnerCommands) {
+    row.spawn((
+        Node {
+            width: px(14),
+            height: px(SLOT),
+            border: UiRect::all(px(1)),
+            margin: UiRect::right(px(6)),
+            ..default()
+        },
+        BackgroundColor(PANEL),
+        BorderColor::all(LINE),
+    ))
+    .with_children(|track| {
+        track.spawn((
+            Gauge::Throttle,
             Node {
-                padding: UiRect::axes(px(16), px(10)),
-                border: UiRect::all(px(1)),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(5),
+                position_type: PositionType::Absolute,
+                bottom: px(0),
+                width: percent(100),
+                height: percent(0),
                 ..default()
             },
-            BackgroundColor(PANEL),
-            BorderColor::all(LINE),
-        ))
-        .with_children(|column| {
-            column.spawn((f.bold("", 15.0, TEXT), Readout::Weapons));
-            column.spawn((f.text("", 13.0, DIM), Readout::Pdc));
-            for gun in 0..me.railguns.len() {
-                let name = if me.railguns.len() > 1 {
-                    format!("Railgun {}", gun + 1)
-                } else {
-                    "Railgun".into()
-                };
-                gauge(column, f, &name, Gauge::Rail(gun), 300.0);
-            }
-            gauge(column, f, "Empuxo", Gauge::Throttle, 300.0);
-            column.spawn((f.text("", 13.0, TEXT), Readout::Flight));
-            column.spawn((f.text("", 13.0, GOOD), Readout::Assist));
-        });
+            BackgroundColor(FRIEND),
+        ));
+        // Cruise limit; anything above strains the crew.
+        track.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                bottom: percent(50),
+                left: px(-4),
+                width: px(20),
+                height: px(2),
+                ..default()
+            },
+            BackgroundColor(WARN),
+        ));
     });
+}
+
+fn spawn_slot(
+    row: &mut ChildSpawnerCommands,
+    f: &Fonts,
+    image: &Handle<Image>,
+    icon: Icon,
+    lamps: usize,
+) {
+    row.spawn((
+        Slot(icon),
+        Node {
+            width: px(SLOT),
+            height: px(SLOT),
+            border: UiRect::all(px(2)),
+            overflow: Overflow::clip(),
+            ..default()
+        },
+        BackgroundColor(PANEL),
+        BorderColor::all(LINE),
+    ))
+    .with_children(|slot| {
+        slot.spawn((
+            SlotShade(icon),
+            Node {
+                position_type: PositionType::Absolute,
+                bottom: px(0),
+                width: percent(100),
+                height: percent(0),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.42, 0.62, 0.80, 0.16)),
+        ));
+        slot.spawn((
+            SlotIcon(icon),
+            ImageNode::new(image.clone()),
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(24),
+                top: px(12),
+                width: px(44),
+                height: px(44),
+                ..default()
+            },
+        ));
+        let corner = |left: Val, right: Val, top: Val, bottom: Val| Node {
+            position_type: PositionType::Absolute,
+            left,
+            right,
+            top,
+            bottom,
+            ..default()
+        };
+        slot.spawn((
+            f.bold(slot_key(icon), 12.0, DIM),
+            corner(px(6), Val::Auto, px(3), Val::Auto),
+        ));
+        slot.spawn((
+            f.bold("", 17.0, TEXT),
+            SlotText::Count(icon),
+            corner(Val::Auto, px(6), Val::Auto, px(20)),
+        ));
+        slot.spawn((
+            f.text("", 11.0, DIM),
+            SlotText::State(icon),
+            corner(px(6), Val::Auto, Val::Auto, px(6)),
+        ));
+        if lamps > 0 {
+            slot.spawn(Node {
+                flex_direction: FlexDirection::ColumnReverse,
+                flex_wrap: FlexWrap::Wrap,
+                row_gap: px(2),
+                column_gap: px(2),
+                height: px(44),
+                ..corner(Val::Auto, px(5), px(6), Val::Auto)
+            })
+            .with_children(|stack| {
+                for unit in 0..lamps {
+                    stack.spawn((
+                        SlotLamp(icon, unit),
+                        Node {
+                            width: px(5),
+                            height: px(4),
+                            ..default()
+                        },
+                        BackgroundColor(GOOD),
+                    ));
+                }
+            });
+        }
+    });
+}
+
+/// Condition of one gun, turret or tube.
+fn unit_color(me: &Ship, icon: Icon, unit: usize) -> Color {
+    let (module, ready) = match icon {
+        Icon::Railgun => (
+            me.spec.railguns[unit].module,
+            me.railguns[unit].cooldown <= 0.0,
+        ),
+        Icon::Pdc => (me.spec.pdcs[unit].module, me.pdcs[unit].ammo > 0),
+        Icon::Torpedo => (me.spec.tubes[unit].module, me.tubes[unit] <= 0.0),
+        Icon::Decoy | Icon::Radiator | Icon::Cabin => return DIM,
+    };
+    match me.modules[module].state() {
+        ModuleState::Destroyed => BAD,
+        ModuleState::Damaged | ModuleState::Critical => WARN,
+        ModuleState::Working if ready => GOOD,
+        ModuleState::Working => DIM.with_alpha(0.5),
+    }
+}
+
+/// Readiness of the soonest working unit, 0..=1.
+fn readiness(me: &Ship, icon: Icon) -> f64 {
+    let best = |waits: &mut dyn Iterator<Item = (usize, f64)>, full: f64| {
+        waits
+            .filter(|(module, _)| me.modules[*module].output() > 0.0)
+            .map(|(_, wait)| 1.0 - wait / full)
+            .fold(0.0, f64::max)
+    };
+    match icon {
+        Icon::Railgun => {
+            let mut waits = me
+                .spec
+                .railguns
+                .iter()
+                .zip(&me.railguns)
+                .map(|(m, g)| (m.module, g.cooldown));
+            best(&mut waits, me.spec.rail_reload)
+        }
+        Icon::Torpedo => {
+            let mut waits = me
+                .spec
+                .tubes
+                .iter()
+                .zip(&me.tubes)
+                .map(|(m, wait)| (m.module, *wait));
+            best(&mut waits, me.spec.tube_reload)
+        }
+        Icon::Decoy => 1.0 - me.decoy_cooldown / 3.0,
+        Icon::Radiator => me.radiators,
+        Icon::Cabin => me.atmosphere,
+        Icon::Pdc => 0.0,
+    }
+}
+
+/// Number and caption shown in a slot, and whether it can be used at all.
+fn slot_reading(me: &Ship, icon: Icon) -> (String, &'static str, bool) {
+    let powered = me.power() > 0.0;
+    let working = |kind: ModuleKind| me.output(kind) > 0.0;
+    match icon {
+        Icon::Railgun => {
+            let usable = me.main_power() > 0.0 && working(ModuleKind::Railgun);
+            let state = if !usable {
+                "sem ação"
+            } else if readiness(me, icon) >= 1.0 {
+                "pronta"
+            } else {
+                "carregando"
+            };
+            (me.slugs.to_string(), state, usable && me.slugs > 0)
+        }
+        Icon::Pdc => {
+            let rounds: u32 = me.pdcs.iter().map(|pdc| pdc.ammo).sum();
+            let state = match me.controls.pdc_mode {
+                PdcMode::Defend => "R: defesa",
+                PdcMode::Free => "R: livre",
+                PdcMode::Hold => "R: cessar",
+            };
+            (
+                rounds.to_string(),
+                state,
+                powered && working(ModuleKind::Pdc) && rounds > 0,
+            )
+        }
+        Icon::Torpedo => {
+            let usable = powered && working(ModuleKind::Tube) && working(ModuleKind::Magazine);
+            let state = if !usable {
+                "sem ação"
+            } else if readiness(me, icon) >= 1.0 {
+                "pronto"
+            } else {
+                "carregando"
+            };
+            (me.torpedoes.to_string(), state, usable && me.torpedoes > 0)
+        }
+        Icon::Decoy => (me.decoys.to_string(), "iscas", me.decoys > 0),
+        Icon::Radiator => {
+            let state = if me.controls.radiators_out {
+                "abertos"
+            } else {
+                "recolhidos"
+            };
+            (String::new(), state, working(ModuleKind::Radiator))
+        }
+        Icon::Cabin => {
+            let state = if me.controls.vented {
+                "em vácuo"
+            } else {
+                "pressurizada"
+            };
+            (String::new(), state, true)
+        }
+    }
+}
+
+fn is_selected(helm: &Helm, icon: Icon) -> bool {
+    match icon {
+        Icon::Railgun => helm.trigger == Trigger::Railgun,
+        Icon::Pdc => helm.trigger == Trigger::Pdc,
+        Icon::Torpedo => helm.trigger == Trigger::Torpedo,
+        Icon::Decoy | Icon::Radiator | Icon::Cabin => false,
+    }
+}
+
+fn update_slots(
+    game: Res<Game>,
+    helm: Res<Helm>,
+    mut frames: Query<(&Slot, &mut BorderColor)>,
+    mut icons: Query<(&SlotIcon, &mut ImageNode)>,
+    mut texts: Query<(&SlotText, &mut Text)>,
+    mut shades: Query<(&SlotShade, &mut Node)>,
+    mut lamps: Query<(&SlotLamp, &mut BackgroundColor)>,
+) {
+    let me = game.me();
+    for (slot, mut border) in &mut frames {
+        let color = if is_selected(&helm, slot.0) {
+            WARN
+        } else {
+            LINE
+        };
+        border.set_if_neq(BorderColor::all(color));
+    }
+    for (slot, mut image) in &mut icons {
+        let (_, _, usable) = slot_reading(me, slot.0);
+        let color = if !usable {
+            BAD.with_alpha(0.55)
+        } else if is_selected(&helm, slot.0) {
+            TEXT
+        } else {
+            TEXT.with_alpha(0.72)
+        };
+        if image.color != color {
+            image.color = color;
+        }
+    }
+    for (kind, mut text) in &mut texts {
+        let content = match *kind {
+            SlotText::Count(icon) => slot_reading(me, icon).0,
+            SlotText::State(icon) => slot_reading(me, icon).1.into(),
+        };
+        set_text(&mut text, content);
+    }
+    for (slot, mut node) in &mut shades {
+        // Only a weapon still loading needs the shade.
+        let ready = readiness(me, slot.0).clamp(0.0, 1.0);
+        let height = percent(if ready < 1.0 {
+            ready as f32 * 100.0
+        } else {
+            0.0
+        });
+        if node.height != height {
+            node.height = height;
+        }
+    }
+    for (lamp, mut color) in &mut lamps {
+        color.set_if_neq(BackgroundColor(unit_color(me, lamp.0, lamp.1)));
+    }
 }
 
 fn spawn_target(root: &mut ChildSpawnerCommands, f: &Fonts, telescope: &TelescopeImage) {
@@ -443,23 +797,23 @@ fn spawn_target(root: &mut ChildSpawnerCommands, f: &Fonts, telescope: &Telescop
 }
 
 const HELP: [(&str, &str); 17] = [
-    ("Mouse", "aponta a nave"),
-    ("C", "olhar sem virar a nave"),
-    ("Botão direito", "mira telescópica (roda ajusta o zoom)"),
-    ("W / S / X", "empuxo: mais, menos, cortar"),
-    ("Shift", "queima máxima (fere a tripulação)"),
-    ("A D Espaço Ctrl", "propulsores laterais"),
-    ("Q / E", "rolar"),
+    ("Mouse", "olhar em volta (a nave não gira)"),
+    ("W", "virar para onde você olha e acelerar"),
+    ("S", "virar ao contrário e acelerar para trás"),
+    ("Shift / Ctrl", "mais ou menos potência"),
+    ("Shift outra vez", "passar do limite (fere a tripulação)"),
+    ("A D Espaço C", "propulsores laterais"),
     ("Z", "igualar velocidade com o alvo"),
     ("F", "manter o nariz na solução de tiro"),
-    ("1 / 2 e clique", "railgun ou canhões manuais"),
-    ("G", "lançar torpedos"),
-    ("R", "canhões: defesa, livre, cessar fogo"),
+    ("1 2 3 e clique", "railgun, canhões, torpedos"),
+    ("G", "lançar torpedos direto"),
+    ("R", "modo dos canhões automáticos"),
     ("V", "soltar iscas"),
+    ("Botão direito", "mira telescópica (roda ajusta o zoom)"),
     ("T / Tab", "próximo alvo, alvo na mira"),
     ("L / K", "radiadores, pressurizar a cabine"),
     ("B", "ejetar o reator em falha"),
-    ("P / Esc / F1", "piloto automático, menu, esta ajuda"),
+    ("Q E  P  Esc  F1", "rolar, automático, menu, esta ajuda"),
 ];
 
 fn spawn_help(root: &mut ChildSpawnerCommands, f: &Fonts) {
@@ -677,39 +1031,6 @@ fn update_readouts(
                 color.set_if_neq(TextColor(tint));
                 content
             }
-            Readout::Weapons => {
-                let mark = |on: bool| if on { "› " } else { "" };
-                let ready = me.tubes.iter().filter(|cooldown| **cooldown <= 0.0).count();
-                format!(
-                    "{}Railgun {}     {}Canhões {}     Torpedos {} ({} de {} tubos)     Iscas {}",
-                    mark(helm.trigger == Trigger::Railgun),
-                    me.slugs,
-                    mark(helm.trigger == Trigger::Pdc),
-                    me.pdcs.iter().map(|pdc| pdc.ammo).sum::<u32>(),
-                    me.torpedoes,
-                    ready.min(me.torpedoes as usize),
-                    me.tubes.len(),
-                    me.decoys,
-                )
-            }
-            Readout::Pdc => {
-                let mode = match me.controls.pdc_mode {
-                    PdcMode::Defend => "defesa contra torpedos",
-                    PdcMode::Free => "fogo livre",
-                    PdcMode::Hold => "cessar fogo",
-                };
-                let radiators = if me.controls.radiators_out {
-                    "abertos"
-                } else {
-                    "recolhidos"
-                };
-                let cabin = if me.controls.vented {
-                    "em vácuo"
-                } else {
-                    "pressurizada"
-                };
-                format!("Canhões: {mode}     Radiadores {radiators}     Cabine {cabin}")
-            }
             Readout::Flight => {
                 let relative = game
                     .target
@@ -718,7 +1039,8 @@ fn update_readouts(
                     format!("     Velocidade relativa {}", speed(v))
                 });
                 format!(
-                    "{:.1} g     Δv {:.1} km/s{relative}",
+                    "Potência {:.0}%     {:.1} g     Δv {:.1} km/s{relative}",
+                    helm.throttle * 100.0,
                     me.acc.length() / G,
                     me.delta_v / 1000.0
                 )
@@ -864,26 +1186,24 @@ fn update_gauges(
             Gauge::Strain => (me.strain, rising(me.strain)),
             Gauge::Pressure => (me.atmosphere, FRIEND),
             Gauge::Throttle => {
-                let commanded = if me.controls.hard_burn {
-                    1.0
-                } else {
-                    helm.throttle.max(me.controls.throttle)
-                };
-                (commanded, if me.controls.hard_burn { WARN } else { FRIEND })
-            }
-            Gauge::Rail(gun) => {
-                let mount = me.spec.railguns[*gun];
-                if me.modules[mount.module].output() <= 0.0 || me.main_power() <= 0.0 {
-                    (1.0, BAD)
-                } else {
-                    let charge = 1.0 - me.railguns[*gun].cooldown / me.spec.rail_reload;
-                    (charge, if charge >= 1.0 { GOOD } else { DIM })
-                }
+                let tint = if helm.throttle > 1.0 { WARN } else { FRIEND };
+                // Dim while the drive is cut: this is the setting, not the thrust.
+                let burning = me.controls.throttle > 0.0;
+                (
+                    helm.throttle / 2.0,
+                    tint.with_alpha(if burning { 1.0 } else { 0.45 }),
+                )
             }
         };
         let width = percent((value.clamp(0.0, 1.0) * 100.0) as f32);
-        if node.width != width {
-            node.width = width;
+        let length = if *gauge == Gauge::Throttle {
+            &mut node.bypass_change_detection().height
+        } else {
+            &mut node.bypass_change_detection().width
+        };
+        if *length != width {
+            *length = width;
+            node.set_changed();
         }
         color.set_if_neq(BackgroundColor(tint));
     }
