@@ -15,6 +15,7 @@ src/
     damage.rs    trajeto de um projétil dentro da nave
     ordnance.rs  canhões, railguns, torpedos, iscas
     ai.rs        comandante automático e ordens
+    navigation.rs  assistência de voo: rumo, parada e viagem até um ponto
     math.rs      interceptação, geometria, números aleatórios
   view/          tudo que aparece ou faz som
     game.rs      ponte entre a simulação e a tela, modos, início de batalha
@@ -26,14 +27,17 @@ src/
     records.rs   recordes
     camera.rs    câmeras, teclado e mouse
     hud.rs       interface de batalha
+    chart.rs     mapa tático em 3D
     radar.rs     radar
     hitcam.rs    câmera de impacto em raio-X
     ships.rs     entidades das naves e torpedos
+    wrecks.rs    cortes do casco e destroços
     rocks.rs     asteroides
     fx.rs        traçantes, faíscas, gás, explosões
     audio.rs     sons e música sintetizados
     world.rs     materiais, sol, estrelas, planetas
-    hulls.rs     modelos das naves
+    hulls.rs     modelos das naves e peças comuns
+    hulls/yards.rs  classes com casco próprio
     meshes.rs    construtor de malhas, oclusão, traçado de raios
     textures.rs  texturas, bandeiras, ícones
     ui.rs        fontes, cores e botões
@@ -62,18 +66,20 @@ No espaço da nave, a proa aponta para -Z, a popa para +Z e o dorso para +Y, em 
 - Partículas e traçantes vão em três malhas refeitas a cada quadro.
 - Os quadros caem entre dois passos da simulação. Um efeito criado a partir de uma posição da simulação precisa passar por `Game::on_screen`, ou aparece deslocado alguns metros da nave.
 - Os jatos de manobra em `fx.rs` são deduzidos do giro e do deslocamento da nave: acende o bocal cujo empurrão ajuda o movimento.
+- O mapa é a câmera principal vista de fora, com linhas de `Gizmos` na camada 2. Não há uma segunda cena.
+- Os destroços são cortados em outra thread quando uma classe aparece na batalha, e as malhas são compartilhadas entre naves da mesma classe. `scatter` divide só os triângulos que o rasgo atravessa. O brilho da borda é uma textura estreita aplicada pela distância até o corte.
 - O planeta e os anéis têm a luz do Sol gravada nas cores dos vértices, porque o Sol não se move.
 
 ## Nova classe de nave
 
 1. Acrescente a variante em `ShipClass` e a função de layout em `spec.rs`.
-2. Modele o casco em `hulls.rs`, na função da facção ou em uma própria.
-3. Inclua a nave em `ShipClass::of` e em `ShipClass::tier`.
+2. Modele o casco em `hulls/yards.rs`, com as peças de `hulls.rs`, ou reaproveite a função da facção.
+3. Inclua a nave em `ShipClass::of`, `ALL`, `EVERY` e `tier`. `ShipClass::core` é a linha fixa das missões e não precisa mudar.
 4. Rode os testes e o relatório de balanceamento.
 
 ## Inicialização
 
-Texturas e sons são gerados antes do primeiro quadro. Os modelos das naves são calculados em outra thread, começando pela nave escolhida, e entram em uso à medida que ficam prontos. Uma batalha que precise de um modelo ainda inexistente espera por ele. `cargo test --lib startup_report -- --ignored --nocapture` mostra quanto custa cada etapa.
+Texturas e sons são gerados antes do primeiro quadro. Os modelos das naves são calculados em metade dos núcleos, começando pela nave escolhida, e entram em uso à medida que ficam prontos. Uma batalha que precise de um modelo ainda inexistente espera por ele. `cargo test --lib startup_report -- --ignored --nocapture` mostra quanto custa cada etapa.
 
 ## Salvamento
 

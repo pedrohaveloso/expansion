@@ -51,6 +51,10 @@ cargo run -- --demo --mode 2 --rate 4 --shot /caminho/b.png 8 --burst 6
 | `--page` | página do menu, de 0 (início) a 6 (configurações) |
 | `--shot` | arquivo e segundos de espera |
 | `--burst` | número de capturas, com 2 s de intervalo |
+| `--doom` | explode a nave do jogador depois desse tempo de batalha, em segundos |
+| `--chart` | abre o mapa tático |
+
+Faça uma captura por vez: em paralelo, os modelos demoram a carregar e a imagem sai vazia.
 
 O usuário pode estar usando o computador: não envie teclado nem mouse sintéticos para testar. Os controles têm testes em `view/camera.rs`, e as transições são cobertas por `--tour`. Mudança visual só está pronta depois de olhar as capturas.
 
@@ -59,6 +63,7 @@ O usuário pode estar usando o computador: não envie teclado nem mouse sintéti
 - `src/sim/` é a simulação: Rust puro, sem ECS, determinística por semente, passo fixo de 1/60 s, `f64`. Do Bevy usa só os tipos de matemática. Nada de renderização, tempo real ou entrada aqui.
 - `src/campaign.rs` são as regras da campanha, também sem tela. Mudou o formato salvo ou os módulos de uma classe? Aumente `VERSION`.
 - `src/view/` lê a simulação e desenha. Só altera a batalha pelos `Controls` da nave do jogador, pelas ordens à esquadra e ao encerrar uma batalha.
+- Quem decide se um tiro mata é o lugar atingido (`pierce` em `damage.rs`). Não limite o dano por tiro para poupar o jogador.
 - Não existe barra de vida. Uma nave só perde capacidade quando um módulo quebra ou alguém se fere. Não introduza pontos de vida do casco.
 - O computador do inimigo obedece às mesmas regras do jogador: mesma munição, mesmo Δv, mesmos limites de aceleração.
 - Mudou um número de combate? Rode os relatórios de balanceamento antes e depois.

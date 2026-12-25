@@ -24,21 +24,25 @@ Para rodar sem instalar: `cargo run --release`. No Windows, o mesmo comando deve
 - **Campanha:** duas naves longe de casa, quatro setores hostis. Dano, munição e gente perdida continuam de uma batalha para outra. Portos vendem reparos, reformas e naves. O progresso é salvo sozinho.
 - **Operações:** oito missões com objetivos próprios, como escoltar um comboio, fugir de uma emboscada ou tomar um entreposto.
 - **Sobrevivência:** ondas cada vez maiores, com recorde salvo.
-- **Batalha personalizada:** até 16 naves, três nações em até três lados, distância, asteroides e local à escolha.
+- **Batalha personalizada:** 24 classes, oito por nação, até 16 naves, três nações em até três lados, distância, asteroides e local à escolha.
 
 ## Controles
 
 | Tecla | Ação |
 | --- | --- |
 | Mouse | olha em volta; a nave não gira junto |
-| `W` (segurar) | vira a nave para onde a câmera olha e acelera |
-| `S` (segurar) | desliga o motor, vira ao contrário da câmera e acelera para trás |
+| `W` (segurar) | vai para onde a câmera olha, corrigindo a deriva |
+| `W` duas vezes | mantém o motor ligado nesse rumo; olhe para onde quiser |
+| `S` (segurar) | acelera no sentido contrário ao da câmera |
+| `X` | para a nave |
+| `C` (segurar) | câmera livre: a nave segue no mesmo rumo e a vista volta ao soltar |
+| `E` | vai até o ponto ou a nave no centro da tela |
+| `M` | mapa: clique e arraste para escolher destino e altura |
 | `Shift` `Ctrl` | mais potência, menos potência |
 | `Shift` de novo | passa do limite de cruzeiro; a tripulação não aguenta muito tempo |
-| `A` `D` `Espaço` `C` | propulsores laterais |
-| `Z` | igualar a velocidade com a do alvo |
+| `A` `D` `Espaço` `Z` | propulsores laterais |
+| `Y` | igualar a velocidade com a do alvo |
 | `F` | manter o nariz na solução de tiro |
-| `X` | cancelar a manobra automática |
 | `1` `2` `3` e clique | railgun, canhões de defesa no manual, torpedos |
 | `G` (segurar) | lançar torpedos sem trocar de arma |
 | `H` | escolher o sistema do alvo a atingir |
@@ -53,9 +57,12 @@ Para rodar sem instalar: `cargo run --release`. No Windows, o mesmo comando deve
 | `F5` a `F8` | esquadra: livre, atacar meu alvo, me cobrir, recuar |
 | `Enter` | pausa tática; dá para olhar e dar ordens |
 | `,` `.` | tempo mais lento, mais rápido |
-| `Q` `E` | rolar |
 | `P` | piloto automático |
 | `F1` `Esc` | lista de teclas, menu de pausa |
+
+No mapa, clicar em um inimigo o seleciona, o botão direito gira a vista e a roda aproxima. O tempo para ao abrir; `Enter` solta.
+
+Quem prefere pilotar sem ajuda pode desligar a assistência de voo em Configurações: `W` passa a ser só motor para a frente e a deriva fica por sua conta.
 
 Volume, velocidade do mouse, qualidade gráfica e tamanho da interface ficam em Configurações, também disponível na pausa.
 

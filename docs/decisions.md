@@ -77,3 +77,31 @@ As sementes vinham da posição inicial, igual em todas as batalhas, e a IA abri
 ## 2026-12-25: serde e serde_json
 
 Entraram para salvar preferências, recordes e campanha. O Bevy já dependia dos dois, então nada novo é baixado.
+
+## 2026-12-25: W corrige a deriva, X para, mapa leva
+
+Substitui a regra de `W` e `S` descrita em "a câmera não gira a nave". O usuário achou a nave difícil de controlar: apontar e acelerar somava velocidades, e a nave nunca ia para onde se olhava. Com a assistência, `W` cancela a deriva, `X` para a nave e `E` ou o mapa a levam a um ponto. A física não mudou, só quem faz a conta. Dá para desligar em Configurações.
+
+## 2026-12-25: olhar livre com o motor ligado
+
+Pedido do usuário. `W` duas vezes mantém o rumo e libera a câmera; `C` faz o mesmo enquanto for segurado. Para isso, descer pelos propulsores passou de `C` para `Z`, igualar velocidade passou para `Y` e a rolagem manual saiu, porque o horizonte se nivela sozinho.
+
+## 2026-12-25: mapa com grade e hastes
+
+O campo é tridimensional, e um mapa de cima esconderia a altura. O mapa mostra a cena de fora, com uma grade no nível da nave e uma haste ligando cada objeto a ela. O clique escolhe o ponto na grade e o arraste vertical dá a altura.
+
+## 2026-12-25: um tiro pode destruir, conforme o lugar
+
+O usuário pediu o critério do modo realista de War Thunder: se o tiro acerta um ponto que destruiria a nave, ela é destruída. Um limite de dano por tiro foi considerado e descartado. O que impede mortes logo no início é a trava de armas de 12 s.
+
+## 2026-12-25: giro limitado por aceleração na ponta
+
+O usuário achou o giro lento e perguntou se um mais rápido seria realista. O limite passou a ser o que a tripulação e a estrutura aguentam na extremidade do casco: 5 g sustentados e 3 g de arranque. As corvetas ficaram cerca de 45% mais rápidas, e os cruzadores, mais que o dobro.
+
+## 2026-12-25: destroços cortados em pedaços irregulares
+
+Antes a nave se separava em proa, meio e popa. Agora o corte segue células irregulares com ruído, e um interior é gerado para aparecer nos rasgos. O corte é feito por classe e só para as naves da batalha, porque guardar os pedaços de todas ocuparia memória demais.
+
+## 2026-12-25: oito classes por nação
+
+O usuário pediu bem mais naves. Entraram 12, com desenhos próprios e um papel que as antigas não cobriam: batedor, escolta antitorpedo, atirador, aríete, barcaça de torpedos. Missões com papéis fixos continuam usando a linha principal de quatro classes, para não refazer o equilíbrio delas.
