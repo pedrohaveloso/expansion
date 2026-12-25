@@ -7,9 +7,10 @@ use super::ship::{Controls, Core, PdcMode, Ship};
 use super::spec::ModuleKind;
 use super::{Battle, ShipId};
 use bevy::math::DVec3;
+use serde::{Deserialize, Serialize};
 
 /// Standing instruction from the squadron leader.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub enum Order {
     /// Pick targets and distance freely.
     #[default]

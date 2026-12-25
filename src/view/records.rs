@@ -29,9 +29,13 @@ impl Records {
     }
 
     fn note(&mut self, game: &Game, verdict: Verdict) {
-        let won = verdict == Verdict::Won(0);
+        let won = verdict == Verdict::Won(game.me().team);
         self.battles_won += u32::from(won);
         self.ships_defeated += game.battle.tallies[game.player.0].kills.len() as u32;
+        if game.online {
+            // Help would make the marks of solo play meaningless.
+            return;
+        }
         match game.mode {
             Mode::Operation(index) if won => {
                 let title = crate::sim::scenario::OPERATIONS[index].title.to_string();
@@ -78,12 +82,18 @@ fn book(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sim::ShipId;
     use crate::view::game::Setup;
 
     #[test]
     fn only_better_results_replace_a_record() {
         let mut records = Records::default();
-        let mut game = Game::new(Setup::default().battle(1), Mode::Operation(0), false);
+        let mut game = Game::new(
+            Setup::default().battle(1),
+            Mode::Operation(0),
+            ShipId(0),
+            false,
+        );
         for (time, best) in [(90.0, 90.0), (120.0, 90.0), (60.0, 60.0)] {
             game.battle.time = time;
             records.note(&game, Verdict::Won(0));

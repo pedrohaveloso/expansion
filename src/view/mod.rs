@@ -6,7 +6,7 @@ mod camera;
 mod campaign;
 mod chart;
 mod fx;
-mod game;
+pub(crate) mod game;
 mod hitcam;
 mod hud;
 mod hulls;
@@ -14,6 +14,7 @@ mod lessons;
 mod menu;
 mod meshes;
 mod noise;
+mod online;
 mod radar;
 mod records;
 mod rocks;
@@ -68,6 +69,23 @@ pub struct Options {
     pub doom: Option<f64>,
     /// Open the tactical chart as soon as the battle starts.
     pub chart: bool,
+    /// Open a room at once; with `--demo`, start when `guests` people arrive.
+    pub host: bool,
+    pub guests: usize,
+    /// Enter the room with this code at once.
+    pub join: Option<String>,
+}
+
+impl Options {
+    /// What `--mode` stands for.
+    fn battle_mode(&self) -> game::Mode {
+        match self.mode {
+            0 => game::Mode::Custom,
+            20 => game::Mode::Survival,
+            lesson @ 30.. => game::Mode::Lesson((lesson - 30) % lessons::LESSONS.len()),
+            number => game::Mode::Operation((number - 1) % crate::sim::scenario::OPERATIONS.len()),
+        }
+    }
 }
 
 pub fn run(options: Options) -> AppExit {
@@ -118,12 +136,9 @@ pub fn run(options: Options) -> AppExit {
             }),
     )
     .add_plugins(FrameTimeDiagnosticsPlugin::default())
-    .insert_resource(menu::AutoStart(options.demo.then(|| match options.mode {
-        0 => game::Mode::Custom,
-        20 => game::Mode::Survival,
-        lesson @ 30.. => game::Mode::Lesson((lesson - 30) % lessons::LESSONS.len()),
-        number => game::Mode::Operation((number - 1) % crate::sim::scenario::OPERATIONS.len()),
-    })))
+    .insert_resource(menu::AutoStart(
+        (options.demo && !options.host && options.join.is_none()).then(|| options.battle_mode()),
+    ))
     .insert_resource(setup)
     .insert_resource(menu::Page::numbered(options.page))
     .insert_resource(options)
@@ -146,7 +161,7 @@ pub fn run(options: Options) -> AppExit {
         (camera::CameraPlugin, chart::ChartPlugin),
         hud::HudPlugin,
         hitcam::HitCamPlugin,
-        menu::MenuPlugin,
+        (menu::MenuPlugin, online::OnlinePlugin),
         audio::SoundPlugin,
     ))
     .add_systems(Update, step_battle.run_if(in_state(Screen::Battle)))

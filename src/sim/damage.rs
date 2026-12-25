@@ -5,8 +5,9 @@ use super::ship::{BREACH_SECONDS, Core, Health, ModuleState, Ship};
 use super::spec::ModuleKind;
 use super::{Event, Loss};
 use bevy::math::DVec3;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Weapon {
     Pdc,
     Slug,
@@ -47,7 +48,7 @@ pub struct Penetrator {
     pub radius: f64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Outcome {
     Ricochet,
     Stopped,
@@ -56,7 +57,7 @@ pub enum Outcome {
 }
 
 /// Everything the hit camera needs to replay a hit.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Impact {
     pub weapon: Weapon,
     pub outcome: Outcome,

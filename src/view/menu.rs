@@ -4,6 +4,7 @@ use super::camera::MainCamera;
 use super::campaign::Journey;
 use super::game::{MAX_SHIPS, Mode, Plan, Screen, Setup, launch};
 use super::lessons::LESSONS;
+use super::online::Online;
 use super::records::Records;
 use super::settings::spawn_form;
 use super::ships::{Shipyard, spawn_display};
@@ -68,6 +69,8 @@ pub enum Page {
     Survival,
     Custom,
     Settings,
+    /// Playing with other people.
+    Online,
 }
 
 impl Page {
@@ -79,6 +82,7 @@ impl Page {
             4 => Self::Survival,
             5 => Self::Custom,
             6 => Self::Settings,
+            7 => Self::Online,
             _ => Self::Home,
         }
     }
@@ -223,8 +227,8 @@ fn flag(palette: &Palette, faction: Faction, width: f32) -> impl Bundle + use<> 
     )
 }
 
-/// One line per faction with its four classes: the player's own ship.
-fn spawn_hangar(page: &mut ChildSpawnerCommands, f: &Fonts, palette: &Palette) {
+/// One line per faction with its classes: the player's own ship.
+pub fn spawn_hangar(page: &mut ChildSpawnerCommands, f: &Fonts, palette: &Palette) {
     page.spawn(f.text("Sua nave", 13.0, DIM));
     for faction in Faction::ALL {
         page.spawn(row(6.0)).with_children(|line| {
@@ -333,7 +337,7 @@ fn spawn_home(page: &mut ChildSpawnerCommands, f: &Fonts, journey: &Journey, rec
         0 => "Ondas sem fim entre as rochas".into(),
         wave => format!("Seu recorde é a onda {wave}"),
     };
-    let entries: [(Page, &str, String); 6] = [
+    let entries: [(Page, &str, String); 7] = [
         (
             Page::Training,
             "Instrução",
@@ -354,6 +358,11 @@ fn spawn_home(page: &mut ChildSpawnerCommands, f: &Fonts, journey: &Journey, rec
             Page::Custom,
             "Batalha personalizada",
             "Monte as frotas que quiser".into(),
+        ),
+        (
+            Page::Online,
+            "Jogar com amigos",
+            "Até quatro pessoas na mesma batalha, pela internet".into(),
         ),
         (
             Page::Settings,
@@ -453,7 +462,7 @@ fn start_button(line: &mut ChildSpawnerCommands, f: &Fonts, label: &str, mode: M
     ));
 }
 
-fn spawn_ship_notes(page: &mut ChildSpawnerCommands, f: &Fonts) {
+pub fn spawn_ship_notes(page: &mut ChildSpawnerCommands, f: &Fonts) {
     page.spawn((f.text("", 13.0, DIM), Caption::Description));
     page.spawn((f.bold("", 17.0, TEXT), Caption::Ship));
     page.spawn((f.text("", 13.0, TEXT), Caption::Statistics));
@@ -627,6 +636,7 @@ fn show_page(
     palette: Res<Palette>,
     journey: Res<Journey>,
     records: Res<Records>,
+    online: Res<Online>,
     roots: Query<Entity, With<MenuRoot>>,
 ) {
     if !page.is_changed() && !roots.is_empty() {
@@ -651,14 +661,18 @@ fn show_page(
                 ..default()
             },
         ))
-        .with_children(|root| match *page {
-            Page::Home => spawn_home(root, f, &journey, &records),
-            Page::Training => spawn_training(root, f, &records),
-            Page::Campaign => super::campaign::spawn_page(root, f, &journey),
-            Page::Operations(chosen) => spawn_operations(root, f, &palette, &records, chosen),
-            Page::Survival => spawn_survival(root, f, &palette, &records),
-            Page::Custom => spawn_custom(root, f, &palette),
-            Page::Settings => spawn_settings(root, f),
+        .with_children(|root| {
+            super::online::spawn_banner(root, f);
+            match *page {
+                Page::Home => spawn_home(root, f, &journey, &records),
+                Page::Training => spawn_training(root, f, &records),
+                Page::Campaign => super::campaign::spawn_page(root, f, &journey),
+                Page::Operations(chosen) => spawn_operations(root, f, &palette, &records, chosen),
+                Page::Survival => spawn_survival(root, f, &palette, &records),
+                Page::Custom => spawn_custom(root, f, &palette),
+                Page::Settings => spawn_settings(root, f),
+                Page::Online => super::online::spawn_page(root, f, &palette, &online),
+            }
         });
 }
 
@@ -697,10 +711,14 @@ fn start_keys(
     setup: Res<Setup>,
     mut page: ResMut<Page>,
     mut auto: ResMut<AutoStart>,
+    online: Res<Online>,
     next: ResMut<NextState<Screen>>,
 ) {
     if let Some(mode) = auto.0.take() {
         launch(commands, &Plan::new(mode, &setup), true, next);
+        return;
+    }
+    if online.is_typing() {
         return;
     }
     if keys.just_pressed(KeyCode::Escape) && *page != Page::Home {
@@ -714,7 +732,12 @@ fn start_keys(
         Page::Custom if setup.problem().is_none() => Mode::Custom,
         Page::Operations(index) => Mode::Operation(index),
         Page::Survival => Mode::Survival,
-        Page::Home | Page::Training | Page::Campaign | Page::Settings | Page::Custom => return,
+        Page::Home
+        | Page::Training
+        | Page::Campaign
+        | Page::Settings
+        | Page::Online
+        | Page::Custom => return,
     };
     launch(commands, &Plan::new(mode, &setup), false, next);
 }

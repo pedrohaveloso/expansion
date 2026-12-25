@@ -53,7 +53,7 @@ fn bring_home(game: Res<Game>, mut journey: ResMut<Journey>, mut done: Local<boo
         *done = false;
         return;
     }
-    if *done || game.mode != Mode::Campaign {
+    if *done || game.mode != Mode::Campaign || game.battle.is_replica() {
         return;
     }
     *done = true;
@@ -368,14 +368,14 @@ fn engage(
     mut journey: ResMut<Journey>,
     next: ResMut<NextState<Screen>>,
 ) {
-    let battle = journey.0.as_mut().and_then(Campaign::battle);
-    let Some(battle) = battle else {
+    let before = journey.0.clone();
+    if journey.0.as_mut().and_then(Campaign::battle).is_none() {
         return;
-    };
+    }
     // Saved as fighting, so closing the game does not undo the encounter.
     journey.store();
     let plan = Plan {
-        battle: Some(battle),
+        campaign: before,
         ..Plan::new(Mode::Campaign, &setup)
     };
     launch(commands, &plan, false, next);

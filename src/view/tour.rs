@@ -126,9 +126,10 @@ fn travel(
                 Some(Stop::Signal) => campaign.answer(0),
                 Some(Stop::Port) => campaign.leave(),
                 Some(_) => {
-                    if let Some(battle) = campaign.battle() {
+                    let before = campaign.clone();
+                    if campaign.battle().is_some() {
                         let plan = Plan {
-                            battle: Some(battle),
+                            campaign: Some(before),
                             ..Plan::new(Mode::Campaign, &setup)
                         };
                         launch(commands, &plan, false, next);

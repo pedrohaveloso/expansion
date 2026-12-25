@@ -554,7 +554,7 @@ mod tests {
     #[test]
     fn no_step_is_already_done_when_its_lesson_opens() {
         for (index, lesson) in LESSONS.iter().enumerate() {
-            let game = Game::new(battle(index, 1), Mode::Lesson(index), false);
+            let game = Game::new(battle(index, 1), Mode::Lesson(index), ShipId(0), false);
             let helm = Helm::default();
             let start = Baseline::of(&game, &helm);
             assert!(
@@ -567,7 +567,7 @@ mod tests {
 
     #[test]
     fn damage_lesson_can_be_finished_by_the_engineers() {
-        let mut game = Game::new(battle(3, 1), Mode::Lesson(3), false);
+        let mut game = Game::new(battle(3, 1), Mode::Lesson(3), ShipId(0), false);
         let start = broken(&game);
         assert!(start > 2);
         for _ in 0..60 * 40 {
@@ -578,7 +578,7 @@ mod tests {
 
     #[test]
     fn torpedo_lesson_really_sends_torpedoes() {
-        let mut game = Game::new(battle(2, 1), Mode::Lesson(2), false);
+        let mut game = Game::new(battle(2, 1), Mode::Lesson(2), ShipId(0), false);
         for _ in 0..60 * 45 {
             game.battle.step();
         }

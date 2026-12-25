@@ -1,0 +1,355 @@
+//! The following side: flies its own ship at once and keeps the copy lined up.
+
+use super::wire::{Bulletin, Input};
+use crate::sim::replica::{Console, Logbook, News};
+use crate::sim::{Battle, DT, Event, ShipId};
+
+/// Steps by which controls should reach the host before they are due: enough to absorb the
+/// usual jitter, and little enough to go unnoticed.
+const CUSHION: f64 = 3.0;
+/// Beyond this many steps out of time, jump instead of running faster or slower.
+const LOST: f64 = 40.0;
+
+#[derive(Debug)]
+pub struct Guest {
+    pub battle: u32,
+    pub ship: ShipId,
+    log: Logbook,
+    /// Tick of the newest report applied.
+    newest: Option<u64>,
+    /// Lead of our controls at the host, smoothed towards the worst case.
+    margin: Option<f64>,
+    /// Steps since the last report.
+    pub silence: u64,
+}
+
+impl Guest {
+    pub fn new(number: u32, ship: ShipId, battle: &mut Battle) -> Self {
+        battle.follow(ship);
+        Self {
+            battle: number,
+            ship,
+            log: Logbook::default(),
+            newest: None,
+            margin: None,
+            silence: 0,
+        }
+    }
+
+    /// The copy has something real to show.
+    pub fn is_underway(&self) -> bool {
+        self.newest.is_some()
+    }
+
+    /// How fast time should run to keep the controls arriving just before they are due.
+    pub fn rate(&self) -> f64 {
+        let error = CUSHION - self.margin.unwrap_or(CUSHION);
+        1.0 + (error * 0.012).clamp(-0.06, 0.06)
+    }
+
+    /// Notes the controls that ruled the step just taken; the result goes to the host.
+    pub fn after_step(&mut self, battle: &Battle) -> Input {
+        let controls = &battle.ship(self.ship).controls;
+        self.log.note(battle.ticks, controls);
+        self.silence += 1;
+        Input {
+            battle: self.battle,
+            tick: battle.ticks,
+            console: Console::from(controls),
+        }
+    }
+
+    /// Applies a report. `latency` is the time a packet takes to come and go, in seconds.
+    pub fn receive(&mut self, bulletin: &Bulletin, battle: &mut Battle, latency: f64) {
+        let tick = bulletin.report.tick;
+        if bulletin.battle != self.battle || self.newest.is_some_and(|newest| tick <= newest) {
+            return;
+        }
+        if self.newest.is_none() {
+            let lead = (latency / DT).clamp(0.0, 60.0).round() + CUSHION;
+            self.set_clock(battle, tick + lead as u64);
+        }
+        self.newest = Some(tick);
+        self.silence = 0;
+        if bulletin.margin != i32::MIN {
+            let margin = f64::from(bulletin.margin);
+            // Late controls matter at once; early ones only if they keep coming early.
+            let known = self.margin.unwrap_or(margin);
+            let margin = margin.min(known + (margin - known) * 0.08);
+            self.margin = Some(margin);
+            if (CUSHION - margin).abs() > LOST {
+                let shift = (CUSHION - margin).round();
+                self.set_clock(battle, battle.ticks.saturating_add_signed(shift as i64));
+                self.margin = None;
+            }
+        }
+        battle.correct(&bulletin.report, &self.log);
+    }
+
+    fn set_clock(&mut self, battle: &mut Battle, tick: u64) {
+        battle.ticks = tick;
+        battle.time = tick as f64 * DT;
+        self.log.clear();
+    }
+
+    pub fn hear(battle: &mut Battle, news: Vec<News>, tick: u64) -> Vec<Event> {
+        news.into_iter()
+            .filter_map(|news| battle.hear(news, tick))
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::host::Host;
+    use super::super::wire::{decode, encode};
+    use super::*;
+    use crate::sim::ai::Pilot;
+    use crate::sim::spec::ShipClass;
+    use bevy::math::DVec3;
+    use std::collections::VecDeque;
+
+    const PEER: u32 = 7;
+
+    enum Packet {
+        Report(Vec<u8>),
+        News(u64, Vec<News>),
+    }
+
+    /// Host and guest joined by a line with delay and loss, one step at a time.
+    struct Table {
+        original: Battle,
+        host: Host,
+        copy: Battle,
+        guest: Guest,
+        /// Steps a packet takes in each direction.
+        delay: usize,
+        up: VecDeque<(usize, Vec<u8>)>,
+        down: VecDeque<(usize, Packet)>,
+        now: usize,
+        debt: f64,
+        drop_every: usize,
+        seen: Vec<Event>,
+    }
+
+    impl Table {
+        fn new(classes: [&[ShipClass]; 2], delay: usize, drop_every: usize) -> Self {
+            let build = || Battle::skirmish(11, &classes, 9_000.0, 0.7);
+            let (mut original, mut copy) = (build(), build());
+            let ship = ShipId(classes[0].len());
+            let host = Host::new(1, &mut original, &[(PEER, ship)]);
+            let guest = Guest::new(1, ship, &mut copy);
+            Self {
+                original,
+                host,
+                copy,
+                guest,
+                delay,
+                up: VecDeque::new(),
+                down: VecDeque::new(),
+                now: 0,
+                debt: 0.0,
+                drop_every,
+                seen: Vec::new(),
+            }
+        }
+
+        fn run(&mut self, seconds: f64, mut fly: impl FnMut(&mut Battle, ShipId)) {
+            for _ in 0..(seconds / DT) as usize {
+                self.now += 1;
+                while self.up.front().is_some_and(|(at, _)| *at <= self.now) {
+                    let (_, bytes) = self.up.pop_front().expect("checked");
+                    let input = decode(&bytes).expect("input");
+                    self.host.receive(PEER, &input, &self.original);
+                }
+                self.host.before_step(&mut self.original);
+                self.original.step();
+                let events = std::mem::take(&mut self.original.events);
+                let news = self.host.news(&self.original, &events);
+                let arrival = self.now + self.delay;
+                if !news.is_empty() {
+                    let packet = Packet::News(self.original.ticks, news);
+                    self.down.push_back((arrival, packet));
+                }
+                if let Some(report) = self.host.report(&self.original) {
+                    for (_, bulletin) in self.host.bulletins(&report) {
+                        let lost = self.drop_every > 0 && self.now % self.drop_every < 3;
+                        if !lost {
+                            let bytes = encode(&bulletin).expect("bulletin");
+                            self.down.push_back((arrival, Packet::Report(bytes)));
+                        }
+                    }
+                }
+                while self.down.front().is_some_and(|(at, _)| *at <= self.now) {
+                    match self.down.pop_front().expect("checked").1 {
+                        Packet::Report(bytes) => {
+                            let bulletin = decode(&bytes).expect("bulletin");
+                            let latency = self.delay as f64 * 2.0 * DT;
+                            self.guest.receive(&bulletin, &mut self.copy, latency);
+                        }
+                        Packet::News(tick, news) => {
+                            let heard = Guest::hear(&mut self.copy, news, tick);
+                            self.seen.extend(heard);
+                        }
+                    }
+                }
+                if !self.guest.is_underway() {
+                    continue;
+                }
+                self.debt += self.guest.rate();
+                while self.debt >= 1.0 {
+                    self.debt -= 1.0;
+                    fly(&mut self.copy, self.guest.ship);
+                    self.copy.step();
+                    self.seen.append(&mut self.copy.events);
+                    let input = self.guest.after_step(&self.copy);
+                    if self.drop_every == 0 || !self.now.is_multiple_of(self.drop_every) {
+                        let bytes = encode(&input).expect("input");
+                        self.up.push_back((self.now + self.delay, bytes));
+                    }
+                }
+            }
+        }
+
+        /// Distance between where the copy shows a ship and where the original has it, with
+        /// the original brought forward to the same step.
+        fn gap(&self, index: usize) -> f64 {
+            let ahead = self.copy.ticks as f64 - self.original.ticks as f64;
+            let ship = &self.original.ships[index];
+            let there = ship.pos + ship.vel * (ahead * DT);
+            there.distance(self.copy.ships[index].pos)
+        }
+    }
+
+    fn burn_sideways(battle: &mut Battle, ship: ShipId) {
+        // A turn every few seconds, the worst case for a prediction.
+        let phase = (battle.time / 5.0) as u64 % 2;
+        let way = if phase == 0 { DVec3::X } else { DVec3::Y };
+        let controls = &mut battle.ships[ship.0].controls;
+        controls.heading = way;
+        controls.throttle = 1.0;
+    }
+
+    #[test]
+    fn the_copy_stays_close_at_a_hundred_milliseconds_with_loss() {
+        let mut table = Table::new([&[ShipClass::Gibraltar], &[ShipClass::Artemis]], 3, 40);
+        table.run(6.0, burn_sideways);
+        let mut worst = [0.0f64; 2];
+        for _ in 0..200 {
+            table.run(0.1, burn_sideways);
+            if table.original.ships.iter().any(|ship| ship.destroyed) {
+                break;
+            }
+            for (index, worst) in worst.iter_mut().enumerate() {
+                *worst = worst.max(table.gap(index));
+            }
+        }
+        assert!(worst[1] < 6.0, "own ship {:.2} m off", worst[1]);
+        assert!(worst[0] < 12.0, "enemy {:.2} m off", worst[0]);
+    }
+
+    #[test]
+    fn controls_arrive_just_before_they_are_due() {
+        for delay in [0, 2, 9] {
+            let mut table = Table::new([&[ShipClass::Gibraltar], &[ShipClass::Akna]], delay, 0);
+            table.run(20.0, burn_sideways);
+            let margin = table.guest.margin.expect("reports came");
+            assert!((1.0..7.0).contains(&margin), "delay {delay}: {margin:.1}");
+        }
+    }
+
+    #[test]
+    fn both_sides_agree_on_who_is_lost() {
+        let mut table = Table::new([&[ShipClass::Adriatic], &[ShipClass::Akna]], 4, 25);
+        let mut captain = Pilot::new(0.9, 3);
+        for _ in 0..300 {
+            table.run(1.0, |battle, ship| {
+                battle.ships[ship.0].controls = captain.think(battle, ship, DT);
+            });
+            if table.original.ships.iter().any(|ship| !ship.is_effective()) {
+                break;
+            }
+        }
+        table.run(2.0, |_, _| {});
+        for (original, copy) in table.original.ships.iter().zip(&table.copy.ships) {
+            assert_eq!(
+                original.is_effective(),
+                copy.is_effective(),
+                "{}",
+                original.name
+            );
+            assert_eq!(original.destroyed, copy.destroyed);
+            assert_eq!(original.torpedoes, copy.torpedoes);
+        }
+        assert!(table.original.ships.iter().any(|ship| !ship.is_effective()));
+        assert_eq!(table.original.tallies, table.copy.tallies);
+        let impacts = |event: &Event| matches!(event, Event::Impact { .. });
+        assert!(table.seen.iter().any(impacts), "the guest saw no hit");
+    }
+
+    #[test]
+    fn our_own_shot_is_drawn_once_and_at_once() {
+        let mut table = Table::new([&[ShipClass::Hauler], &[ShipClass::Danu]], 6, 0);
+        table.run(13.0, |_, _| {});
+        table.seen.clear();
+        let aim = |battle: &mut Battle, ship: ShipId| {
+            let way = battle.ship(ship).forward();
+            let controls = &mut battle.ships[ship.0].controls;
+            controls.rail_aim = Some(way);
+            controls.fire_rail = true;
+        };
+        let shots = |table: &Table| {
+            let own = table.guest.ship;
+            table
+                .seen
+                .iter()
+                .filter(|event| matches!(event, Event::RailFired { ship, .. } if *ship == own))
+                .count() as u32
+        };
+        table.run(0.1, aim);
+        assert!(shots(&table) > 0, "the shot waited for the host");
+        table.run(20.0, aim);
+        table.run(1.0, |battle, ship| {
+            battle.ships[ship.0].controls.fire_rail = false;
+        });
+        assert_eq!(shots(&table), table.original.tallies[1].slugs_fired);
+    }
+
+    #[test]
+    fn a_silent_guest_coasts_and_a_missing_one_gets_a_captain() {
+        let mut table = Table::new([&[ShipClass::Gibraltar], &[ShipClass::Akna]], 1, 0);
+        table.run(4.0, burn_sideways);
+        for _ in 0..90 {
+            table.host.before_step(&mut table.original);
+            table.original.step();
+        }
+        assert!(table.original.ships[1].controls.throttle < 1e-9);
+        table.host.vacate(PEER, &mut table.original);
+        let mut burned = false;
+        for _ in 0..600 {
+            table.host.before_step(&mut table.original);
+            table.original.step();
+            burned |= table.original.ships[1].burn > 0.0;
+        }
+        assert!(burned, "nobody took the helm");
+        let ship = table.host.take_vacancy(9, &mut table.original);
+        assert_eq!(ship, Some(ShipId(1)));
+        assert_eq!(table.host.take_vacancy(10, &mut table.original), None);
+    }
+
+    #[test]
+    fn nonsense_from_the_wire_does_no_harm() {
+        let mut table = Table::new([&[ShipClass::Gibraltar], &[ShipClass::Akna]], 1, 0);
+        table.run(1.0, |battle, ship| {
+            let controls = &mut battle.ships[ship.0].controls;
+            controls.heading = DVec3::NAN;
+            controls.throttle = f64::INFINITY;
+            controls.strafe = DVec3::splat(1e300);
+            controls.target = Some(ShipId(900));
+            controls.rail_aim = Some(DVec3::ZERO);
+        });
+        let ship = &table.original.ships[1];
+        assert!(ship.pos.is_finite() && ship.rot.is_finite());
+        assert!(ship.controls.throttle <= 2.0 && ship.controls.target.is_none());
+    }
+}

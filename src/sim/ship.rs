@@ -73,7 +73,7 @@ pub const BREACH_SECONDS: f64 = 14.0;
 /// Seconds for another crew member to take an empty post.
 const RELIEF_SECONDS: f64 = 7.0;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ModuleState {
     Working,
     Damaged,
@@ -130,7 +130,7 @@ pub struct CrewMember {
     pub health: Health,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum Core {
     Online,
     /// Containment failing, seconds left.
@@ -139,7 +139,7 @@ pub enum Core {
     Offline,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PdcMode {
     /// Only torpedoes.
     Defend,
@@ -149,7 +149,7 @@ pub enum PdcMode {
 }
 
 /// What engineers fix first when several things are broken.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum RepairFocus {
     #[default]
     Balanced,
@@ -550,6 +550,36 @@ impl Ship {
         self.step_atmosphere(dt);
         self.step_damage_control(dt, rng, events);
         self.pos += self.vel * dt;
+    }
+
+    /// Flight only, for copies of a battle decided elsewhere: nothing aboard changes by chance.
+    pub fn coast(&mut self, dt: f64) {
+        self.prev_pos = self.pos;
+        self.prev_rot = self.rot;
+        if self.destroyed {
+            self.acc = DVec3::ZERO;
+            self.torque = DVec3::ZERO;
+            self.burn = 0.0;
+            self.rot = (DQuat::from_scaled_axis(self.spin * dt) * self.rot).normalize();
+        } else {
+            self.safety = (self.safety - dt).max(0.0);
+            if let Core::Breaching(left) = &mut self.core {
+                *left = (*left - dt).max(0.0);
+            }
+            self.step_attitude(dt);
+            self.step_thrust(dt);
+            self.step_heat(dt);
+            self.step_atmosphere(dt);
+        }
+        self.pos += self.vel * dt;
+    }
+
+    pub fn helm_vacancy(&self) -> f64 {
+        self.helm_vacant
+    }
+
+    pub fn set_helm_vacancy(&mut self, seconds: f64) {
+        self.helm_vacant = seconds;
     }
 
     fn step_core(&mut self, dt: f64, rng: &mut Rng, events: &mut Vec<Event>) {

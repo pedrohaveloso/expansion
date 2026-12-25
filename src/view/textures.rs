@@ -6,6 +6,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use serde::{Deserialize, Serialize};
 
 /// Metres covered by one repetition of a surface texture.
 pub const TILE_METRES: f32 = 16.0;
@@ -702,7 +703,7 @@ pub fn icon(icon: Icon) -> Image {
     })
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Planet {
     Saturn,
     Venus,

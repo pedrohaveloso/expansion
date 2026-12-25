@@ -1,7 +1,7 @@
 //! What surrounds a battle: pausing, the flow of time, and the report when it ends.
 
 use super::camera::grab;
-use super::game::{Game, Mode, Plan, Screen, launch, step_battle};
+use super::game::{Game, Mode, Plan, Screen, Setup, launch, step_battle};
 use super::settings::spawn_form;
 use super::ui::{BAD, DIM, FOE, FRIEND, Fonts, GOOD, LINE, TEXT, Tone, WARN, clickable, ink};
 use crate::sim::damage::Weapon;
@@ -45,6 +45,10 @@ fn session_keys(keys: Res<ButtonInput<KeyCode>>, mut game: ResMut<Game>) {
         game.hold.menu = !game.hold.menu;
     }
     if game.hold.menu {
+        return;
+    }
+    if game.online {
+        // Time belongs to everybody.
         return;
     }
     if keys.just_pressed(KeyCode::Enter) {
@@ -145,19 +149,24 @@ fn toggle_pause_menu(
         return;
     }
     let f = &*fonts;
-    let campaign = game.mode == Mode::Campaign;
+    let guest = game.battle.is_replica();
+    let campaign = game.mode == Mode::Campaign && !guest;
     commands
         .spawn((PauseMenu, curtain()))
         .with_children(|screen| {
             screen.spawn(sheet(470.0)).with_children(|page| {
-                page.spawn(f.bold("Pausa", 30.0, TEXT));
+                let title = if game.online { "Menu" } else { "Pausa" };
+                page.spawn(f.bold(title, 30.0, TEXT));
+                if game.online {
+                    page.spawn(f.text("A batalha continua para todos.", 14.0, WARN));
+                }
                 page.spawn((
                     clickable(Tone::Primary, wide(410.0)),
                     children![f.bold("Continuar (Esc)", 16.0, ink(Tone::Primary))],
                     observe(|_: On<Activate>, mut game: ResMut<Game>| game.hold.menu = false),
                 ));
                 spawn_form(page, f);
-                if !campaign {
+                if !campaign && !guest {
                     page.spawn((
                         clickable(Tone::Plain, wide(410.0)),
                         children![f.bold("Recomeçar", 15.0, ink(Tone::Plain))],
@@ -182,15 +191,20 @@ fn replay(
     _: On<Activate>,
     commands: Commands,
     plan: Res<Plan>,
+    setup: Res<Setup>,
     game: Res<Game>,
     next: ResMut<NextState<Screen>>,
 ) {
+    // People may have come, gone or changed ships since.
+    let mut plan = plan.clone();
+    plan.setup.guests.clone_from(&setup.guests);
+    plan.setup.captain.clone_from(&setup.captain);
     launch(commands, &plan, game.demo, next);
 }
 
 /// In a campaign, leaving means the squadron breaks off, with everything that costs.
 fn abandon(_: On<Activate>, mut game: ResMut<Game>, mut next: ResMut<NextState<Screen>>) {
-    if game.mode == Mode::Campaign {
+    if game.mode == Mode::Campaign && !game.battle.is_replica() {
         game.hold.menu = false;
         game.conclude();
     } else {
@@ -221,13 +235,21 @@ fn open_report(mut commands: Commands, time: Res<Time>, fonts: Res<Fonts>, mut g
                 for line in summary(game, verdict) {
                     page.spawn(f.paragraph(&line, 15.0, TEXT));
                 }
-                spawn_scoreboard(page, f, &game.battle);
+                spawn_scoreboard(page, f, &game.battle, game.me().team);
                 page.spawn(Node {
                     column_gap: px(12),
                     margin: UiRect::top(px(8)),
                     ..default()
                 })
                 .with_children(|row| {
+                    if game.battle.is_replica() {
+                        row.spawn((
+                            clickable(Tone::Primary, wide(260.0)),
+                            children![f.bold("Voltar à sala", 15.0, ink(Tone::Primary))],
+                            observe(leave),
+                        ));
+                        return;
+                    }
                     if game.mode == Mode::Campaign {
                         row.spawn((
                             clickable(Tone::Primary, wide(260.0)),
@@ -263,7 +285,7 @@ fn headline(game: &Game, verdict: Verdict) -> (String, Color) {
         );
     }
     match verdict {
-        Verdict::Won(0) => ("Vitória".into(), GOOD),
+        Verdict::Won(team) if team == game.me().team => ("Vitória".into(), GOOD),
         Verdict::Won(_) => ("Derrota".into(), BAD),
         Verdict::Draw | Verdict::Ongoing => ("Ninguém venceu".into(), WARN),
     }
@@ -298,7 +320,9 @@ fn summary(game: &Game, verdict: Verdict) -> Vec<String> {
         battle.time,
         me.crew.len()
     ));
-    if let (Mode::Operation(index), Verdict::Won(1..) | Verdict::Draw) = (game.mode, verdict) {
+    if let Mode::Operation(index) = game.mode
+        && verdict != Verdict::Won(me.team)
+    {
         lines.push(format!("Conselho: {}", OPERATIONS[index].advice));
     }
     lines
@@ -357,7 +381,7 @@ const COLUMNS: [(&str, f32); 7] = [
     ("Abatidos", 80.0),
 ];
 
-fn spawn_scoreboard(page: &mut ChildSpawnerCommands, f: &Fonts, battle: &Battle) {
+fn spawn_scoreboard(page: &mut ChildSpawnerCommands, f: &Fonts, battle: &Battle, ours: u8) {
     /// More would not fit on a 1080-line screen.
     const LIMIT: usize = 16;
     let line = |page: &mut ChildSpawnerCommands, cells: [(String, Color); 7]| {
@@ -379,13 +403,13 @@ fn spawn_scoreboard(page: &mut ChildSpawnerCommands, f: &Fonts, battle: &Battle)
     order.sort_by_key(|&index| {
         let tally = &battle.tallies[index];
         let deeds = tally.kills.len() * 100 + (tally.slugs_hit + tally.torpedoes_hit) as usize;
-        (battle.ships[index].team != 0, std::cmp::Reverse(deeds))
+        (battle.ships[index].team != ours, std::cmp::Reverse(deeds))
     });
     let hidden = order.len().saturating_sub(LIMIT);
     for index in order.into_iter().take(LIMIT) {
         let (ship, tally) = (&battle.ships[index], &battle.tallies[index]);
         let (state, tint) = outcome(ship, tally);
-        let side = if ship.team == 0 { FRIEND } else { FOE };
+        let side = if ship.team == ours { FRIEND } else { FOE };
         let share = |hit: u32, fired: u32| (format!("{hit}/{fired}"), TEXT);
         line(
             page,

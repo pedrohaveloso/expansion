@@ -5,6 +5,7 @@ use super::damage::Weapon;
 use super::spec::{ShipClass, spec};
 use super::{Battle, DT, ShipId, Verdict};
 use bevy::math::DVec3;
+use serde::{Deserialize, Serialize};
 
 /// Goal of team 0. Every other team simply wants team 0 gone.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -27,7 +28,7 @@ pub enum Objective {
 }
 
 /// How a ship left the fight.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Fate {
     ReactorExploded,
     MagazineExploded,
@@ -39,7 +40,7 @@ pub enum Fate {
 }
 
 /// Deeds of one ship, for the report.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tally {
     pub slugs_fired: u32,
     pub slugs_hit: u32,
@@ -69,6 +70,8 @@ pub struct Director {
     pub skill: f64,
     /// Endless mode: waves sent so far.
     pub wave: u32,
+    /// People playing besides the first; the waves grow with them.
+    pub guests: u32,
     calm: f64,
 }
 
@@ -245,7 +248,7 @@ impl Battle {
         const COST: [u32; 3] = [2, 5, 9];
         let faction = super::spec::Faction::ALL[self.rng.index(3)];
         let options = ShipClass::of(faction);
-        let mut budget = 1 + wave + wave / 3;
+        let mut budget = (1 + wave + wave / 3) * (1 + self.director.guests);
         let mut fleet = Vec::new();
         while budget >= COST[0] && fleet.len() < 7 {
             let affordable: Vec<_> = options

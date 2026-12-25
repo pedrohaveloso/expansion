@@ -893,6 +893,22 @@ impl Campaign {
         fleet
     }
 
+    /// A campaign standing at the door of a battle.
+    #[cfg(test)]
+    pub fn ready_to_fight() -> Self {
+        let mut campaign = Self::new(Faction::Venus, 1, 5);
+        for _ in 0..40 {
+            let next = campaign.reachable()[0];
+            campaign.travel(next);
+            match campaign.stop() {
+                Some(Stop::Signal) => campaign.answer(0),
+                Some(stop) if stop.is_battle() => break,
+                _ => campaign.leave(),
+            }
+        }
+        campaign
+    }
+
     /// Sets the table for the current stop. The squadron comes in as recorded.
     pub fn battle(&mut self) -> Option<Battle> {
         let stop = self.stop().filter(|stop| stop.is_battle())?;

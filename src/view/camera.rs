@@ -2,6 +2,7 @@
 
 use super::chart::Chart;
 use super::game::{Game, Screen, step_battle};
+use super::online::Online;
 use super::settings::Settings;
 use super::world::{BEACON_LAYER, Backdrop};
 use crate::sim::ai::Order;
@@ -330,6 +331,7 @@ fn command(
     settings: Res<Settings>,
     chart: Res<Chart>,
     time: Res<Time>,
+    online: Res<Online>,
     mut helm: ResMut<Helm>,
     mut game: ResMut<Game>,
 ) {
@@ -472,7 +474,11 @@ fn command(
     .and_then(|(_, order)| order);
     if let Some(order) = order {
         helm.order = order;
-        game.battle.order_wing(game.player, order);
+        if game.battle.is_replica() {
+            online.order(order);
+        } else {
+            game.battle.order_wing(game.player, order);
+        }
     }
 }
 
@@ -797,7 +803,7 @@ mod tests {
                 ..default()
             };
             setup.apply_duel();
-            let mut game = Game::new(setup.battle(3), Mode::Custom, false);
+            let mut game = Game::new(setup.battle(3), Mode::Custom, ShipId(0), false);
             // Nobody shoots back, and nothing is in the way, while the controls are under test.
             game.battle.rocks.clear();
             game.battle.lock_weapons(0.0);
@@ -813,6 +819,7 @@ mod tests {
             world.insert_resource(game);
             world.insert_resource(Settings::default());
             world.insert_resource(Chart::default());
+            world.insert_resource(Online::default());
             world.insert_resource(ButtonInput::<KeyCode>::default());
             world.insert_resource(ButtonInput::<MouseButton>::default());
             let mut time = Time::<()>::default();

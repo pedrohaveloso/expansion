@@ -1,6 +1,8 @@
 //! Bridges the simulation and the renderer: owns the battle, steps it, and exposes poses.
 
+use super::online::Online;
 use super::textures::Planet;
+use crate::campaign::Campaign;
 use crate::sim::ai::Pilot;
 use crate::sim::scenario::{self, OPERATIONS};
 use crate::sim::ship::Ship;
@@ -8,6 +10,7 @@ use crate::sim::spec::{Faction, ShipClass, spec};
 use crate::sim::{Battle, DT, Event, ShipId, Verdict};
 use bevy::math::{DQuat, DVec3};
 use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(States, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -19,7 +22,7 @@ pub enum Screen {
     Battle,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Mode {
     Custom,
     /// Index into `OPERATIONS`.
@@ -30,13 +33,14 @@ pub enum Mode {
     Campaign,
 }
 
-/// The battle about to start or under way, kept so it can be replayed.
+/// The battle about to start or under way, kept so it can be replayed and shared.
 #[derive(Resource, Debug, Clone)]
 pub struct Plan {
     pub mode: Mode,
     pub setup: Setup,
-    /// Ready-made battle, for the campaign: its ships carry their history.
-    pub battle: Option<Battle>,
+    /// As it was before this battle: its ships carry their history into it.
+    pub campaign: Option<Campaign>,
+    pub seed: u64,
 }
 
 impl Plan {
@@ -44,21 +48,58 @@ impl Plan {
         Self {
             mode,
             setup: setup.clone(),
-            battle: None,
+            campaign: None,
+            seed: 1,
         }
     }
 
-    fn battle(&self, seed: u64) -> Battle {
-        if let Some(battle) = &self.battle {
-            return battle.clone();
+    /// Builds the battle, always the same for the same plan, and the ships of the guests.
+    pub fn battle(&self) -> (Battle, Vec<ShipId>) {
+        let (setup, seed) = (&self.setup, self.seed);
+        let mut squadron = 1;
+        let (mut battle, mut seats) = match (self.mode, &self.campaign) {
+            (Mode::Campaign, Some(campaign)) => {
+                squadron = campaign.squadron.len();
+                let battle = campaign.clone().battle();
+                (battle.unwrap_or_else(|| setup.battle(seed)), Vec::new())
+            }
+            (Mode::Custom | Mode::Campaign, _) => (setup.battle(seed), setup.seats()),
+            (Mode::Operation(index), _) => (
+                OPERATIONS[index % OPERATIONS.len()].battle(setup.player, setup.skill, seed),
+                Vec::new(),
+            ),
+            (Mode::Survival, _) => (
+                scenario::endless(setup.player, setup.skill, seed),
+                Vec::new(),
+            ),
+            (Mode::Lesson(index), _) => (super::lessons::battle(index, seed), Vec::new()),
+        };
+        if setup.guests.is_empty() {
+            return (battle, seats);
         }
-        let setup = &self.setup;
-        match self.mode {
-            Mode::Custom | Mode::Campaign => setup.battle(seed),
-            Mode::Operation(index) => OPERATIONS[index].battle(setup.player, setup.skill, seed),
-            Mode::Survival => scenario::endless(setup.player, setup.skill, seed),
-            Mode::Lesson(index) => super::lessons::battle(index, seed),
+        if seats.is_empty() {
+            let light = ShipClass::core(battle.ships[0].spec.faction)[0];
+            for (index, guest) in setup.guests.iter().enumerate() {
+                // Campaign guests take the ships of the squadron, and bring a light one of
+                // their own when there are not enough.
+                seats.push(match self.mode {
+                    Mode::Campaign if index + 1 < squadron => ShipId(index + 1),
+                    Mode::Campaign => battle.escort(light, index),
+                    _ => battle.escort(guest.class, index),
+                });
+            }
+            if self.mode != Mode::Campaign {
+                battle.raise_the_stakes(setup.guests.len());
+            }
         }
+        // Whoever flies a ship is named next to it.
+        let captains = setup.guests.iter().map(|guest| &guest.name);
+        let bridges = std::iter::once(ShipId(0)).chain(seats.iter().copied());
+        for (ship, captain) in bridges.zip(std::iter::once(&setup.captain).chain(captains)) {
+            let ship = &mut battle.ships[ship.0];
+            ship.name = format!("{} ({captain})", ship.name);
+        }
+        (battle, seats)
     }
 }
 
@@ -72,8 +113,13 @@ pub fn launch(
     let seed = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(1, |now| now.as_nanos() as u64);
-    commands.insert_resource(plan.clone());
-    commands.insert_resource(Game::new(plan.battle(seed), plan.mode, demo));
+    let plan = Plan {
+        seed,
+        ..plan.clone()
+    };
+    let (battle, _) = plan.battle();
+    commands.insert_resource(Game::new(battle, plan.mode, ShipId(0), demo));
+    commands.insert_resource(plan);
     next.set(Screen::Battle);
 }
 
@@ -91,10 +137,12 @@ pub struct Hold {
     pub away: bool,
     /// Some hull in this battle is still being modelled.
     pub loading: bool,
+    /// Somebody else's computer is not ready yet.
+    pub others: bool,
 }
 
 /// Ships one faction brings, besides the player's own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Fleet {
     /// Factions with the same side fight together.
     pub side: u8,
@@ -102,8 +150,16 @@ pub struct Fleet {
     pub counts: [u8; 8],
 }
 
+/// Somebody else in this battle.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Recruit {
+    pub name: String,
+    pub class: ShipClass,
+    pub side: u8,
+}
+
 /// Choices made in the menu.
-#[derive(Resource, Debug, Clone)]
+#[derive(Resource, Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Setup {
     pub player: ShipClass,
     /// In `Faction::ALL` order.
@@ -114,6 +170,10 @@ pub struct Setup {
     pub distance: f64,
     /// How many asteroids are scattered over the field.
     pub rocks: usize,
+    /// Name of the host, shown when there are guests.
+    pub captain: String,
+    /// People who joined, besides whoever hosts.
+    pub guests: Vec<Recruit>,
 }
 
 /// Limit that keeps the reference machine at 60 frames per second.
@@ -131,6 +191,8 @@ impl Default for Setup {
             planet: Planet::Saturn,
             distance: 16_000.0,
             rocks: 14,
+            captain: String::new(),
+            guests: Vec::new(),
         };
         setup.apply_duel();
         setup
@@ -149,7 +211,7 @@ impl Setup {
             .flat_map(|fleet| fleet.counts)
             .map(u32::from)
             .sum();
-        others as usize + 1
+        others as usize + 1 + self.guests.len()
     }
 
     /// One enemy of a similar size.
@@ -188,18 +250,61 @@ impl Setup {
         }
     }
 
-    /// Ships of each side that has any, the player's side and ship first.
+    /// Ships of each side that has any, the player's side and ship first and the guests
+    /// ahead of the automatic captains.
     fn sides(&self) -> Vec<Vec<ShipClass>> {
         let mut sides: [Vec<ShipClass>; 3] = Default::default();
-        let mine = usize::from(self.fleets[self.faction() as usize].side);
+        let mine = self.own_side();
         sides[mine].push(self.player);
+        for guest in &self.guests {
+            sides[usize::from(guest.side.min(2))].push(guest.class);
+        }
         for (faction, fleet) in Faction::ALL.into_iter().zip(&self.fleets) {
             for (class, count) in ShipClass::of(faction).into_iter().zip(fleet.counts) {
-                sides[usize::from(fleet.side)].extend((0..count).map(|_| class));
+                sides[usize::from(fleet.side.min(2))].extend((0..count).map(|_| class));
             }
         }
         sides.rotate_left(mine);
         sides.into_iter().filter(|side| !side.is_empty()).collect()
+    }
+
+    /// Side of whoever hosts.
+    pub fn own_side(&self) -> usize {
+        usize::from(self.fleets[self.faction() as usize].side.min(2))
+    }
+
+    /// Ships of the guests, following the order in which `sides` puts them on the field.
+    fn seats(&self) -> Vec<ShipId> {
+        let mine = self.own_side();
+        let sides = self.sides();
+        // Sides that brought nothing do not show up in `sides`.
+        let present: Vec<usize> = (0..3)
+            .map(|shift| (mine + shift) % 3)
+            .filter(|&side| {
+                let crewed = self
+                    .guests
+                    .iter()
+                    .any(|g| usize::from(g.side.min(2)) == side);
+                let fleet = |f: &Fleet| usize::from(f.side.min(2)) == side && f.counts != [0; 8];
+                side == mine || crewed || self.fleets.iter().any(fleet)
+            })
+            .collect();
+        let mut taken = [0usize; 3];
+        taken[mine] = 1;
+        self.guests
+            .iter()
+            .map(|guest| {
+                let side = usize::from(guest.side.min(2));
+                let before: usize = present
+                    .iter()
+                    .zip(&sides)
+                    .take_while(|(other, _)| **other != side)
+                    .map(|(_, ships)| ships.len())
+                    .sum();
+                taken[side] += 1;
+                ShipId(before + taken[side] - 1)
+            })
+            .collect()
     }
 
     /// Why this battle cannot start, if it cannot.
@@ -220,6 +325,7 @@ impl Setup {
 }
 
 #[derive(Resource)]
+#[expect(clippy::struct_excessive_bools, reason = "independent facts")]
 pub struct Game {
     pub battle: Battle,
     pub player: ShipId,
@@ -239,6 +345,8 @@ pub struct Game {
     pub reported: bool,
     /// No human at the helm.
     pub demo: bool,
+    /// Shared with other people: time cannot stop for one of them.
+    pub online: bool,
     /// Fraction of a step elapsed since the last one.
     alpha: f64,
     debt: f64,
@@ -250,8 +358,7 @@ pub struct Game {
 }
 
 impl Game {
-    pub fn new(mut battle: Battle, mode: Mode, demo: bool) -> Self {
-        let player = ShipId(0);
+    pub fn new(mut battle: Battle, mode: Mode, player: ShipId, demo: bool) -> Self {
         if !demo {
             battle.set_pilot(player, None);
         }
@@ -269,6 +376,7 @@ impl Game {
             over_for: 0.0,
             reported: false,
             demo,
+            online: false,
             alpha: 0.0,
             debt: 0.0,
             events: Vec::new(),
@@ -360,34 +468,44 @@ impl Game {
     }
 }
 
-pub fn step_battle(time: Res<Time>, options: Res<super::Options>, mut game: ResMut<Game>) {
+pub fn step_battle(
+    time: Res<Time>,
+    options: Res<super::Options>,
+    mut game: ResMut<Game>,
+    mut online: ResMut<Online>,
+) {
     let game = &mut *game;
     if let Some(rate) = options.rate {
         game.rate = rate;
     }
     game.events.clear();
-    game.paused = game.hold.tactical
-        || game.hold.menu
-        || game.hold.away
-        || game.hold.loading
-        || game.reported;
+    let hold = game.hold;
+    let alone = !game.online && (hold.tactical || hold.menu || hold.away);
+    game.paused = alone || hold.loading || hold.others || game.reported;
     game.frame_time = 0.0;
     if game.paused {
         return;
+    }
+    if game.online {
+        game.rate = online.rate();
     }
     let elapsed = time.delta_secs_f64() * game.rate;
     game.frame_time = elapsed as f32;
     // Drop time instead of spiralling when a frame takes too long.
     game.debt = (game.debt + elapsed).min(DT * 6.0 * game.rate.max(1.0));
     while game.debt >= DT {
+        online.before_step(&mut game.battle);
         game.battle.step();
+        online.after_step(&game.battle);
         game.debt -= DT;
     }
     game.alpha = game.debt / DT;
     game.events.append(&mut game.battle.events);
+    game.events.extend(online.take_events());
     let shown = game.battle.ship(game.focus);
     game.origin = shown.prev_pos.lerp(shown.pos, game.alpha);
-    if game.verdict.is_none() {
+    // Only the original of a shared battle knows how it is going.
+    if game.verdict.is_none() && !game.battle.is_replica() {
         match game.battle.verdict() {
             Verdict::Ongoing => {}
             verdict @ (Verdict::Won(_) | Verdict::Draw) => game.verdict = Some(verdict),
@@ -422,7 +540,7 @@ mod tests {
     fn leaving_a_campaign_battle_saves_the_ships_that_can_fly() {
         let mut setup = Setup::default();
         setup.apply_fleet_battle();
-        let mut game = Game::new(setup.battle(4), Mode::Campaign, false);
+        let mut game = Game::new(setup.battle(4), Mode::Campaign, ShipId(0), false);
         game.battle.ships[0].destroyed = true;
         game.conclude();
         assert_eq!(game.verdict, Some(Verdict::Won(1)));
@@ -452,6 +570,94 @@ mod tests {
             let count = battle.ships.iter().filter(|s| s.team == side).count();
             assert_eq!(count, 3, "side {side}");
         }
+    }
+
+    fn recruit(name: &str, class: ShipClass, side: u8) -> Recruit {
+        Recruit {
+            name: name.into(),
+            class,
+            side,
+        }
+    }
+
+    fn shared(mode: Mode, campaign: Option<Campaign>) -> Plan {
+        let mut setup = Setup {
+            player: ShipClass::Iapetus,
+            captain: "Ana".into(),
+            ..default()
+        };
+        setup.apply_three_way();
+        setup.guests = vec![
+            recruit("Beto", ShipClass::Sif, 0),
+            recruit("Caio", ShipClass::Atlantic, 2),
+            recruit("Duda", ShipClass::Themis, 0),
+        ];
+        Plan {
+            campaign,
+            seed: 77,
+            ..Plan::new(mode, &setup)
+        }
+    }
+
+    #[test]
+    fn every_guest_gets_a_ship_of_their_own_in_every_mode() {
+        let campaign = Campaign::ready_to_fight();
+        let mut modes: Vec<(Mode, Option<Campaign>)> = (0..OPERATIONS.len())
+            .map(|index| (Mode::Operation(index), None))
+            .collect();
+        modes.extend([
+            (Mode::Custom, None),
+            (Mode::Survival, None),
+            (Mode::Campaign, Some(campaign)),
+        ]);
+        for (mode, campaign) in modes {
+            let plan = shared(mode, campaign);
+            let (battle, seats) = plan.battle();
+            assert_eq!(seats.len(), 3, "{mode:?}");
+            for (index, (seat, guest)) in seats.iter().zip(&plan.setup.guests).enumerate() {
+                let ship = battle.ship(*seat);
+                assert!(seat.0 > 0 && !seats[..index].contains(seat), "{mode:?}");
+                assert!(
+                    ship.name.ends_with(&format!("({})", guest.name)),
+                    "{mode:?}"
+                );
+                if mode != Mode::Campaign {
+                    assert_eq!(ship.spec.class, guest.class, "{mode:?}");
+                }
+                let together = ship.team == battle.ships[0].team;
+                let expected =
+                    mode != Mode::Custom || usize::from(guest.side) == plan.setup.own_side();
+                assert_eq!(together, expected, "{mode:?}: {}", guest.name);
+            }
+            assert_eq!(battle.verdict(), Verdict::Ongoing, "{mode:?}");
+            // Host and guests build it on their own, so it has to come out the same.
+            let (again, _) = plan.battle();
+            for (one, other) in battle.ships.iter().zip(&again.ships) {
+                assert!(one.name == other.name && one.pos == other.pos, "{mode:?}");
+            }
+            for (index, ship) in battle.ships.iter().enumerate() {
+                for other in &battle.ships[index + 1..] {
+                    let room = ship.spec.radius + other.spec.radius;
+                    assert!(
+                        ship.pos.distance(other.pos) > room,
+                        "{mode:?}: {} on top of {}",
+                        ship.name,
+                        other.name
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn alone_nothing_changes() {
+        let mut plan = shared(Mode::Operation(1), None);
+        plan.setup.guests.clear();
+        let (battle, seats) = plan.battle();
+        assert_eq!(seats, []);
+        assert!(!battle.ships[0].name.contains("Ana"));
+        let solo = OPERATIONS[1].battle(plan.setup.player, plan.setup.skill, plan.seed);
+        assert_eq!(battle.ships.len(), solo.ships.len());
     }
 
     #[test]

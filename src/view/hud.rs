@@ -3,6 +3,7 @@
 use super::camera::{Assist, Helm, MainCamera, TelescopeImage, Trigger, concerns_player};
 use super::chart::{Chart, trip};
 use super::game::{Game, Mode, Screen, step_battle};
+use super::online::Online;
 use super::textures::Icon;
 use super::ui::{
     BAD, DIM, FOE, FRIEND, Fonts, GOOD, LINE, PANEL, TEXT, WARN, distance, set_text, speed,
@@ -1017,7 +1018,11 @@ fn notice(game: &Game) -> (String, String) {
     let watching = &game.watched().name;
     (
         title.into(),
-        format!("Acompanhando {watching}. Tab troca de nave, Enter encerra"),
+        if game.online {
+            format!("Acompanhando {watching}. Tab troca de nave")
+        } else {
+            format!("Acompanhando {watching}. Tab troca de nave, Enter encerra")
+        },
     )
 }
 
@@ -1214,6 +1219,7 @@ fn update_readouts(
     game: Res<Game>,
     helm: Res<Helm>,
     chart: Res<Chart>,
+    online: Res<Online>,
     mut texts: Query<(&Readout, &mut Text, &mut TextColor)>,
 ) {
     let me = game.me();
@@ -1269,12 +1275,13 @@ fn update_readouts(
                     }
                 }
             }
-            Readout::Paused if game.hold.away => "Pausado: clique na janela para voltar".into(),
+            Readout::Paused if game.hold.others => online.waiting().into(),
+            Readout::Paused if game.hold.away && !game.online => "Pausado: clique na janela para voltar".into(),
             Readout::Paused if game.hold.loading => "Preparando as naves".into(),
             Readout::ChartHint if chart.open => {
                 "Clique e arraste: destino e altura. Botão direito gira, roda aproxima. Enter solta o tempo, M fecha".into()
             }
-            Readout::Paused if game.hold.tactical && !chart.open => {
+            Readout::Paused if game.hold.tactical && !chart.open && !game.online => {
                 "Pausa tática: olhe, escolha alvos e dê ordens. Enter continua".into()
             }
             Readout::Target => game.target.map_or(String::new(), |id| {
@@ -1297,6 +1304,7 @@ fn update_readouts(
             Readout::Verdict => notice(&game).0,
             Readout::VerdictDetail => notice(&game).1,
             Readout::Objective => objective(&game.battle, me),
+            Readout::Rate if game.online => online.connection(),
             Readout::Rate if (game.rate - 1.0).abs() > 0.01 => {
                 format!("Tempo {}x", game.rate).replace('.', ",")
             }

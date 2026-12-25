@@ -7,6 +7,7 @@ pub mod math;
 pub mod mission;
 pub mod navigation;
 pub mod ordnance;
+pub mod replica;
 pub mod scenario;
 pub mod ship;
 pub mod spec;
@@ -18,6 +19,7 @@ use field::Rock;
 use math::{Rng, closest_approach};
 use mission::{Director, Fate, Objective, Tally};
 use ordnance::{Decoy, Round, Seek, Torpedo};
+use serde::{Deserialize, Serialize};
 use ship::{Health, ModuleState, Ship};
 use spec::{ModuleKind, Role, ShipClass, ShipSpec, spec};
 use std::sync::Arc;
@@ -28,11 +30,11 @@ pub const WEAPONS_LOCK: f64 = 12.0;
 /// Distance from every enemy at which a retreating ship gets away, metres.
 pub const ESCAPE_RANGE: f64 = 22_000.0;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ShipId(pub usize);
 
 /// What finished off a hull.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Loss {
     Reactor,
     Magazine,
@@ -50,7 +52,7 @@ impl Loss {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Event {
     RailFired {
         ship: ShipId,
@@ -134,7 +136,7 @@ pub enum Event {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Verdict {
     Ongoing,
     Won(u8),
@@ -144,6 +146,8 @@ pub enum Verdict {
 #[derive(Debug, Clone)]
 pub struct Battle {
     pub time: f64,
+    /// Steps taken so far.
+    pub ticks: u64,
     pub ships: Vec<Ship>,
     pub rounds: Vec<Round>,
     pub torpedoes: Vec<Torpedo>,
@@ -159,12 +163,19 @@ pub struct Battle {
     rng: Rng,
     next_torpedo: u64,
     next_round: u64,
+    /// Our own ship, when another computer decides this battle.
+    replica: Option<ShipId>,
+    /// Shots of ours already on screen that the original has not confirmed yet.
+    unconfirmed_shots: u32,
+    /// Step up to which our own guns are ahead of what the original reports.
+    guns_ahead: u64,
 }
 
 impl Battle {
     pub fn new(seed: u64) -> Self {
         Self {
             time: 0.0,
+            ticks: 0,
             ships: Vec::new(),
             rounds: Vec::new(),
             torpedoes: Vec::new(),
@@ -178,6 +189,9 @@ impl Battle {
             rng: Rng::new(seed),
             next_torpedo: 0,
             next_round: 0,
+            replica: None,
+            unconfirmed_shots: 0,
+            guns_ahead: 0,
         }
     }
 
@@ -260,11 +274,16 @@ impl Battle {
 
     pub fn step(&mut self) {
         self.time += DT;
+        self.ticks += 1;
         for index in 0..self.ships.len() {
             if let Some(mut pilot) = self.pilots[index].take() {
                 self.ships[index].controls = pilot.think(self, ShipId(index), DT);
                 self.pilots[index] = Some(pilot);
             }
+        }
+        if self.replica.is_some() {
+            self.step_replica();
+            return;
         }
         for ship in &mut self.ships {
             let before = ship.destroyed;
@@ -369,8 +388,9 @@ impl Battle {
             });
             return true;
         }
+        let copy = self.replica.is_some();
         for torpedo in &mut self.torpedoes {
-            if torpedo.team == round.team || torpedo.hits_left == 0 {
+            if copy || torpedo.team == round.team || torpedo.hits_left == 0 {
                 continue;
             }
             let from = round.prev_pos - torpedo.prev_pos;
@@ -410,6 +430,10 @@ impl Battle {
             };
             if first_contact(ship, origin, dir).is_none_or(|at| at > length) {
                 continue;
+            }
+            if copy {
+                // It struck, and the original will tell what it did.
+                return true;
             }
             // Closing speed, not muzzle speed, is what the armour feels.
             let energy = (length / DT / round.weapon.nominal_speed()).powi(2);

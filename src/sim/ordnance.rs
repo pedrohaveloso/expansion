@@ -6,6 +6,7 @@ use super::ship::{PdcMode, Ship};
 use super::spec::{ModuleKind, Mount, Role};
 use super::{Battle, DT, Event, ShipId, first_contact};
 use bevy::math::DVec3;
+use serde::{Deserialize, Serialize};
 
 pub const PDC_SPEED: f64 = 2400.0;
 pub const SLUG_SPEED: f64 = 14_000.0;
@@ -46,14 +47,14 @@ pub struct Round {
     pub life: f64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Seek {
     Ship(ShipId),
     Decoy(u64),
     Lost,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Torpedo {
     pub id: u64,
     pub owner: ShipId,
@@ -76,7 +77,7 @@ impl Torpedo {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Decoy {
     pub id: u64,
     pub team: u8,
@@ -305,6 +306,8 @@ impl Battle {
     }
 
     pub(super) fn fire_railguns(&mut self, index: usize) {
+        // On a copy, only our own trigger answers at once; the others arrive as news.
+        let ours = self.replica.is_none_or(|own| own.0 == index);
         let ship = &mut self.ships[index];
         let power = ship.main_power();
         let gunners = 0.4 + 0.6 * ship.role_strength(Role::Gunner);
@@ -323,7 +326,7 @@ impl Battle {
                 && output > 0.0
                 && ship.slugs > 0
                 && ship.safety <= 0.0;
-            if !(ship.controls.fire_rail && on_target && ready) {
+            if !(ours && ship.controls.fire_rail && on_target && ready) {
                 continue;
             }
             let aim = state.aim;
@@ -347,6 +350,10 @@ impl Battle {
                 age: 0.0,
                 life: 6.0,
             });
+            if self.replica.is_some() {
+                self.unconfirmed_shots += 1;
+                self.guns_ahead = self.ticks;
+            }
             self.events.push(Event::RailFired {
                 ship: ShipId(index),
                 gun,
@@ -458,7 +465,7 @@ impl Battle {
         self.torpedoes = torpedoes;
     }
 
-    fn fly_torpedo(&mut self, torpedo: &mut Torpedo) {
+    pub(super) fn fly_torpedo(&mut self, torpedo: &mut Torpedo) {
         torpedo.age += DT;
         torpedo.prev_pos = torpedo.pos;
         if torpedo.seek == Seek::Lost {

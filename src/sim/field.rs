@@ -3,8 +3,9 @@
 use super::ship::Ship;
 use super::{Battle, Event, Loss, ShipId};
 use bevy::math::DVec3;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Rock {
     pub center: DVec3,
     pub radius: f64,
@@ -158,7 +159,7 @@ impl Battle {
 
     /// Breaks things near `point` (world space) after a hit at `speed`.
     fn crash(&mut self, index: usize, point: DVec3, speed: f64) {
-        if speed < HARMLESS_SPEED {
+        if speed < HARMLESS_SPEED || self.replica.is_some() {
             return;
         }
         let ship = &mut self.ships[index];

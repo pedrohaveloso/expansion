@@ -706,6 +706,7 @@ fn tracer_color(faction: Faction) -> Vec3 {
 
 fn draw(
     game: Option<Res<Game>>,
+    screen: Res<State<Screen>>,
     fx: Res<Fx>,
     camera: Single<(&Transform, &Projection), With<MainCamera>>,
     batches: Query<(&Batch, &Mesh3d)>,
@@ -728,7 +729,8 @@ fn draw(
     blend.quad(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, still, 1);
     beacon.quad(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, still, 0);
 
-    if let Some(game) = game {
+    // The last battle outlives its screen; its lights should not.
+    if let Some(game) = game.filter(|_| *screen.get() == Screen::Battle) {
         let facing = |at: Vec3| {
             let to_eye = (eye - at).normalize_or(Vec3::Z);
             let side = view.up().cross(to_eye).normalize_or(Vec3::X);

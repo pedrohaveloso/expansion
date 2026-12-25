@@ -103,6 +103,68 @@ pub fn endless(player: ShipClass, skill: f64, seed: u64) -> Battle {
     setting.battle
 }
 
+impl Battle {
+    /// Puts one more ship beside the flagship, flown by a guest.
+    pub fn escort(&mut self, class: ShipClass, index: usize) -> ShipId {
+        let flagship = &self.ships[0];
+        let (home, team, vel, safety) =
+            (flagship.pos, flagship.team, flagship.vel, flagship.safety);
+        let forward = flagship.forward();
+        let beam = forward.cross(DVec3::Y).normalize_or(DVec3::X);
+        let side = if index.is_multiple_of(2) { -1.0 } else { 1.0 };
+        let mut pos = home + beam * side * (700.0 + 350.0 * (index / 2) as f64) - forward * 250.0;
+        let radius = spec(class).radius;
+        // Someone or something may already be there.
+        while self
+            .ships
+            .iter()
+            .any(|ship| ship.pos.distance(pos) < ship.spec.radius + radius + 150.0)
+            || self
+                .rocks
+                .iter()
+                .any(|rock| rock.center.distance(pos) < rock.radius + radius + 150.0)
+        {
+            pos += DVec3::Y * 220.0;
+        }
+        let names = spec(class).names();
+        let name = (0..names.len())
+            .map(|shift| names[(index * 3 + shift) % names.len()])
+            .find(|name| self.ships.iter().all(|ship| ship.name != *name))
+            .unwrap_or(names[0]);
+        let id = self.add_ship(class, name.to_string(), team, pos, None);
+        let ship = &mut self.ships[id.0];
+        ship.face(forward);
+        ship.vel = vel;
+        ship.safety = safety;
+        id
+    }
+
+    /// Balances a mission made for one person: every guest brings another enemy.
+    pub fn raise_the_stakes(&mut self, guests: usize) {
+        self.director.guests = guests as u32;
+        if self.objective == Objective::Endless {
+            return;
+        }
+        let foes: Vec<(u8, ShipClass)> = self
+            .ships
+            .iter()
+            .filter(|ship| ship.team != self.ships[0].team && !ship.spec.is_civilian())
+            .filter(|ship| ship.spec.class.tier() < 2)
+            .map(|ship| (ship.team, ship.spec.class))
+            .collect();
+        for index in 0..guests {
+            let Some(&(team, class)) = foes.get(index % foes.len().max(1)) else {
+                return;
+            };
+            self.director.reinforcements.push(Reinforcement {
+                at: 25.0 + 20.0 * index as f64,
+                team,
+                classes: vec![class],
+            });
+        }
+    }
+}
+
 impl Setting {
     fn mine(&self) -> Faction {
         spec(self.player).faction
