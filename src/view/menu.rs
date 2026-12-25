@@ -239,7 +239,7 @@ fn spawn_hangar(page: &mut ChildSpawnerCommands, f: &Fonts, palette: &Palette) {
             ));
             for class in ShipClass::of(faction) {
                 let node = Node {
-                    width: px(104),
+                    width: px(92),
                     padding: UiRect::vertical(px(8)),
                     ..default()
                 };
@@ -288,7 +288,7 @@ fn spawn_fleets(page: &mut ChildSpawnerCommands, f: &Fonts, palette: &Palette) {
                     flex_direction: FlexDirection::Column,
                     align_items: AlignItems::Center,
                     row_gap: px(2),
-                    width: px(96),
+                    width: px(86),
                     ..default()
                 })
                 .with_children(|cell| {

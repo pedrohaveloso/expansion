@@ -3,7 +3,7 @@
 use super::ai::{Order, Pilot};
 use super::mission::{Objective, Reinforcement};
 use super::spec::{Faction, ShipClass, spec};
-use super::{Battle, ShipId};
+use super::{Battle, ShipId, WEAPONS_LOCK};
 use ShipClass as C;
 use bevy::math::DVec3;
 
@@ -83,6 +83,7 @@ impl Operation {
         (self.build)(&mut setting);
         let mut battle = setting.battle;
         battle.director.skill = skill;
+        battle.lock_weapons(WEAPONS_LOCK);
         battle
     }
 }
@@ -169,7 +170,7 @@ impl Setting {
 }
 
 fn contraband(s: &mut Setting) {
-    let [light, second, ..] = C::of(s.rival());
+    let [light, second, ..] = C::core(s.rival());
     s.flagship(DVec3::Z * 7_000.0, DVec3::NEG_Z);
     let way = DVec3::new(0.3, 0.0, -1.0).normalize();
     let prey = s.ship(C::Hauler, 1, DVec3::NEG_Z * 1_500.0, way, 190.0);
@@ -187,10 +188,10 @@ fn contraband(s: &mut Setting) {
 }
 
 fn convoy(s: &mut Setting) {
-    let [light, second, ..] = C::of(s.rival());
+    let [light, second, ..] = C::core(s.rival());
     let way = DVec3::NEG_Z;
     s.flagship(DVec3::new(0.0, 500.0, 600.0), way);
-    let ally = C::of(s.mine())[1];
+    let ally = C::core(s.mine())[1];
     let guard = s.ship(ally, 0, DVec3::new(-1_300.0, 100.0, -300.0), way, 120.0);
     let mut wards = Vec::new();
     for slot in 0..3 {
@@ -216,8 +217,8 @@ fn convoy(s: &mut Setting) {
 }
 
 fn siege(s: &mut Setting) {
-    let own = C::of(s.mine());
-    let [light, ..] = C::of(s.rival());
+    let own = C::core(s.mine());
+    let [light, ..] = C::core(s.rival());
     s.flagship(DVec3::Z * 15_000.0, DVec3::NEG_Z);
     s.line(
         &[own[1], own[2]],
@@ -237,7 +238,7 @@ fn siege(s: &mut Setting) {
 }
 
 fn breakout(s: &mut Setting) {
-    let [light, second, ..] = C::of(s.rival());
+    let [light, second, ..] = C::core(s.rival());
     s.flagship(DVec3::ZERO, DVec3::Z);
     // Both groups come from the same half of the sky, so there is a way out.
     s.ship(
@@ -259,8 +260,8 @@ fn breakout(s: &mut Setting) {
 }
 
 fn last_stand(s: &mut Setting) {
-    let [light, second, ..] = C::of(s.rival());
-    let own = C::of(s.mine());
+    let [light, second, ..] = C::core(s.rival());
+    let own = C::core(s.mine());
     s.flagship(DVec3::ZERO, DVec3::NEG_Z);
     s.ship(
         own[1],
@@ -279,7 +280,7 @@ fn last_stand(s: &mut Setting) {
 }
 
 fn ambush(s: &mut Setting) {
-    let own = C::of(s.mine());
+    let own = C::core(s.mine());
     s.flagship(DVec3::Z * 6_000.0, DVec3::NEG_Z);
     s.line(
         &[own[1], own[1]],
@@ -299,7 +300,7 @@ fn ambush(s: &mut Setting) {
 }
 
 fn three_flags(s: &mut Setting) {
-    let (mine, rival, third) = (C::of(s.mine()), C::of(s.rival()), C::of(s.third()));
+    let (mine, rival, third) = (C::core(s.mine()), C::core(s.rival()), C::core(s.third()));
     let corner = |turn: f64| {
         let angle = turn * std::f64::consts::TAU / 3.0;
         DVec3::new(angle.sin(), 0.0, angle.cos()) * 8_500.0
@@ -323,8 +324,8 @@ fn three_flags(s: &mut Setting) {
 }
 
 fn giant(s: &mut Setting) {
-    let own = C::of(s.mine());
-    let [light, _, _, capital] = C::of(s.rival());
+    let own = C::core(s.mine());
+    let [light, _, _, capital] = C::core(s.rival());
     s.flagship(DVec3::Z * 9_000.0, DVec3::NEG_Z);
     s.line(
         &[own[0], own[1]],

@@ -99,7 +99,7 @@ pub struct Fleet {
     /// Factions with the same side fight together.
     pub side: u8,
     /// How many of each class, in `ShipClass::of` order.
-    pub counts: [u8; 4],
+    pub counts: [u8; 8],
 }
 
 /// Choices made in the menu.
@@ -125,7 +125,7 @@ impl Default for Setup {
             player: ShipClass::Equinox,
             fleets: [Fleet {
                 side: 0,
-                counts: [0; 4],
+                counts: [0; 8],
             }; 3],
             skill: 0.2,
             planet: Planet::Saturn,
@@ -155,15 +155,15 @@ impl Setup {
     /// One enemy of a similar size.
     pub fn apply_duel(&mut self) {
         self.clear();
-        self.fleets[(self.faction() as usize + 1) % 3].counts[1] = 1;
+        self.fleets[(self.faction() as usize + 1) % 3].counts[2] = 1;
     }
 
     /// Two factions, four ships each.
     pub fn apply_fleet_battle(&mut self) {
         self.clear();
         let mine = self.faction() as usize;
-        self.fleets[mine].counts = [1, 1, 1, 0];
-        self.fleets[(mine + 1) % 3].counts = [2, 1, 1, 0];
+        self.fleets[mine].counts = [0, 1, 0, 1, 0, 1, 0, 0];
+        self.fleets[(mine + 1) % 3].counts = [0, 2, 1, 0, 0, 1, 0, 0];
     }
 
     /// All three factions against each other.
@@ -172,9 +172,9 @@ impl Setup {
         let mine = self.faction() as usize;
         for (index, fleet) in self.fleets.iter_mut().enumerate() {
             fleet.counts = if index == mine {
-                [1, 1, 0, 0]
+                [0, 1, 0, 1, 0, 0, 0, 0]
             } else {
-                [2, 1, 0, 0]
+                [0, 2, 0, 1, 0, 0, 0, 0]
             };
         }
     }
@@ -183,7 +183,7 @@ impl Setup {
         for (index, fleet) in self.fleets.iter_mut().enumerate() {
             *fleet = Fleet {
                 side: index as u8,
-                counts: [0; 4],
+                counts: [0; 8],
             };
         }
     }
@@ -470,12 +470,12 @@ mod tests {
         assert!(setup.problem().is_none());
         setup.fleets = [Fleet {
             side: 0,
-            counts: [1; 4],
+            counts: [0, 1, 1, 1, 1, 0, 0, 0],
         }; 3];
         assert!(setup.problem().is_some());
         setup.fleets[1].side = 1;
         assert!(setup.problem().is_none());
-        setup.fleets[1].counts = [9; 4];
+        setup.fleets[1].counts = [9; 8];
         assert!(setup.problem().is_some());
     }
 }

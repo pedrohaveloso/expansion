@@ -83,16 +83,28 @@ impl Faction {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ShipClass {
+    Aurora,
     Equinox,
+    Penumbra,
     Twilight,
+    Eclipse,
     Solstice,
+    Apogee,
     Zenith,
+    Needle,
     Dagger,
     Stiletto,
+    Sabre,
+    Lance,
     Halberd,
+    Scimitar,
     Greatsword,
+    Spark,
     Gravel,
     Prospector,
+    Hammer,
+    Swarm,
+    Windlass,
     Monsoon,
     Hive,
     /// Unarmed ore carrier.
@@ -102,33 +114,57 @@ pub enum ShipClass {
 }
 
 impl ShipClass {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 24] = [
+        Self::Aurora,
         Self::Equinox,
+        Self::Penumbra,
         Self::Twilight,
+        Self::Eclipse,
         Self::Solstice,
+        Self::Apogee,
         Self::Zenith,
+        Self::Needle,
         Self::Dagger,
         Self::Stiletto,
+        Self::Sabre,
+        Self::Lance,
         Self::Halberd,
+        Self::Scimitar,
         Self::Greatsword,
+        Self::Spark,
         Self::Gravel,
         Self::Prospector,
+        Self::Hammer,
+        Self::Swarm,
+        Self::Windlass,
         Self::Monsoon,
         Self::Hive,
     ];
 
     /// Combat classes plus the ones only missions use.
-    pub const EVERY: [Self; 14] = [
+    pub const EVERY: [Self; 26] = [
+        Self::Aurora,
         Self::Equinox,
+        Self::Penumbra,
         Self::Twilight,
+        Self::Eclipse,
         Self::Solstice,
+        Self::Apogee,
         Self::Zenith,
+        Self::Needle,
         Self::Dagger,
         Self::Stiletto,
+        Self::Sabre,
+        Self::Lance,
         Self::Halberd,
+        Self::Scimitar,
         Self::Greatsword,
+        Self::Spark,
         Self::Gravel,
         Self::Prospector,
+        Self::Hammer,
+        Self::Swarm,
+        Self::Windlass,
         Self::Monsoon,
         Self::Hive,
         Self::Hauler,
@@ -136,7 +172,43 @@ impl ShipClass {
     ];
 
     /// Classes of a faction, smallest first.
-    pub fn of(faction: Faction) -> [Self; 4] {
+    pub fn of(faction: Faction) -> [Self; 8] {
+        match faction {
+            Faction::Meridian => [
+                Self::Aurora,
+                Self::Equinox,
+                Self::Penumbra,
+                Self::Twilight,
+                Self::Eclipse,
+                Self::Solstice,
+                Self::Apogee,
+                Self::Zenith,
+            ],
+            Faction::Vesper => [
+                Self::Needle,
+                Self::Dagger,
+                Self::Stiletto,
+                Self::Sabre,
+                Self::Lance,
+                Self::Halberd,
+                Self::Scimitar,
+                Self::Greatsword,
+            ],
+            Faction::Rings => [
+                Self::Spark,
+                Self::Gravel,
+                Self::Prospector,
+                Self::Hammer,
+                Self::Swarm,
+                Self::Windlass,
+                Self::Monsoon,
+                Self::Hive,
+            ],
+        }
+    }
+
+    /// Backbone of a faction's fleet: light, second light or medium, heavy and capital.
+    pub fn core(faction: Faction) -> [Self; 4] {
         match faction {
             Faction::Meridian => [Self::Equinox, Self::Twilight, Self::Solstice, Self::Zenith],
             Faction::Vesper => [
@@ -152,9 +224,28 @@ impl ShipClass {
     /// Size band, for fair match-ups: 0 light, 1 heavy, 2 capital.
     pub fn tier(self) -> u8 {
         match self {
-            Self::Equinox | Self::Dagger | Self::Stiletto | Self::Gravel | Self::Prospector => 0,
-            Self::Twilight | Self::Solstice | Self::Halberd | Self::Monsoon | Self::Hauler => 1,
-            Self::Zenith | Self::Greatsword | Self::Hive | Self::Depot => 2,
+            Self::Aurora
+            | Self::Equinox
+            | Self::Needle
+            | Self::Dagger
+            | Self::Stiletto
+            | Self::Spark
+            | Self::Gravel
+            | Self::Prospector => 0,
+            Self::Penumbra
+            | Self::Twilight
+            | Self::Eclipse
+            | Self::Solstice
+            | Self::Sabre
+            | Self::Lance
+            | Self::Halberd
+            | Self::Scimitar
+            | Self::Hammer
+            | Self::Swarm
+            | Self::Windlass
+            | Self::Monsoon
+            | Self::Hauler => 1,
+            Self::Apogee | Self::Zenith | Self::Greatsword | Self::Hive | Self::Depot => 2,
         }
     }
 }
@@ -395,18 +486,7 @@ impl ShipSpec {
                 "Doca Alta",
                 "Posto Avançado",
             ],
-            ShipClass::Equinox
-            | ShipClass::Twilight
-            | ShipClass::Solstice
-            | ShipClass::Zenith
-            | ShipClass::Dagger
-            | ShipClass::Stiletto
-            | ShipClass::Halberd
-            | ShipClass::Greatsword
-            | ShipClass::Gravel
-            | ShipClass::Prospector
-            | ShipClass::Monsoon
-            | ShipClass::Hive => self.faction.ship_names(),
+            _ => self.faction.ship_names(),
         }
     }
 
@@ -535,6 +615,21 @@ impl Layout {
     }
 }
 
+/// Load the bow and stern may feel in a steady turn, m/s². About 5 g.
+const TIP_LOAD: f64 = 49.0;
+/// Load they may feel while the turn starts or stops, m/s². About 3 g.
+const TIP_JERK: f64 = 30.0;
+
+/// Fastest turn, rad/s, before the ends of a hull of this length exceed `TIP_LOAD`.
+fn turn_rate(length: f64, agility: f64) -> f64 {
+    (TIP_LOAD / (length / 2.0)).sqrt() * agility
+}
+
+/// Angular acceleration, rad/s², that keeps the ends within `TIP_JERK`.
+fn turn_acceleration(length: f64, agility: f64) -> f64 {
+    TIP_JERK / (length / 2.0) * agility
+}
+
 pub fn spec(class: ShipClass) -> ShipSpec {
     match class {
         ShipClass::Equinox => equinox(),
@@ -544,6 +639,18 @@ pub fn spec(class: ShipClass) -> ShipSpec {
         ShipClass::Greatsword => greatsword(),
         ShipClass::Gravel => gravel(),
         ShipClass::Hive => hive(),
+        ShipClass::Aurora => aurora(),
+        ShipClass::Penumbra => penumbra(),
+        ShipClass::Eclipse => eclipse(),
+        ShipClass::Apogee => apogee(),
+        ShipClass::Needle => needle(),
+        ShipClass::Sabre => sabre(),
+        ShipClass::Lance => lance(),
+        ShipClass::Scimitar => scimitar(),
+        ShipClass::Spark => spark(),
+        ShipClass::Hammer => hammer(),
+        ShipClass::Swarm => swarm(),
+        ShipClass::Windlass => windlass(),
         ShipClass::Hauler => hauler(),
         ShipClass::Depot => depot(),
         ShipClass::Solstice => solstice(),
@@ -608,8 +715,8 @@ fn equinox() -> ShipSpec {
         cruise_g: 4.0,
         max_g: 8.0,
         strafe_g: 0.9,
-        turn_acceleration: 0.55,
-        turn_rate: 0.85,
+        turn_acceleration: turn_acceleration(66.0, 0.94),
+        turn_rate: turn_rate(66.0, 0.94),
         delta_v: 26_000.0,
         pdc_rounds: 2200,
         rail_reload: 5.0,
@@ -689,8 +796,8 @@ fn solstice() -> ShipSpec {
         cruise_g: 2.5,
         max_g: 5.0,
         strafe_g: 0.4,
-        turn_acceleration: 0.16,
-        turn_rate: 0.36,
+        turn_acceleration: turn_acceleration(150.0, 0.94),
+        turn_rate: turn_rate(150.0, 0.94),
         delta_v: 22_000.0,
         pdc_rounds: 3000,
         rail_reload: 7.0,
@@ -759,8 +866,8 @@ fn stiletto() -> ShipSpec {
         cruise_g: 5.0,
         max_g: 10.0,
         strafe_g: 1.1,
-        turn_acceleration: 0.7,
-        turn_rate: 1.0,
+        turn_acceleration: turn_acceleration(60.0, 1.10),
+        turn_rate: turn_rate(60.0, 1.10),
         delta_v: 30_000.0,
         pdc_rounds: 1900,
         rail_reload: 4.0,
@@ -781,8 +888,8 @@ fn stiletto() -> ShipSpec {
 fn halberd() -> ShipSpec {
     let mut l = Layout::new();
     l.hull([0.0, 0.0, -48.0], [5.6, 4.0, 20.0], 95.0);
-    l.hull([0.0, 0.0, -8.0], [9.8, 7.0, 20.0], 72.0);
-    l.hull([0.0, 0.0, 33.0], [14.0, 9.6, 21.0], 58.0);
+    l.hull([0.0, 0.0, -8.0], [9.8, 7.0, 20.0], 108.0);
+    l.hull([0.0, 0.0, 33.0], [14.0, 9.6, 21.0], 84.0);
     let bridge = l.module(K::Bridge, [0.0, 1.5, -10.0], [5.0, 3.0, 3.0]);
     let quarters = l.module(K::Quarters, [0.0, 1.5, 0.0], [5.5, 3.5, 4.0]);
     let engineering = l.module(K::Engineering, [0.0, 1.5, 21.0], [5.0, 4.0, 3.0]);
@@ -831,11 +938,11 @@ fn halberd() -> ShipSpec {
         cruise_g: 3.2,
         max_g: 6.5,
         strafe_g: 0.5,
-        turn_acceleration: 0.2,
-        turn_rate: 0.42,
+        turn_acceleration: turn_acceleration(138.0, 1.10),
+        turn_rate: turn_rate(138.0, 1.10),
         delta_v: 26_000.0,
         pdc_rounds: 2600,
-        rail_reload: 5.5,
+        rail_reload: 4.2,
         rail_slugs: 100,
         torpedoes: 16,
         tube_reload: 9.0,
@@ -910,8 +1017,8 @@ fn prospector() -> ShipSpec {
         cruise_g: 4.2,
         max_g: 8.0,
         strafe_g: 1.0,
-        turn_acceleration: 0.6,
-        turn_rate: 0.9,
+        turn_acceleration: turn_acceleration(62.0, 1.0),
+        turn_rate: turn_rate(62.0, 1.0),
         delta_v: 28_000.0,
         pdc_rounds: 2000,
         rail_reload: 6.0,
@@ -997,8 +1104,8 @@ fn monsoon() -> ShipSpec {
         cruise_g: 2.4,
         max_g: 5.0,
         strafe_g: 0.4,
-        turn_acceleration: 0.15,
-        turn_rate: 0.34,
+        turn_acceleration: turn_acceleration(156.0, 1.0),
+        turn_rate: turn_rate(156.0, 1.0),
         delta_v: 24_000.0,
         pdc_rounds: 2600,
         rail_reload: 7.5,
@@ -1060,8 +1167,8 @@ fn twilight() -> ShipSpec {
         cruise_g: 3.4,
         max_g: 6.5,
         strafe_g: 0.7,
-        turn_acceleration: 0.3,
-        turn_rate: 0.55,
+        turn_acceleration: turn_acceleration(94.0, 0.94),
+        turn_rate: turn_rate(94.0, 0.94),
         delta_v: 24_000.0,
         pdc_rounds: 2400,
         rail_reload: 6.0,
@@ -1153,8 +1260,8 @@ fn zenith() -> ShipSpec {
         cruise_g: 1.8,
         max_g: 3.6,
         strafe_g: 0.3,
-        turn_acceleration: 0.1,
-        turn_rate: 0.26,
+        turn_acceleration: turn_acceleration(216.0, 0.94),
+        turn_rate: turn_rate(216.0, 0.94),
         delta_v: 20_000.0,
         pdc_rounds: 3600,
         rail_reload: 9.0,
@@ -1214,8 +1321,8 @@ fn dagger() -> ShipSpec {
         cruise_g: 7.0,
         max_g: 13.0,
         strafe_g: 1.6,
-        turn_acceleration: 1.1,
-        turn_rate: 1.4,
+        turn_acceleration: turn_acceleration(38.0, 1.10),
+        turn_rate: turn_rate(38.0, 1.10),
         delta_v: 34_000.0,
         pdc_rounds: 1500,
         rail_reload: 4.5,
@@ -1236,9 +1343,9 @@ fn dagger() -> ShipSpec {
 fn greatsword() -> ShipSpec {
     let mut l = Layout::new();
     l.hull([0.0, 0.0, -44.0], [8.0, 5.6, 40.0], 120.0);
-    l.hull([0.0, 0.0, 30.0], [14.0, 9.4, 38.0], 82.0);
-    l.hull([30.0, 0.0, 10.0], [6.0, 5.0, 46.0], 74.0);
-    l.hull([-30.0, 0.0, 10.0], [6.0, 5.0, 46.0], 74.0);
+    l.hull([0.0, 0.0, 30.0], [14.0, 9.4, 38.0], 118.0);
+    l.hull([30.0, 0.0, 10.0], [6.0, 5.0, 46.0], 150.0);
+    l.hull([-30.0, 0.0, 10.0], [6.0, 5.0, 46.0], 150.0);
     let bridge = l.module(K::Bridge, [0.0, 1.0, -12.0], [6.0, 3.6, 4.0]);
     let quarters = l.module(K::Quarters, [0.0, 1.0, 2.0], [7.5, 5.0, 5.0]);
     let engineering = l.module(K::Engineering, [0.0, 0.0, 30.0], [6.0, 5.4, 4.0]);
@@ -1300,11 +1407,11 @@ fn greatsword() -> ShipSpec {
         cruise_g: 2.4,
         max_g: 4.8,
         strafe_g: 0.35,
-        turn_acceleration: 0.12,
-        turn_rate: 0.3,
+        turn_acceleration: turn_acceleration(188.0, 1.10),
+        turn_rate: turn_rate(188.0, 1.10),
         delta_v: 24_000.0,
         pdc_rounds: 3000,
-        rail_reload: 6.5,
+        rail_reload: 4.2,
         rail_slugs: 150,
         torpedoes: 24,
         tube_reload: 9.0,
@@ -1366,8 +1473,8 @@ fn gravel() -> ShipSpec {
         cruise_g: 5.5,
         max_g: 10.0,
         strafe_g: 1.3,
-        turn_acceleration: 0.85,
-        turn_rate: 1.15,
+        turn_acceleration: turn_acceleration(41.0, 1.0),
+        turn_rate: turn_rate(41.0, 1.0),
         delta_v: 30_000.0,
         pdc_rounds: 1500,
         rail_reload: 6.5,
@@ -1462,8 +1569,8 @@ fn hive() -> ShipSpec {
         cruise_g: 1.7,
         max_g: 3.4,
         strafe_g: 0.3,
-        turn_acceleration: 0.1,
-        turn_rate: 0.25,
+        turn_acceleration: turn_acceleration(182.0, 1.0),
+        turn_rate: turn_rate(182.0, 1.0),
         delta_v: 20_000.0,
         pdc_rounds: 3000,
         rail_reload: 6.5,
@@ -1513,8 +1620,8 @@ fn hauler() -> ShipSpec {
         cruise_g: 1.0,
         max_g: 1.8,
         strafe_g: 0.2,
-        turn_acceleration: 0.1,
-        turn_rate: 0.22,
+        turn_acceleration: turn_acceleration(124.0, 0.5),
+        turn_rate: turn_rate(124.0, 0.5),
         delta_v: 18_000.0,
         pdc_rounds: 1200,
         rail_reload: 9.0,
@@ -1628,6 +1735,857 @@ fn depot() -> ShipSpec {
     }
 }
 
+/// Meridian patrol craft: the corvette's shield on a hull two thirds the size.
+fn aurora() -> ShipSpec {
+    let mut l = Layout::new();
+    l.hull([0.0, 0.0, -20.0], [6.4, 6.4, 1.6], 84.0);
+    l.hull([0.0, 0.0, -8.6], [3.8, 3.8, 10.0], 30.0);
+    l.hull([0.0, 0.0, 9.6], [4.8, 4.8, 8.4], 28.0);
+    let bridge = l.module(K::Bridge, [0.0, 0.0, -8.0], [2.4, 2.4, 1.8]);
+    l.module(K::Quarters, [0.0, 0.0, -3.4], [2.4, 2.4, 1.6]);
+    let engineering = l.module(K::Engineering, [0.0, 0.0, 4.0], [2.2, 2.2, 1.6]);
+    l.module(K::Reactor, [0.0, 0.0, 11.6], [2.4, 2.4, 2.8]);
+    l.module(K::Drive, [0.0, 0.0, 20.6], [3.0, 3.0, 3.2]);
+    l.mirrored(K::Tank, [6.9, 0.0, 8.0], [1.9, 1.9, 5.4]);
+    l.module(K::Magazine, [0.0, -1.4, -14.4], [2.2, 1.2, 2.6]);
+    l.module(K::Sensors, [0.0, 5.0, -14.0], [0.6, 1.2, 0.6]);
+    l.mirrored(K::Thrusters, [4.5, 0.0, -14.6], [0.6, 0.6, 0.8]);
+    l.mirrored(K::Thrusters, [5.4, 3.0, 15.0], [0.6, 0.6, 0.8]);
+    l.module(K::Radiator, [0.0, 9.2, 9.6], [0.2, 4.2, 5.4]);
+    l.module(K::Radiator, [0.0, -9.2, 9.6], [0.2, 4.2, 5.4]);
+    l.railgun([0.0, 1.8, -12.0], [0.7, 0.7, 7.0], [0.0, 1.8, -22.8], 9.0);
+    l.tube(
+        [2.2, -2.0, -16.0],
+        [0.5, 0.5, 2.6],
+        [2.2, -2.0, -22.0],
+        [0.0, 0.0, -1.0],
+    );
+    l.tube(
+        [-2.2, -2.0, -16.0],
+        [0.5, 0.5, 2.6],
+        [-2.2, -2.0, -22.0],
+        [0.0, 0.0, -1.0],
+    );
+    l.pdc([3.8, 0.0, -9.6], [1.0, 0.0, 0.0]);
+    l.pdc([-3.8, 0.0, -9.6], [-1.0, 0.0, 0.0]);
+    l.pdc([0.0, 3.8, -5.0], [0.0, 1.0, 0.0]);
+    l.pdc([0.0, -3.8, -5.0], [0.0, -1.0, 0.0]);
+    l.crew(bridge, &[Pilot, Gunner, Sensors]);
+    l.crew(engineering, &[Engineer, Engineer]);
+    ShipSpec {
+        class: ShipClass::Aurora,
+        faction: Faction::Meridian,
+        name: "Aurora",
+        role: "Patrulha",
+        length: 46.0,
+        radius: 26.0,
+        cruise_g: 5.0,
+        max_g: 9.5,
+        strafe_g: 1.2,
+        turn_acceleration: turn_acceleration(46.0, 0.94),
+        turn_rate: turn_rate(46.0, 0.94),
+        delta_v: 28_000.0,
+        pdc_rounds: 1800,
+        rail_reload: 5.0,
+        rail_slugs: 28,
+        torpedoes: 5,
+        tube_reload: 5.0,
+        decoys: 4,
+        hull: l.hull,
+        modules: l.modules,
+        crew: l.crew,
+        pdcs: l.pdcs,
+        railguns: l.railguns,
+        tubes: l.tubes,
+    }
+}
+
+/// Meridian torpedo frigate: a slim spine between two slabs of launch cells.
+fn penumbra() -> ShipSpec {
+    let mut l = Layout::new();
+    l.hull([0.0, 0.0, -10.0], [5.0, 5.0, 28.0], 58.0);
+    l.hull([13.0, 0.0, -8.0], [5.0, 8.0, 17.0], 64.0);
+    l.hull([-13.0, 0.0, -8.0], [5.0, 8.0, 17.0], 64.0);
+    l.hull([0.0, 0.0, 28.0], [8.0, 8.0, 10.0], 50.0);
+    let bridge = l.module(K::Bridge, [0.0, 0.0, -28.0], [3.4, 3.4, 2.6]);
+    let quarters = l.module(K::Quarters, [0.0, 0.0, -20.0], [3.4, 3.4, 3.2]);
+    let engineering = l.module(K::Engineering, [0.0, 0.0, 21.6], [4.0, 4.0, 2.6]);
+    l.module(K::Reactor, [0.0, 0.0, 30.0], [4.4, 4.4, 4.8]);
+    l.module(K::Drive, [0.0, 0.0, 43.4], [5.4, 5.4, 5.6]);
+    l.module(K::Tank, [0.0, 0.0, 6.0], [3.8, 3.8, 9.0]);
+    l.mirrored(K::Magazine, [13.0, 0.0, -2.0], [3.4, 5.4, 6.0]);
+    l.module(K::Sensors, [0.0, 7.6, -30.0], [1.1, 2.2, 1.1]);
+    l.mirrored(K::Thrusters, [6.0, 0.0, -34.0], [0.9, 0.9, 1.4]);
+    l.mirrored(K::Thrusters, [9.0, 0.0, 30.0], [0.9, 0.9, 1.4]);
+    l.mirrored(K::Radiator, [17.0, 0.0, 27.0], [7.4, 0.3, 8.0]);
+    l.railgun([0.0, 4.6, -12.0], [2.4, 1.9, 3.6], [0.0, 7.4, -12.0], 105.0);
+    for x in [10.6, 15.4, -10.6, -15.4] {
+        l.tube(
+            [x, 4.4, -18.0],
+            [0.9, 0.9, 5.0],
+            [x, 4.4, -25.4],
+            [0.0, 0.0, -1.0],
+        );
+        l.tube(
+            [x, -4.4, -18.0],
+            [0.9, 0.9, 5.0],
+            [x, -4.4, -25.4],
+            [0.0, 0.0, -1.0],
+        );
+    }
+    for x in [1.0, -1.0] {
+        l.pdc([x * 18.0, 0.0, -14.0], [x, 0.0, 0.0]);
+        l.pdc([x * 13.0, 8.0, 2.0], [0.0, 1.0, 0.0]);
+        l.pdc([x * 13.0, -8.0, 2.0], [0.0, -1.0, 0.0]);
+    }
+    l.pdc([0.0, -5.0, -28.0], [0.0, -1.0, 0.0]);
+    l.crew(bridge, &[Pilot, Gunner, Sensors, Gunner]);
+    l.crew(quarters, &[Pilot, Gunner, Engineer, Sensors]);
+    l.crew(engineering, &[Engineer, Engineer, Engineer]);
+    ShipSpec {
+        class: ShipClass::Penumbra,
+        faction: Faction::Meridian,
+        name: "Penumbra",
+        role: "Fragata de torpedos",
+        length: 92.0,
+        radius: 52.0,
+        cruise_g: 3.2,
+        max_g: 6.2,
+        strafe_g: 0.6,
+        turn_acceleration: turn_acceleration(92.0, 0.94),
+        turn_rate: turn_rate(92.0, 0.94),
+        delta_v: 24_000.0,
+        pdc_rounds: 2200,
+        rail_reload: 7.5,
+        rail_slugs: 35,
+        torpedoes: 32,
+        tube_reload: 10.0,
+        decoys: 6,
+        hull: l.hull,
+        modules: l.modules,
+        crew: l.crew,
+        pdcs: l.pdcs,
+        railguns: l.railguns,
+        tubes: l.tubes,
+    }
+}
+
+/// Meridian escort: a broad collar crowded with defence cannons around a plain hull.
+fn eclipse() -> ShipSpec {
+    let mut l = Layout::new();
+    l.hull([0.0, 0.0, -30.0], [7.4, 7.4, 28.0], 70.0);
+    l.hull([0.0, 0.0, -16.0], [19.0, 19.0, 4.6], 96.0);
+    l.hull([0.0, 0.0, 20.0], [11.0, 11.0, 22.0], 52.0);
+    let bridge = l.module(K::Bridge, [0.0, 0.0, -34.0], [4.4, 4.4, 2.8]);
+    let quarters = l.module(K::Quarters, [0.0, 0.0, -24.0], [5.0, 5.0, 3.8]);
+    let engineering = l.module(K::Engineering, [0.0, 0.0, 20.0], [5.0, 5.0, 3.0]);
+    l.module(K::Reactor, [0.0, 0.0, 33.0], [5.4, 5.4, 5.8]);
+    l.module(K::Drive, [0.0, 0.0, 50.6], [6.8, 6.8, 7.2]);
+    l.mirrored(K::Tank, [6.4, 0.0, 7.0], [3.6, 7.0, 8.0]);
+    l.module(K::Magazine, [0.0, -3.0, -46.0], [4.0, 2.4, 4.6]);
+    l.module(K::Sensors, [0.0, 11.0, -40.0], [1.4, 3.0, 1.4]);
+    l.mirrored(K::Thrusters, [8.4, 0.0, -52.0], [1.1, 1.1, 1.6]);
+    l.mirrored(K::Thrusters, [12.0, 0.0, 34.0], [1.1, 1.1, 1.6]);
+    l.module(K::Radiator, [0.0, 20.0, 24.0], [0.35, 8.4, 13.0]);
+    l.module(K::Radiator, [0.0, -20.0, 24.0], [0.35, 8.4, 13.0]);
+    l.railgun([0.0, 7.0, -34.0], [2.4, 2.0, 3.6], [0.0, 9.8, -34.0], 105.0);
+    l.tube(
+        [3.6, 3.0, -52.0],
+        [0.9, 0.9, 5.0],
+        [3.6, 3.0, -58.6],
+        [0.0, 0.0, -1.0],
+    );
+    l.tube(
+        [-3.6, 3.0, -52.0],
+        [0.9, 0.9, 5.0],
+        [-3.6, 3.0, -58.6],
+        [0.0, 0.0, -1.0],
+    );
+    for turn in 0..10 {
+        let angle = (f64::from(turn) + 0.5) * std::f64::consts::TAU / 10.0;
+        let (sin, cos) = angle.sin_cos();
+        l.pdc([cos * 19.0, sin * 19.0, -16.0], [cos, sin, 0.0]);
+    }
+    for (x, y) in [(1.0, 0.0), (-1.0, 0.0)] {
+        l.pdc([x * 7.4, y, -44.0], [x, 0.0, -0.3]);
+        l.pdc([x * 11.0, y, 12.0], [x, 0.0, 0.3]);
+    }
+    l.crew(bridge, &[Pilot, Gunner, Sensors, Gunner, Sensors]);
+    l.crew(quarters, &[Gunner, Gunner, Engineer, Pilot, Gunner]);
+    l.crew(engineering, &[Engineer, Engineer, Engineer, Engineer]);
+    ShipSpec {
+        class: ShipClass::Eclipse,
+        faction: Faction::Meridian,
+        name: "Eclipse",
+        role: "Escolta antitorpedo",
+        length: 116.0,
+        radius: 64.0,
+        cruise_g: 3.0,
+        max_g: 5.8,
+        strafe_g: 0.5,
+        turn_acceleration: turn_acceleration(116.0, 0.94),
+        turn_rate: turn_rate(116.0, 0.94),
+        delta_v: 24_000.0,
+        pdc_rounds: 3800,
+        rail_reload: 7.0,
+        rail_slugs: 50,
+        torpedoes: 8,
+        tube_reload: 10.0,
+        decoys: 14,
+        hull: l.hull,
+        modules: l.modules,
+        crew: l.crew,
+        pdcs: l.pdcs,
+        railguns: l.railguns,
+        tubes: l.tubes,
+    }
+}
+
+/// Meridian artillery ship: three keel guns most of the hull long, and little else.
+fn apogee() -> ShipSpec {
+    let mut l = Layout::new();
+    l.hull([0.0, 0.0, -44.0], [13.0, 6.4, 42.0], 150.0);
+    l.hull([0.0, 0.0, 14.0], [15.0, 12.0, 17.0], 92.0);
+    l.hull([0.0, 0.0, 50.0], [13.0, 13.0, 19.0], 84.0);
+    let bridge = l.module(K::Bridge, [0.0, 0.0, 3.0], [6.0, 5.0, 3.4]);
+    let quarters = l.module(K::Quarters, [0.0, 0.0, 14.0], [7.0, 6.0, 4.6]);
+    let engineering = l.module(K::Engineering, [0.0, 0.0, 38.0], [6.0, 6.0, 3.8]);
+    l.module(K::Reactor, [0.0, 0.0, 54.0], [7.4, 7.4, 8.0]);
+    l.module(K::Drive, [0.0, 0.0, 78.0], [9.4, 9.4, 10.0]);
+    l.mirrored(K::Tank, [18.4, 0.0, 40.0], [5.0, 5.0, 17.0]);
+    l.module(K::Magazine, [0.0, -6.6, 20.0], [6.0, 3.4, 6.0]);
+    l.module(K::Sensors, [0.0, 15.4, 8.0], [1.8, 4.0, 1.8]);
+    l.mirrored(K::Thrusters, [14.2, 0.0, -76.0], [1.3, 1.3, 2.0]);
+    l.mirrored(K::Thrusters, [14.2, 6.0, 64.0], [1.3, 1.3, 2.0]);
+    l.module(K::Radiator, [0.0, 25.0, 50.0], [0.45, 11.0, 17.0]);
+    l.module(K::Radiator, [0.0, -25.0, 50.0], [0.45, 11.0, 17.0]);
+    for x in [0.0, 8.4, -8.4] {
+        l.railgun([x, 0.0, -46.0], [1.7, 1.7, 36.0], [x, 0.0, -90.0], 6.0);
+    }
+    l.tube(
+        [6.0, 8.0, 0.0],
+        [0.9, 0.9, 5.0],
+        [6.0, 9.4, -4.4],
+        [0.0, 0.05, -1.0],
+    );
+    l.tube(
+        [-6.0, 8.0, 0.0],
+        [0.9, 0.9, 5.0],
+        [-6.0, 9.4, -4.4],
+        [0.0, 0.05, -1.0],
+    );
+    for x in [1.0, -1.0] {
+        l.pdc([x * 13.0, 0.0, -56.0], [x, 0.0, 0.0]);
+        l.pdc([x * 15.0, 0.0, 10.0], [x, 0.0, 0.0]);
+        l.pdc([x * 8.0, 12.0, 18.0], [x * 0.2, 1.0, 0.0]);
+        l.pdc([x * 8.0, -12.0, 14.0], [x * 0.2, -1.0, 0.0]);
+    }
+    l.crew(bridge, &[Pilot, Gunner, Sensors, Gunner, Pilot, Gunner]);
+    l.crew(
+        quarters,
+        &[Gunner, Gunner, Engineer, Sensors, Engineer, Gunner],
+    );
+    l.crew(engineering, &[Engineer; 6]);
+    ShipSpec {
+        class: ShipClass::Apogee,
+        faction: Faction::Meridian,
+        name: "Apogeu",
+        role: "Artilharia pesada",
+        length: 178.0,
+        radius: 98.0,
+        cruise_g: 2.0,
+        max_g: 4.0,
+        strafe_g: 0.3,
+        turn_acceleration: turn_acceleration(178.0, 0.94),
+        turn_rate: turn_rate(178.0, 0.94),
+        delta_v: 21_000.0,
+        pdc_rounds: 3000,
+        rail_reload: 8.0,
+        rail_slugs: 150,
+        torpedoes: 12,
+        tube_reload: 10.0,
+        decoys: 9,
+        hull: l.hull,
+        modules: l.modules,
+        crew: l.crew,
+        pdcs: l.pdcs,
+        railguns: l.railguns,
+        tubes: l.tubes,
+    }
+}
+
+/// Vesper scout: a crew of three, one gun and more thrust than sense.
+fn needle() -> ShipSpec {
+    let mut l = Layout::new();
+    l.hull([0.0, 0.0, -5.4], [1.5, 1.2, 7.2], 26.0);
+    l.hull([0.0, 0.0, 5.4], [2.6, 1.7, 4.2], 20.0);
+    let bridge = l.module(K::Bridge, [0.0, 0.1, -3.0], [1.1, 0.9, 1.5]);
+    let engineering = l.module(K::Engineering, [0.0, 0.0, 2.2], [1.4, 1.0, 1.0]);
+    l.module(K::Quarters, [0.0, 0.0, -0.2], [1.1, 0.9, 0.9]);
+    l.module(K::Reactor, [0.0, 0.0, 6.0], [1.4, 1.3, 1.9]);
+    l.module(K::Drive, [0.0, 0.0, 11.8], [2.1, 2.1, 2.4]);
+    l.mirrored(K::Tank, [1.9, 0.0, 5.0], [0.6, 0.9, 2.6]);
+    l.module(K::Magazine, [0.0, -0.8, 0.8], [1.0, 0.4, 1.2]);
+    l.module(K::Sensors, [0.0, 1.5, -6.6], [0.4, 0.5, 0.6]);
+    l.mirrored(K::Thrusters, [1.9, 0.0, -7.0], [0.4, 0.4, 0.6]);
+    l.mirrored(K::Thrusters, [3.2, 0.0, 8.0], [0.4, 0.4, 0.6]);
+    l.module(K::Radiator, [0.0, 4.2, 5.4], [0.15, 2.2, 3.0]);
+    l.railgun([0.0, -0.3, -6.4], [0.5, 0.5, 5.0], [0.0, -1.7, -15.0], 8.0);
+    l.tube(
+        [1.2, -1.2, -1.0],
+        [0.45, 0.4, 2.4],
+        [1.2, -1.6, -5.0],
+        [0.05, -0.1, -1.0],
+    );
+    l.pdc([0.0, -1.7, 4.6], [0.0, -1.0, 0.0]);
+    l.crew(bridge, &[Pilot, Gunner, Sensors]);
+    l.crew(engineering, &[Engineer]);
+    ShipSpec {
+        class: ShipClass::Needle,
+        faction: Faction::Vesper,
+        name: "Agulha",
+        role: "Batedor",
+        length: 28.0,
+        radius: 16.0,
+        cruise_g: 8.0,
+        max_g: 14.5,
+        strafe_g: 1.9,
+        turn_acceleration: turn_acceleration(28.0, 1.10),
+        turn_rate: turn_rate(28.0, 1.10),
+        delta_v: 36_000.0,
+        pdc_rounds: 1200,
+        rail_reload: 3.4,
+        rail_slugs: 18,
+        torpedoes: 2,
+        tube_reload: 6.0,
+        decoys: 4,
+        hull: l.hull,
+        modules: l.modules,
+        crew: l.crew,
+        pdcs: l.pdcs,
+        railguns: l.railguns,
+        tubes: l.tubes,
+    }
+}
+
+/// Vesper corvette, lopsided on purpose: the crew to port, the guns to starboard.
+fn sabre() -> ShipSpec {
+    let mut l = Layout::new();
+    l.hull([0.0, 0.0, -20.0], [3.8, 2.8, 20.0], 60.0);
+    l.hull([0.0, 0.0, 14.0], [7.6, 5.0, 15.0], 46.0);
+    l.hull([15.0, 0.0, 2.0], [3.6, 3.0, 24.0], 66.0);
+    let bridge = l.module(K::Bridge, [-1.0, 0.4, 2.0], [3.6, 2.4, 2.6]);
+    let quarters = l.module(K::Quarters, [0.0, 0.0, 8.6], [4.4, 2.8, 3.0]);
+    let engineering = l.module(K::Engineering, [0.0, 0.0, 15.2], [4.0, 3.0, 2.4]);
+    l.module(K::Reactor, [0.0, 0.0, 22.6], [3.8, 3.8, 4.2]);
+    l.module(K::Drive, [0.0, 0.0, 36.6], [4.8, 4.8, 5.4]);
+    l.module(K::Tank, [-5.4, 0.0, 15.0], [1.8, 3.2, 9.0]);
+    l.module(K::Tank, [15.0, 0.0, 14.0], [2.4, 2.0, 9.0]);
+    l.module(K::Magazine, [15.0, 0.0, -4.0], [2.6, 2.0, 4.6]);
+    l.module(K::Sensors, [0.0, 4.0, -14.0], [0.9, 1.2, 1.8]);
+    l.module(K::Thrusters, [-4.8, 0.0, -20.0], [0.8, 0.8, 1.2]);
+    l.module(K::Thrusters, [19.4, 0.0, -14.0], [0.8, 0.8, 1.2]);
+    l.module(K::Thrusters, [-8.6, 0.0, 24.0], [0.8, 0.8, 1.2]);
+    l.module(K::Thrusters, [19.4, 0.0, 20.0], [0.8, 0.8, 1.2]);
+    l.module(K::Radiator, [0.0, 12.4, 16.0], [0.3, 6.8, 10.0]);
+    l.module(K::Radiator, [0.0, -12.4, 16.0], [0.3, 6.8, 10.0]);
+    l.railgun(
+        [0.0, -0.6, -20.0],
+        [1.0, 1.0, 14.0],
+        [0.0, -3.4, -46.0],
+        7.0,
+    );
+    l.railgun([15.0, 2.6, -8.0], [2.2, 1.6, 3.4], [15.0, 5.2, -8.0], 105.0);
+    l.tube(
+        [13.6, -1.0, -16.0],
+        [0.7, 0.7, 4.0],
+        [13.6, -1.4, -23.0],
+        [0.0, 0.0, -1.0],
+    );
+    l.tube(
+        [16.4, -1.0, -16.0],
+        [0.7, 0.7, 4.0],
+        [16.4, -1.4, -23.0],
+        [0.0, 0.0, -1.0],
+    );
+    l.pdc([-7.6, 0.0, 8.0], [-1.0, 0.0, 0.0]);
+    l.pdc([18.6, 0.0, 4.0], [1.0, 0.0, 0.0]);
+    l.pdc([15.0, -3.0, 6.0], [0.0, -1.0, 0.0]);
+    l.pdc([0.0, 2.8, -6.0], [0.0, 1.0, 0.0]);
+    l.pdc([0.0, -5.0, 5.0], [0.0, -1.0, 0.0]);
+    l.crew(bridge, &[Pilot, Gunner, Sensors, Gunner]);
+    l.crew(quarters, &[Gunner, Engineer, Pilot]);
+    l.crew(engineering, &[Engineer, Engineer]);
+    ShipSpec {
+        class: ShipClass::Sabre,
+        faction: Faction::Vesper,
+        name: "Sabre",
+        role: "Corveta assimétrica",
+        length: 84.0,
+        radius: 48.0,
+        cruise_g: 4.0,
+        max_g: 8.0,
+        strafe_g: 0.9,
+        turn_acceleration: turn_acceleration(84.0, 1.10),
+        turn_rate: turn_rate(84.0, 1.10),
+        delta_v: 28_000.0,
+        pdc_rounds: 2200,
+        rail_reload: 5.0,
+        rail_slugs: 70,
+        torpedoes: 10,
+        tube_reload: 7.0,
+        decoys: 6,
+        hull: l.hull,
+        modules: l.modules,
+        crew: l.crew,
+        pdcs: l.pdcs,
+        railguns: l.railguns,
+        tubes: l.tubes,
+    }
+}
+
+/// Vesper marksman: a hundred and twenty metres of barrel with a ship around it.
+fn lance() -> ShipSpec {
+    let mut l = Layout::new();
+    l.hull([0.0, 0.0, -30.0], [3.4, 2.6, 32.0], 76.0);
+    l.hull([0.0, 0.0, 22.0], [6.4, 4.8, 22.0], 54.0);
+    let bridge = l.module(K::Bridge, [0.0, 0.4, 6.0], [3.4, 2.6, 2.8]);
+    let quarters = l.module(K::Quarters, [0.0, 0.0, 14.0], [4.0, 3.0, 3.4]);
+    let engineering = l.module(K::Engineering, [0.0, 0.0, 22.0], [4.0, 3.2, 2.6]);
+    l.module(K::Reactor, [0.0, 0.0, 33.0], [4.2, 4.2, 5.4]);
+    l.module(K::Drive, [0.0, 0.0, 52.0], [5.4, 5.4, 6.6]);
+    l.mirrored(K::Tank, [9.4, 0.0, 24.0], [2.6, 2.6, 13.0]);
+    l.module(K::Magazine, [0.0, -2.8, 12.0], [2.8, 1.2, 3.0]);
+    l.module(K::Sensors, [0.0, 4.6, -16.0], [1.4, 1.8, 3.0]);
+    l.mirrored(K::Thrusters, [4.4, 0.0, -48.0], [0.9, 0.9, 1.4]);
+    l.mirrored(K::Thrusters, [7.4, 3.0, 38.0], [0.9, 0.9, 1.4]);
+    l.module(K::Radiator, [0.0, 14.4, 24.0], [0.3, 9.0, 15.0]);
+    l.module(K::Radiator, [0.0, -14.4, 24.0], [0.3, 9.0, 15.0]);
+    l.railgun([0.0, 0.0, -28.0], [1.3, 1.3, 30.0], [0.0, -3.4, -70.0], 7.0);
+    l.tube(
+        [3.6, -1.6, 2.0],
+        [0.8, 0.8, 4.4],
+        [4.0, -3.4, -4.6],
+        [0.05, -0.05, -1.0],
+    );
+    l.pdc([0.0, 4.8, 14.0], [0.0, 1.0, 0.0]);
+    l.pdc([0.0, -4.8, 18.0], [0.0, -1.0, 0.0]);
+    l.pdc([3.4, 0.0, -24.0], [1.0, 0.0, 0.0]);
+    l.pdc([-3.4, 0.0, -24.0], [-1.0, 0.0, 0.0]);
+    l.crew(bridge, &[Pilot, Gunner, Sensors, Gunner]);
+    l.crew(quarters, &[Sensors, Engineer, Pilot, Gunner]);
+    l.crew(engineering, &[Engineer, Engineer]);
+    ShipSpec {
+        class: ShipClass::Lance,
+        faction: Faction::Vesper,
+        name: "Lança",
+        role: "Atirador de longa distância",
+        length: 124.0,
+        radius: 72.0,
+        cruise_g: 3.6,
+        max_g: 7.2,
+        strafe_g: 0.7,
+        turn_acceleration: turn_acceleration(124.0, 1.10),
+        turn_rate: turn_rate(124.0, 1.10),
+        delta_v: 28_000.0,
+        pdc_rounds: 2000,
+        rail_reload: 2.8,
+        rail_slugs: 90,
+        torpedoes: 4,
+        tube_reload: 9.0,
+        decoys: 7,
+        hull: l.hull,
+        modules: l.modules,
+        crew: l.crew,
+        pdcs: l.pdcs,
+        railguns: l.railguns,
+        tubes: l.tubes,
+    }
+}
+
+/// Vesper cruiser: four gun blades in a cross around a short core.
+fn scimitar() -> ShipSpec {
+    let mut l = Layout::new();
+    l.hull([0.0, 0.0, -26.0], [6.6, 4.8, 34.0], 92.0);
+    l.hull([0.0, 0.0, 28.0], [12.0, 8.4, 26.0], 70.0);
+    for (x, y) in [(20.0, 11.0), (-20.0, 11.0), (20.0, -11.0), (-20.0, -11.0)] {
+        l.hull([x, y, 4.0], [4.4, 3.4, 30.0], 62.0);
+    }
+    let bridge = l.module(K::Bridge, [0.0, 0.6, -8.0], [5.0, 3.0, 3.2]);
+    let quarters = l.module(K::Quarters, [0.0, 0.0, 6.0], [6.4, 4.4, 4.2]);
+    let engineering = l.module(K::Engineering, [0.0, 0.0, 24.0], [5.6, 5.0, 3.4]);
+    l.module(K::Reactor, [0.0, 0.0, 40.0], [6.4, 6.4, 7.4]);
+    l.module(K::Drive, [0.0, 0.0, 66.0], [8.0, 8.0, 9.0]);
+    l.mirrored(K::Tank, [8.8, 0.0, 30.0], [2.4, 5.2, 14.0]);
+    l.module(K::Magazine, [0.0, -3.0, -24.0], [4.2, 1.6, 6.0]);
+    l.module(K::Sensors, [0.0, 7.0, -32.0], [1.4, 1.8, 2.6]);
+    for (x, y) in [(25.4, 11.0), (-25.4, 11.0), (25.4, -11.0), (-25.4, -11.0)] {
+        l.module(
+            K::Thrusters,
+            [x, y, if y > 0.0 { -20.0 } else { 28.0 }],
+            [1.1, 1.0, 1.7],
+        );
+    }
+    l.module(K::Radiator, [0.0, 20.0, 34.0], [0.35, 10.6, 17.0]);
+    l.module(K::Radiator, [0.0, -20.0, 34.0], [0.35, 10.6, 17.0]);
+    l.railgun(
+        [20.0, 13.0, -8.0],
+        [2.4, 1.8, 3.6],
+        [20.0, 16.4, -8.0],
+        105.0,
+    );
+    l.railgun(
+        [-20.0, 13.0, -8.0],
+        [2.4, 1.8, 3.6],
+        [-20.0, 16.4, -8.0],
+        105.0,
+    );
+    l.railgun(
+        [0.0, -4.4, -34.0],
+        [2.4, 1.8, 3.6],
+        [0.0, -7.6, -34.0],
+        105.0,
+    );
+    for (x, y) in [(20.0, 11.0), (-20.0, 11.0), (20.0, -11.0), (-20.0, -11.0)] {
+        l.tube(
+            [x, y, -18.0],
+            [0.9, 0.9, 5.0],
+            [x, y, -27.0],
+            [0.0, 0.0, -1.0],
+        );
+        l.pdc([x * 1.22, y, 10.0], [x, 0.0, 0.0]);
+        l.pdc([x, y * 1.31, 20.0], [0.0, y, 0.0]);
+    }
+    l.crew(bridge, &[Pilot, Gunner, Sensors, Gunner, Pilot, Sensors]);
+    l.crew(quarters, &[Gunner, Engineer, Gunner, Engineer, Gunner]);
+    l.crew(engineering, &[Engineer; 5]);
+    ShipSpec {
+        class: ShipClass::Scimitar,
+        faction: Faction::Vesper,
+        name: "Cimitarra",
+        role: "Cruzador em X",
+        length: 158.0,
+        radius: 86.0,
+        cruise_g: 2.9,
+        max_g: 5.8,
+        strafe_g: 0.5,
+        turn_acceleration: turn_acceleration(158.0, 1.10),
+        turn_rate: turn_rate(158.0, 1.10),
+        delta_v: 25_000.0,
+        pdc_rounds: 2800,
+        rail_reload: 6.0,
+        rail_slugs: 110,
+        torpedoes: 18,
+        tube_reload: 10.0,
+        decoys: 8,
+        hull: l.hull,
+        modules: l.modules,
+        crew: l.crew,
+        pdcs: l.pdcs,
+        railguns: l.railguns,
+        tubes: l.tubes,
+    }
+}
+
+/// Rings gunboat: a tug cab with a cannon mount wherever there was room.
+fn spark() -> ShipSpec {
+    let mut l = Layout::new();
+    l.hull([0.0, 0.4, -10.4], [2.6, 2.2, 4.0], 30.0);
+    l.hull([0.0, 0.0, -0.6], [1.1, 1.1, 6.6], 16.0);
+    l.hull([0.0, 0.0, 8.6], [3.4, 3.4, 3.4], 26.0);
+    let bridge = l.module(K::Bridge, [0.0, 0.6, -11.4], [1.7, 1.4, 1.5]);
+    let engineering = l.module(K::Engineering, [0.0, 0.4, -8.2], [1.7, 1.3, 1.1]);
+    l.module(K::Quarters, [0.0, 0.0, 5.8], [1.6, 1.6, 0.6]);
+    l.module(K::Reactor, [0.0, 0.0, 8.8], [1.9, 1.9, 2.0]);
+    l.module(K::Drive, [0.0, 0.0, 14.8], [2.5, 2.5, 2.8]);
+    l.mirrored(K::Tank, [3.4, 0.0, -0.4], [1.9, 1.9, 1.9]);
+    l.module(K::Magazine, [0.0, 0.0, 1.6], [0.9, 0.9, 1.2]);
+    l.module(K::Sensors, [1.2, 3.4, -9.6], [0.4, 1.1, 0.4]);
+    l.mirrored(K::Thrusters, [3.1, 0.4, -11.6], [0.5, 0.5, 0.7]);
+    l.mirrored(K::Thrusters, [3.9, 0.0, 9.0], [0.5, 0.5, 0.7]);
+    l.module(K::Radiator, [0.0, 5.8, 8.0], [0.2, 2.6, 2.8]);
+    l.railgun(
+        [-1.2, -1.6, -8.6],
+        [0.6, 0.6, 4.4],
+        [-1.2, -2.6, -17.0],
+        10.0,
+    );
+    l.tube(
+        [1.4, -1.2, -7.4],
+        [0.45, 0.45, 2.4],
+        [1.4, -2.2, -11.0],
+        [0.0, -0.05, -1.0],
+    );
+    l.pdc([0.0, 2.6, -8.0], [0.0, 1.0, 0.0]);
+    l.pdc([2.6, 0.2, -8.4], [1.0, 0.0, 0.0]);
+    l.pdc([-2.6, 0.2, -8.4], [-1.0, 0.0, 0.0]);
+    l.pdc([0.0, -3.4, 8.0], [0.0, -1.0, 0.0]);
+    l.crew(bridge, &[Pilot, Gunner, Sensors]);
+    l.crew(engineering, &[Engineer]);
+    ShipSpec {
+        class: ShipClass::Spark,
+        faction: Faction::Rings,
+        name: "Faísca",
+        role: "Canhoneira",
+        length: 35.0,
+        radius: 20.0,
+        cruise_g: 6.0,
+        max_g: 11.0,
+        strafe_g: 1.4,
+        turn_acceleration: turn_acceleration(35.0, 1.0),
+        turn_rate: turn_rate(35.0, 1.0),
+        delta_v: 30_000.0,
+        pdc_rounds: 2600,
+        rail_reload: 6.0,
+        rail_slugs: 16,
+        torpedoes: 3,
+        tube_reload: 6.0,
+        decoys: 4,
+        hull: l.hull,
+        modules: l.modules,
+        crew: l.crew,
+        pdcs: l.pdcs,
+        railguns: l.railguns,
+        tubes: l.tubes,
+    }
+}
+
+/// Rings brawler: the bow is a slab of mining shield meant to face the enemy.
+fn hammer() -> ShipSpec {
+    let mut l = Layout::new();
+    l.hull([0.0, 0.0, -27.0], [12.0, 11.0, 9.0], 300.0);
+    l.hull([0.0, 0.0, -4.0], [3.0, 3.0, 15.0], 40.0);
+    l.hull([9.0, 0.0, -4.0], [4.4, 5.0, 10.0], 60.0);
+    l.hull([-9.0, 0.0, -4.0], [4.4, 5.0, 10.0], 60.0);
+    l.hull([0.0, 0.0, 20.0], [8.4, 8.4, 9.0], 70.0);
+    let bridge = l.module(K::Bridge, [0.0, 0.0, -23.0], [5.0, 4.0, 2.8]);
+    let quarters = l.module(K::Quarters, [9.0, 0.0, -6.0], [3.0, 3.2, 3.4]);
+    let engineering = l.module(K::Engineering, [0.0, 0.0, 14.6], [4.4, 4.4, 2.4]);
+    l.module(K::Reactor, [0.0, 0.0, 21.6], [4.8, 4.8, 4.6]);
+    l.module(K::Drive, [0.0, 0.0, 34.4], [6.4, 6.4, 6.0]);
+    l.module(K::Tank, [0.0, 7.0, 2.0], [4.0, 4.0, 4.0]);
+    l.module(K::Tank, [0.0, -7.0, 2.0], [4.0, 4.0, 4.0]);
+    l.module(K::Magazine, [-9.0, 0.0, -3.0], [2.8, 3.0, 4.0]);
+    l.module(K::Sensors, [6.0, 13.4, -22.0], [1.1, 2.6, 1.1]);
+    l.mirrored(K::Thrusters, [13.2, 0.0, -24.0], [1.0, 1.0, 1.4]);
+    l.mirrored(K::Thrusters, [9.6, 0.0, 22.0], [1.0, 1.0, 1.4]);
+    l.mirrored(K::Radiator, [17.0, 6.0, 19.0], [8.0, 0.3, 7.0]);
+    l.railgun(
+        [0.0, 10.4, -23.0],
+        [2.4, 2.0, 3.6],
+        [0.0, 14.0, -23.0],
+        105.0,
+    );
+    l.railgun(
+        [0.0, -10.4, -23.0],
+        [2.4, 2.0, 3.6],
+        [0.0, -14.0, -23.0],
+        105.0,
+    );
+    l.tube(
+        [-7.4, -3.0, -8.0],
+        [0.8, 0.8, 4.4],
+        [-7.4, -6.0, -14.4],
+        [0.0, -0.1, -1.0],
+    );
+    l.tube(
+        [-10.6, -3.0, -8.0],
+        [0.8, 0.8, 4.4],
+        [-10.6, -6.0, -14.4],
+        [0.0, -0.1, -1.0],
+    );
+    for x in [1.0, -1.0] {
+        l.pdc([x * 12.0, 4.0, -30.0], [x, 0.0, 0.0]);
+        l.pdc([x * 12.0, -4.0, -30.0], [x, 0.0, 0.0]);
+        l.pdc([x * 8.4, 0.0, 16.0], [x, 0.0, 0.0]);
+        l.pdc([x * 3.0, x * 8.4, 22.0], [0.0, x, 0.0]);
+    }
+    l.crew(bridge, &[Pilot, Gunner, Sensors, Gunner]);
+    l.crew(quarters, &[Gunner, Engineer, Pilot]);
+    l.crew(engineering, &[Engineer, Engineer, Engineer]);
+    ShipSpec {
+        class: ShipClass::Hammer,
+        faction: Faction::Rings,
+        name: "Marreta",
+        role: "Aríete blindado",
+        length: 80.0,
+        radius: 46.0,
+        cruise_g: 3.4,
+        max_g: 6.6,
+        strafe_g: 0.7,
+        turn_acceleration: turn_acceleration(80.0, 1.0),
+        turn_rate: turn_rate(80.0, 1.0),
+        delta_v: 23_000.0,
+        pdc_rounds: 3000,
+        rail_reload: 6.5,
+        rail_slugs: 60,
+        torpedoes: 8,
+        tube_reload: 8.0,
+        decoys: 6,
+        hull: l.hull,
+        modules: l.modules,
+        crew: l.crew,
+        pdcs: l.pdcs,
+        railguns: l.railguns,
+        tubes: l.tubes,
+    }
+}
+
+/// Rings missile barge: four racks, twelve tubes and a crew that sleeps between them.
+fn swarm() -> ShipSpec {
+    let mut l = Layout::new();
+    l.hull([0.0, 0.6, -36.0], [6.4, 5.4, 9.0], 44.0);
+    l.hull([0.0, 0.0, -2.0], [2.8, 2.8, 26.0], 30.0);
+    for (x, y) in [(8.6, 6.4), (-8.6, 6.4), (8.6, -6.4), (-8.6, -6.4)] {
+        l.hull([x, y, -4.0], [4.6, 4.4, 15.0], 40.0);
+    }
+    l.hull([0.0, 0.0, 30.0], [7.6, 7.6, 9.0], 46.0);
+    let bridge = l.module(K::Bridge, [0.0, 1.2, -38.0], [4.0, 3.0, 2.6]);
+    let quarters = l.module(K::Quarters, [0.0, 0.6, -31.4], [4.2, 3.2, 2.8]);
+    let engineering = l.module(K::Engineering, [0.0, 0.0, 24.6], [4.2, 4.2, 2.4]);
+    l.module(K::Reactor, [0.0, 0.0, 31.6], [4.6, 4.6, 4.4]);
+    l.module(K::Drive, [0.0, 0.0, 44.4], [6.0, 6.0, 6.2]);
+    l.mirrored(K::Tank, [8.0, 0.0, 17.4], [4.0, 4.0, 4.0]);
+    for (x, y) in [(8.6, 6.4), (-8.6, 6.4), (8.6, -6.4), (-8.6, -6.4)] {
+        l.module(K::Magazine, [x, y, 3.0], [2.8, 2.6, 4.4]);
+        for shift in [-2.4, 0.0, 2.4] {
+            l.tube(
+                [x + shift, y, -13.0],
+                [0.7, 0.7, 4.4],
+                [x + shift, y, -19.4],
+                [0.0, 0.0, -1.0],
+            );
+        }
+    }
+    l.module(K::Sensors, [-3.0, 8.4, -35.0], [1.0, 2.4, 1.0]);
+    l.mirrored(K::Thrusters, [7.4, 0.6, -40.0], [0.9, 0.9, 1.3]);
+    l.mirrored(K::Thrusters, [8.8, 0.0, 31.0], [0.9, 0.9, 1.3]);
+    l.mirrored(K::Radiator, [16.0, 6.0, 30.0], [7.4, 0.3, 7.0]);
+    l.railgun([0.0, 5.0, -33.0], [2.2, 1.6, 3.4], [0.0, 7.8, -33.0], 105.0);
+    l.pdc([0.0, -4.8, -37.0], [0.0, -1.0, 0.0]);
+    l.pdc([13.2, 6.4, -4.0], [1.0, 0.2, 0.0]);
+    l.pdc([-13.2, 6.4, -4.0], [-1.0, 0.2, 0.0]);
+    l.pdc([13.2, -6.4, -4.0], [1.0, -0.2, 0.0]);
+    l.pdc([-13.2, -6.4, -4.0], [-1.0, -0.2, 0.0]);
+    l.pdc([0.0, 7.6, 28.0], [0.0, 1.0, 0.1]);
+    l.crew(bridge, &[Pilot, Gunner, Sensors, Gunner]);
+    l.crew(quarters, &[Gunner, Engineer, Pilot, Gunner]);
+    l.crew(engineering, &[Engineer, Engineer, Engineer]);
+    ShipSpec {
+        class: ShipClass::Swarm,
+        faction: Faction::Rings,
+        name: "Enxame",
+        role: "Barcaça de torpedos",
+        length: 98.0,
+        radius: 54.0,
+        cruise_g: 3.0,
+        max_g: 5.8,
+        strafe_g: 0.6,
+        turn_acceleration: turn_acceleration(98.0, 1.0),
+        turn_rate: turn_rate(98.0, 1.0),
+        delta_v: 24_000.0,
+        pdc_rounds: 2000,
+        rail_reload: 8.0,
+        rail_slugs: 24,
+        torpedoes: 60,
+        tube_reload: 16.0,
+        decoys: 6,
+        hull: l.hull,
+        modules: l.modules,
+        crew: l.crew,
+        pdcs: l.pdcs,
+        railguns: l.railguns,
+        tubes: l.tubes,
+    }
+}
+
+/// Rings cruiser: a yard ship that kept its cranes and added guns between them.
+fn windlass() -> ShipSpec {
+    let mut l = Layout::new();
+    l.hull([0.0, 1.0, -56.0], [9.0, 7.4, 12.0], 88.0);
+    l.hull([0.0, 0.0, -4.0], [4.4, 4.4, 42.0], 56.0);
+    l.hull([13.0, 0.0, -14.0], [6.0, 7.6, 14.0], 62.0);
+    l.hull([-13.0, 0.0, 8.0], [6.0, 7.6, 14.0], 62.0);
+    l.hull([0.0, 0.0, 47.0], [11.4, 11.4, 13.0], 74.0);
+    let bridge = l.module(K::Bridge, [0.0, 1.8, -58.0], [5.6, 4.0, 3.4]);
+    let quarters = l.module(K::Quarters, [0.0, 1.0, -49.0], [6.0, 4.6, 3.8]);
+    let engineering = l.module(K::Engineering, [0.0, 0.0, 38.6], [6.0, 6.0, 3.0]);
+    l.module(K::Reactor, [0.0, 0.0, 49.0], [6.8, 6.8, 7.0]);
+    l.module(K::Drive, [0.0, 0.0, 67.6], [8.8, 8.8, 9.0]);
+    l.module(K::Tank, [-13.0, 0.0, -18.0], [6.4, 6.4, 6.4]);
+    l.module(K::Tank, [13.0, 0.0, 14.0], [6.4, 6.4, 6.4]);
+    l.module(K::Tank, [0.0, 11.4, 22.0], [6.0, 6.0, 6.0]);
+    l.module(K::Tank, [0.0, -11.4, 22.0], [6.0, 6.0, 6.0]);
+    l.module(K::Magazine, [13.0, 0.0, -10.0], [3.6, 4.4, 5.4]);
+    l.module(K::Sensors, [4.0, 11.6, -55.0], [1.4, 3.2, 1.4]);
+    l.mirrored(K::Thrusters, [10.2, 1.0, -62.0], [1.2, 1.2, 1.8]);
+    l.mirrored(K::Thrusters, [12.6, 0.0, 50.0], [1.2, 1.2, 1.8]);
+    l.mirrored(K::Radiator, [23.0, -8.0, 47.0], [10.0, 0.4, 10.0]);
+    l.railgun(
+        [0.0, 8.0, -50.0],
+        [2.4, 2.0, 3.6],
+        [0.0, 11.0, -50.0],
+        105.0,
+    );
+    l.railgun(
+        [-13.0, 7.6, 8.0],
+        [2.4, 2.0, 3.6],
+        [-13.0, 10.4, 8.0],
+        105.0,
+    );
+    l.railgun(
+        [13.0, -7.6, -14.0],
+        [2.4, 2.0, 3.6],
+        [13.0, -10.4, -14.0],
+        105.0,
+    );
+    for y in [4.4, 0.0, -4.4] {
+        l.tube(
+            [13.0, y, -24.0],
+            [0.9, 0.9, 4.0],
+            [13.0, y, -28.4],
+            [0.0, 0.0, -1.0],
+        );
+    }
+    for x in [1.0, -1.0] {
+        l.pdc([x * 9.0, 1.0, -56.0], [x, 0.0, 0.0]);
+        l.pdc([x * 11.4, 0.0, 42.0], [x, 0.0, 0.1]);
+        l.pdc([x * 5.0, -11.4, 48.0], [x * 0.3, -1.0, 0.2]);
+    }
+    l.pdc([19.0, 0.0, -16.0], [1.0, 0.0, 0.0]);
+    l.pdc([-19.0, 0.0, 10.0], [-1.0, 0.0, 0.0]);
+    l.pdc([0.0, 11.4, 50.0], [0.0, 1.0, 0.1]);
+    l.crew(bridge, &[Pilot, Gunner, Sensors, Gunner, Pilot]);
+    l.crew(quarters, &[Gunner, Engineer, Gunner, Engineer, Sensors]);
+    l.crew(engineering, &[Engineer; 5]);
+    ShipSpec {
+        class: ShipClass::Windlass,
+        faction: Faction::Rings,
+        name: "Cabrestante",
+        role: "Cruzador de estaleiro",
+        length: 150.0,
+        radius: 82.0,
+        cruise_g: 2.6,
+        max_g: 5.2,
+        strafe_g: 0.45,
+        turn_acceleration: turn_acceleration(150.0, 1.0),
+        turn_rate: turn_rate(150.0, 1.0),
+        delta_v: 24_000.0,
+        pdc_rounds: 2800,
+        rail_reload: 6.5,
+        rail_slugs: 95,
+        torpedoes: 18,
+        tube_reload: 9.0,
+        decoys: 8,
+        hull: l.hull,
+        modules: l.modules,
+        crew: l.crew,
+        pdcs: l.pdcs,
+        railguns: l.railguns,
+        tubes: l.tubes,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1657,6 +2615,16 @@ mod tests {
             }
             assert!(!ship.pdcs.is_empty() && !ship.railguns.is_empty() && !ship.tubes.is_empty());
             assert!(ship.max_g > ship.cruise_g);
+        }
+    }
+
+    #[test]
+    fn turning_never_loads_the_hull_beyond_what_people_survive() {
+        for class in ShipClass::EVERY {
+            let ship = spec(class);
+            let tip = ship.length / 2.0;
+            assert!(ship.turn_rate.powi(2) * tip < 6.5 * 9.81, "{class:?}");
+            assert!(ship.turn_acceleration * tip < 4.0 * 9.81, "{class:?}");
         }
     }
 

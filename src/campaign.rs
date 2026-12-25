@@ -6,7 +6,7 @@ use crate::sim::math::Rng;
 use crate::sim::mission::Objective;
 use crate::sim::ship::{Health, Ship};
 use crate::sim::spec::{Faction, ModuleKind, ShipClass, ShipSpec, spec};
-use crate::sim::{Battle, ShipId};
+use crate::sim::{Battle, ShipId, WEAPONS_LOCK};
 use bevy::math::DVec3;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -569,7 +569,7 @@ pub const REFIT_PRICE: u32 = 24;
 impl Campaign {
     /// `hardness`: 0 forgiving, 1 as designed, 2 harsh.
     pub fn new(faction: Faction, hardness: u8, seed: u64) -> Self {
-        let [light, second, ..] = ShipClass::of(faction);
+        let [light, second, ..] = ShipClass::core(faction);
         // The smaller of the two light hulls escorts; the other leads.
         let (lead, escort) = match faction {
             Faction::Meridian => (light, light),
@@ -721,7 +721,7 @@ impl Campaign {
     fn stock(&self, rng: &mut Rng) -> Market {
         let options = ShipClass::of(self.faction);
         // Bigger hulls show up deeper in.
-        let reach = (1 + self.sector as usize).min(options.len());
+        let reach = (2 + 2 * self.sector as usize).min(options.len());
         let mut refits: Vec<Refit> = Refit::ALL.into();
         while refits.len() > 3 {
             refits.swap_remove(rng.index(refits.len()));
@@ -924,7 +924,7 @@ impl Campaign {
                     .into_iter()
                     .filter(|f| *f != self.faction)
                     .collect();
-                let guard = ShipClass::of(rivals[self.sector as usize % rivals.len()]);
+                let guard = ShipClass::core(rivals[self.sector as usize % rivals.len()]);
                 // The first gates are held by cruisers, the last ones by capital ships.
                 let boss = guard[if self.sector <= 2 { 2 } else { 3 }];
                 foes.insert(0, boss);
@@ -977,6 +977,7 @@ impl Campaign {
         };
         let rocks = rng.index(20);
         battle.scatter_rocks(rocks, 9_500.0);
+        battle.lock_weapons(WEAPONS_LOCK);
         Some(battle)
     }
 

@@ -1,6 +1,8 @@
 //! Ship models. Each faction has its own construction logic; dimensions follow the module
 //! layout in `sim::spec`, so what you see is what gets hit.
 
+mod yards;
+
 use super::meshes::{Builder, Bvh, Paint, Ring, regular};
 use super::noise::hash;
 use crate::sim::spec::{Faction, HullVolume, ModuleKind, ShipClass, ShipSpec, spec};
@@ -137,7 +139,7 @@ pub fn model(class: ShipClass) -> ShipModel {
 }
 
 /// Geometry only; `model` adds the slower occlusion pass.
-fn assemble(class: ShipClass) -> ShipModel {
+pub fn assemble(class: ShipClass) -> ShipModel {
     let ship = spec(class);
     let paint = colors(ship.faction);
     let mut sections = [Section::new(), Section::new(), Section::new()];
@@ -149,10 +151,22 @@ fn assemble(class: ShipClass) -> ShipModel {
         ShipClass::Dagger => dagger(&ship, &paint, &mut sections),
         ShipClass::Stiletto | ShipClass::Halberd => vesper(&ship, &paint, &mut sections),
         ShipClass::Greatsword => greatsword(&ship, &paint, &mut sections),
+        ShipClass::Aurora => yards::aurora(&ship, &paint, &mut sections),
+        ShipClass::Penumbra => yards::penumbra(&ship, &paint, &mut sections),
+        ShipClass::Eclipse => yards::eclipse(&ship, &paint, &mut sections),
+        ShipClass::Apogee => yards::apogee(&ship, &paint, &mut sections),
+        ShipClass::Needle => yards::needle(&ship, &paint, &mut sections),
+        ShipClass::Sabre => yards::sabre(&ship, &paint, &mut sections),
+        ShipClass::Lance => yards::lance(&ship, &paint, &mut sections),
+        ShipClass::Scimitar => yards::scimitar(&ship, &paint, &mut sections),
+        ShipClass::Hammer => yards::hammer(&ship, &paint, &mut sections),
+        ShipClass::Windlass => yards::windlass(&ship, &paint, &mut sections),
         ShipClass::Gravel
         | ShipClass::Prospector
         | ShipClass::Monsoon
         | ShipClass::Hive
+        | ShipClass::Spark
+        | ShipClass::Swarm
         | ShipClass::Hauler
         | ShipClass::Depot => rings(&ship, &paint, &mut sections),
     };
@@ -472,7 +486,18 @@ fn fittings(ship: &ShipSpec, paint: &Colors, sections: &mut [Section; 3]) {
     for mount in &ship.tubes {
         let position = mount.position.as_vec3();
         let place = on_surface(position, mount.axis.as_vec3());
-        sections[pick(position.z)].at(place, |s| tube_mouth(s, 0.62 * big.min(1.35), paint));
+        let radius = 0.62 * big.min(1.35);
+        sections[pick(position.z)].at(place, |s| {
+            tube_mouth(s, radius, paint);
+            // Casing back into the hull, for mouths that hang below it.
+            s.machinery.pipe(
+                Vec3::ZERO,
+                Vec3::NEG_Z * radius * 7.0,
+                radius * 1.3,
+                16,
+                paint.dark,
+            );
+        });
     }
     for module in &ship.modules {
         let center = module.shape.center.as_vec3();
@@ -499,14 +524,12 @@ fn fittings(ship: &ShipSpec, paint: &Colors, sections: &mut [Section; 3]) {
     }
 }
 
-fn side_flags(x: f32, y: f32, z: f32, width: f32) -> Vec<Flag> {
-    [1.0f32, -1.0]
-        .map(|side| Flag {
-            transform: Transform::from_xyz(side * x, y, z)
-                .with_rotation(Quat::from_rotation_y(side * FRAC_PI_2)),
-            size: Vec2::new(width, width / 1.5),
-        })
-        .into()
+fn side_flags(x: f32, y: f32, z: f32, width: f32) -> [Flag; 2] {
+    [1.0f32, -1.0].map(|side| Flag {
+        transform: Transform::from_xyz(side * x, y, z)
+            .with_rotation(Quat::from_rotation_y(side * FRAC_PI_2)),
+        size: Vec2::new(width, width / 1.5),
+    })
 }
 
 /// Meridian yards build outward from a spine: a spaced bow shield, an octagonal crew
@@ -769,7 +792,7 @@ fn meridian(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section
             .block(muzzle - Vec3::Z * 0.45, v(0.3, 0.3, 0.1), 0.02, [0.02; 3]);
     }
     let apothem = neck.half.x as f32 * 0.955;
-    side_flags(apothem + 0.16, -nr * 0.02, n1 - 3.6 * k, 2.6 * k)
+    side_flags(apothem + 0.16, -nr * 0.02, n1 - 3.6 * k, 2.6 * k).into()
 }
 
 /// Hexagonal section with sharp chines on the beam, as wide as `w` and as tall as `h`.
@@ -947,7 +970,12 @@ fn vesper(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 
 /// Rings crews never throw anything away: lattice spine, spherical tanks in cages,
 /// mismatched panels, cargo racks turned into launchers.
 fn rings(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 3]) -> Vec<Flag> {
-    let k = ship.hull[0].shape.half.x as f32 / 5.0;
+    // The brawler's cabin hides behind an oversized slab, so it cannot set the scale.
+    let k = if ship.class == ShipClass::Hammer {
+        1.5
+    } else {
+        ship.hull[0].shape.half.x as f32 / 5.0
+    };
     let mut dice = Dice(ship.class as u32 + 71, 0);
     let patch = |dice: &mut Dice| match dice.roll() {
         r if r < 0.42 => scaled(paint.main, dice.range(0.75, 1.15)),
@@ -1281,6 +1309,7 @@ fn rings(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 3
         cabin.center.z as f32 + cabin.half.z as f32 * 0.55,
         2.7 * k,
     )
+    .into()
 }
 
 /// Split keel gun: two rails with bracing. `muzzle` is where the slug leaves.
@@ -1497,7 +1526,7 @@ fn twilight(paint: &Colors, [bow, middle, stern]: &mut [Section; 3]) -> Vec<Flag
             greebles(s, Vec2::new(9.0, 7.0), 0.7, 14, paint, &mut dice);
         });
     }
-    side_flags(13.5 + x + 0.18, 0.0, -9.0, 5.4)
+    side_flags(13.5 + x + 0.18, 0.0, -9.0, 5.4).into()
 }
 
 /// Vesper interceptor: a blade with swept strakes and the gun slung underneath.
