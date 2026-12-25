@@ -71,6 +71,31 @@ Reator, motor e railgun geram calor, e só os radiadores o jogam fora. Abertos, 
 - O torpedo usa navegação proporcional, serpenteia na aproximação final e aguenta 3 acertos de canhão; o quarto o destrói.
 - Iscas têm 42% de chance de desviar cada torpedo a menos de 12 km.
 
+## Terreno e colisões
+
+Asteroides param tiros, torpedos e canhões, então servem de cobertura (`src/sim/field.rs`). Torpedos e capitães automáticos contornam as rochas. Bater a menos de 6 m/s só arranha; acima de 260 m/s a nave se parte.
+
+## Recuar
+
+Uma nave em retirada escapa quando fica a 22 km de todos os inimigos. Capitães automáticos recuam quando perdem as armas ou mais de dois terços da tripulação, exceto quem defende uma estação.
+
+## Mira e reparos
+
+`H` escolhe o sistema visado: motor, reator, railgun ou paiol. Tripulações com habilidade a partir de 45% também escolhem.
+
+`N` define o que os engenheiros consertam primeiro. Um módulo por vez recebe todo o esforço.
+
+## Campanha
+
+As regras ficam em `src/campaign.rs`, sem nada de tela.
+
+- Quatro setores, cada um com cinco colunas de paradas e um bloqueio no fim.
+- Cada viagem aumenta a perseguição em 1. Em 6, a próxima batalha fica mais dura; vencer zera a conta.
+- Entre paradas, a tripulação recupera 12% de cada sistema não destruído, um pouco de munição e um ferido.
+- Nave que não pode voar é rebocada se a batalha foi vencida e perdida se não foi.
+- Batalhas sobrevividas melhoram a pontaria em até 25%.
+- Fechar o jogo no meio de uma batalha conta como retirada às pressas.
+
 ## Balanceamento
 
 Referência da defesa de ponto, em torpedos que passam por salva (média de 8 simulações com a nave parada, medida em 2026-12-25):
@@ -93,5 +118,10 @@ Referência da defesa de ponto, em torpedos que passam por salva (média de 8 si
 Para medir de novo:
 
 ```bash
-cargo test --lib -- --ignored --nocapture
+cargo test --lib leakage_report -- --ignored --nocapture      # defesa de ponto
+cargo test --lib balance_report -- --ignored --nocapture      # duelos entre classes
+cargo test --lib operations_report -- --ignored --nocapture   # vitórias por operação
+cargo test --lib campaign_report -- --ignored --nocapture     # campanhas inteiras
 ```
+
+Nos relatórios, quem joga é o piloto automático. Em 2026-12-25 ele vencia as operações entre 10% e 100% das vezes, conforme a nave, e terminou 1 campanha em 30, chegando em geral aos setores 2 e 3. Uma pessoa deve ir melhor, porque ele não planeja a rota nem as compras.

@@ -57,3 +57,23 @@ O usuário pediu sons mais próximos de batalhas espaciais de séries. Medimos c
 ## 2026-12-25: até três lados e 16 naves
 
 Cada nação escolhe um lado, então cabem duelos, alianças e batalhas de três nações com a mesma regra de vitória. O limite de 16 naves foi escolhido pensando na GTX 1050.
+
+## 2026-12-25: cinco modos em vez de um
+
+A pesquisa registrada em `design.md` mostrou que jogadores desse gênero querem continuidade entre batalhas, objetivos variados e liberdade para montar batalhas sem desbloquear nada. Cada modo atende um desses pedidos, e todos usam a mesma simulação.
+
+## 2026-12-25: perder a nave não encerra a batalha
+
+Os aliados continuam lutando e a câmera os acompanha. Na campanha, sair cedo salva quem ainda pode voar.
+
+## 2026-12-25: toda esquadra consegue lutar de novo
+
+Simulações mostraram campanhas presas, sem munição e sem suprimentos. A tripulação passou a remontar parte da munição a cada viagem.
+
+## 2026-12-25: cada capitão tem semente própria
+
+As sementes vinham da posição inicial, igual em todas as batalhas, e a IA abria sempre com a mesma jogada. Agora são sorteadas com a batalha, que continua reproduzível por semente.
+
+## 2026-12-25: serde e serde_json
+
+Entraram para salvar preferências, recordes e campanha. O Bevy já dependia dos dois, então nada novo é baixado.

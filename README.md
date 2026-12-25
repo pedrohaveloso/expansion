@@ -18,49 +18,52 @@ cold-vector
 
 Para rodar sem instalar: `cargo run --release`. No Windows, o mesmo comando deve funcionar, mas ainda não foi testado.
 
+## Modos
+
+- **Instrução:** cinco lições curtas, de voar a comandar uma esquadra. Comece por aqui.
+- **Campanha:** duas naves longe de casa, quatro setores hostis. Dano, munição e gente perdida continuam de uma batalha para outra. Portos vendem reparos, reformas e naves. O progresso é salvo sozinho.
+- **Operações:** oito missões com objetivos próprios, como escoltar um comboio, fugir de uma emboscada ou tomar um entreposto.
+- **Sobrevivência:** ondas cada vez maiores, com recorde salvo.
+- **Batalha personalizada:** até 16 naves, três nações em até três lados, distância, asteroides e local à escolha.
+
 ## Controles
 
 | Tecla | Ação |
 | --- | --- |
 | Mouse | olha em volta; a nave não gira junto |
-| Botão direito | mira telescópica; a roda ajusta o zoom |
-| Roda | aproxima ou afasta a câmera |
 | `W` (segurar) | vira a nave para onde a câmera olha e acelera |
 | `S` (segurar) | desliga o motor, vira ao contrário da câmera e acelera para trás |
 | `Shift` `Ctrl` | mais potência, menos potência |
 | `Shift` de novo | passa do limite de cruzeiro; a tripulação não aguenta muito tempo |
 | `A` `D` `Espaço` `C` | propulsores laterais |
-| `Q` `E` | rolar |
 | `Z` | igualar a velocidade com a do alvo |
 | `F` | manter o nariz na solução de tiro |
+| `X` | cancelar a manobra automática |
 | `1` `2` `3` e clique | railgun, canhões de defesa no manual, torpedos |
 | `G` (segurar) | lançar torpedos sem trocar de arma |
+| `H` | escolher o sistema do alvo a atingir |
 | `R` | canhões automáticos: defesa, fogo livre, cessar fogo |
 | `V` | soltar iscas |
-| `X` | cancelar a manobra automática |
+| Botão direito | mira telescópica; a roda ajusta o zoom |
 | `T` `Tab` | próximo alvo, alvo mais perto da mira |
-| `L` | abrir ou recolher os radiadores |
-| `K` | pressurizar ou esvaziar a cabine |
+| `N` | prioridade dos reparos |
+| `L` `K` | radiadores, pressurizar a cabine |
 | `B` | ejetar o reator em falha |
+| `J` | recuar: a 22 km de todos os inimigos, a nave escapa |
+| `F5` a `F8` | esquadra: livre, atacar meu alvo, me cobrir, recuar |
+| `Enter` | pausa tática; dá para olhar e dar ordens |
+| `,` `.` | tempo mais lento, mais rápido |
+| `Q` `E` | rolar |
 | `P` | piloto automático |
-| `F1` `Esc` | ajuda, voltar ao menu |
+| `F1` `Esc` | lista de teclas, menu de pausa |
 
-## Primeira batalha
+Volume, velocidade do mouse, qualidade gráfica e tamanho da interface ficam em Configurações, também disponível na pausa.
 
-1. Aperte `F`. A nave passa a apontar para onde o alvo vai estar quando o tiro chegar (o círculo verde).
-2. Segure o clique esquerdo para disparar a railgun assim que ela recarregar.
-3. Segure `G` para lançar uma salva. Torpedos sozinhos são abatidos; vários ao mesmo tempo passam.
-4. Quando aparecer o aviso de torpedos a caminho, solte iscas com `V` e saia da linha com `W` olhando para o lado.
-5. Se estiver se aproximando rápido demais, `Z` vira a nave e freia.
-
-O painel no canto inferior direito mostra cada acerto importante: a trajetória do tiro dentro da nave e o que ele quebrou.
-
-## Batalha personalizada
-
-No menu você escolhe a sua nave entre 12 classes, em qual lado cada nação luta (A, B ou C) e quantas naves de cada classe ela traz, até 16 no total. Nações no mesmo lado são aliadas. Também dá para escolher a habilidade das tripulações, a distância inicial e o local. Os botões Duelo, Esquadras e Três nações preenchem tudo de uma vez.
+Configurações, recordes e campanha ficam em `~/.local/share/cold-vector`.
 
 ## Documentação
 
+- [Projeto de jogo](docs/design.md): o que o jogo quer ser e por quê.
 - [Mecânicas](docs/mechanics.md): dano, armas, calor, tripulação e números de balanceamento.
 - [Arquitetura](docs/architecture.md): como o código se divide e onde mexer.
 - [Decisões](docs/decisions.md): o que foi escolhido e por quê.

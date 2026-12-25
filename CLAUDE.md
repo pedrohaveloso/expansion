@@ -31,18 +31,34 @@ cargo deny check                        # licenças e avisos de segurança
 
 `cargo test` não recompila o binário: rode `cargo build` antes de conferir algo na tela.
 
-Para ver o jogo sem jogar, as opções abaixo abrem a janela, salvam capturas e fecham:
+Para ver o jogo sem jogar, use uma pasta de dados separada, para não mexer nos salvamentos do usuário:
 
 ```bash
-cargo run -- --demo --ship 5 --preset 2 --distance 7000 --shot /caminho/a.png 5 --burst 10
+export XDG_DATA_HOME=/caminho/temporario
+cargo run -- --tour                                   # percorre todas as telas e modos e fecha
+cargo run -- --page 3 --shot /caminho/a.png 4         # captura uma página do menu
+cargo run -- --demo --mode 2 --rate 4 --shot /caminho/b.png 8 --burst 6
 ```
 
-`--ship` é a posição em `ShipClass::ALL`, `--preset` é 0 duelo, 1 esquadras ou 2 três nações, `--demo` põe o computador em todas as naves, `--shot` recebe arquivo e segundos de espera, e `--burst` salva várias imagens com 2 s de intervalo. O usuário pode estar usando o computador: não envie teclado nem mouse sintéticos para testar. Os controles têm testes em `view/camera.rs`, e o modo `--demo` não depende de foco. Mudança visual só está pronta depois de olhar as capturas.
+| Opção | Efeito |
+| --- | --- |
+| `--demo` | o computador pilota todas as naves |
+| `--mode` | 0 personalizada, 1 a 8 operações, 20 sobrevivência, 30 a 34 lições |
+| `--ship` | posição em `ShipClass::ALL` |
+| `--preset` | na personalizada: 0 duelo, 1 esquadras, 2 três nações |
+| `--distance` | metros entre os lados |
+| `--rate` | velocidade do tempo |
+| `--page` | página do menu, de 0 (início) a 6 (configurações) |
+| `--shot` | arquivo e segundos de espera |
+| `--burst` | número de capturas, com 2 s de intervalo |
+
+O usuário pode estar usando o computador: não envie teclado nem mouse sintéticos para testar. Os controles têm testes em `view/camera.rs`, e as transições são cobertas por `--tour`. Mudança visual só está pronta depois de olhar as capturas.
 
 ## Código
 
 - `src/sim/` é a simulação: Rust puro, sem ECS, determinística por semente, passo fixo de 1/60 s, `f64`. Do Bevy usa só os tipos de matemática. Nada de renderização, tempo real ou entrada aqui.
-- `src/view/` lê a simulação e desenha. Nunca altera o estado da batalha, exceto pelos `Controls` da nave do jogador.
+- `src/campaign.rs` são as regras da campanha, também sem tela. Mudou o formato salvo ou os módulos de uma classe? Aumente `VERSION`.
+- `src/view/` lê a simulação e desenha. Só altera a batalha pelos `Controls` da nave do jogador, pelas ordens à esquadra e ao encerrar uma batalha.
 - Não existe barra de vida. Uma nave só perde capacidade quando um módulo quebra ou alguém se fere. Não introduza pontos de vida do casco.
 - O computador do inimigo obedece às mesmas regras do jogador: mesma munição, mesmo Δv, mesmos limites de aceleração.
 - Mudou um número de combate? Rode os relatórios de balanceamento antes e depois.
