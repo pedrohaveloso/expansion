@@ -39,7 +39,6 @@ struct Attempt<'a> {
 struct Baseline {
     look: Vec3,
     vel: DVec3,
-    forward: DVec3,
     hits: u32,
     launched: u32,
     stopped: u32,
@@ -54,7 +53,6 @@ impl Baseline {
         Self {
             look: helm.look,
             vel: me.vel,
-            forward: me.forward(),
             hits: tally.slugs_hit,
             launched: tally.torpedoes_fired,
             stopped: tally.torpedoes_stopped,
@@ -75,7 +73,7 @@ fn broken(game: &Game) -> usize {
 pub const LESSONS: [Lesson; 5] = [
     Lesson {
         title: "Voar",
-        about: "Inércia, virar para frear e igualar velocidades.",
+        about: "Rumo, câmera, parada, mapa e igualar velocidades.",
         build: flight,
         steps: &[
             Step {
@@ -87,23 +85,34 @@ pub const LESSONS: [Lesson; 5] = [
                 done: |a| (a.game.me().vel - a.start.vel).length() > 70.0,
             },
             Step {
-                text: "Solte tudo e espere. Sem motor, a nave continua na mesma velocidade para sempre.",
-                done: |a| a.since > 5.0 && a.game.me().burn <= 0.0,
+                text: "Aperte W duas vezes rápido. O motor fica ligado nesse rumo e você pode olhar para onde quiser.",
+                done: |a| a.helm.cruise,
             },
             Step {
-                text: "Agora segure S. Ela corta o motor, vira ao contrário e queima para frear.",
+                text: "Olhe para o lado enquanto a nave acelera. Segurar C faz o mesmo com W apertado: ao soltar, a vista volta.",
                 done: |a| {
                     let me = a.game.me();
-                    me.forward().dot(a.start.forward) < -0.8
-                        && (me.vel - a.start.vel).length() > 60.0
+                    a.since > 2.0 && a.helm.look.angle_between(me.forward().as_vec3()) > 0.8
                 },
+            },
+            Step {
+                text: "Aperte X para parar. A nave vira de costas para o movimento e queima até zerar a velocidade.",
+                done: |a| a.game.me().vel.length() < 6.0,
             },
             Step {
                 text: "Shift aumenta a potência e Ctrl diminui. Leve a 100%.",
                 done: |a| a.helm.throttle >= 1.0,
             },
             Step {
-                text: "Há um cargueiro à deriva por perto. Aperte Z para igualar sua velocidade com a dele.",
+                text: "Aperte M para abrir o mapa. Clique em um ponto, arraste para dar altura e solte: a nave vai até lá.",
+                done: |a| matches!(a.helm.assist, Assist::Travel(_)),
+            },
+            Step {
+                text: "Feche o mapa com M. Ela acelera, vira e freia sozinha até o ponto. Espere andar um pouco.",
+                done: |a| a.since > 6.0 && a.game.me().vel.length() > 40.0,
+            },
+            Step {
+                text: "Há um cargueiro à deriva por perto. Aperte Y para igualar sua velocidade com a dele.",
                 done: |a| {
                     let cargo = a.game.battle.ship(ShipId(1));
                     a.since > 1.0 && a.game.me().vel.distance(cargo.vel) < 8.0
