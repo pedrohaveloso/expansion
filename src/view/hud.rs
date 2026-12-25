@@ -1,6 +1,7 @@
 //! Battle interface: markers over the world, ship status, weapons, target and event log.
 
 use super::camera::{Assist, Helm, MainCamera, TelescopeImage, Trigger, concerns_player};
+use super::chart::{Chart, trip};
 use super::game::{Game, Mode, Screen, step_battle};
 use super::textures::Icon;
 use super::ui::{
@@ -10,6 +11,7 @@ use super::world::Palette;
 use crate::sim::ai::Order;
 use crate::sim::math::{G, lead_direction};
 use crate::sim::mission::{Fate, Objective};
+use crate::sim::navigation::{AT_REST, stopping_distance};
 use crate::sim::ordnance::{PDC_SPEED, rail_solution};
 use crate::sim::ship::{Core, Health, ModuleState, PdcMode, RepairFocus, Ship};
 use crate::sim::spec::ModuleKind;
@@ -29,7 +31,8 @@ enum Marker {
     Lead,
     PdcLead,
     Prograde,
-    Retrograde,
+    /// Our own ship, on the chart only.
+    Own,
 }
 
 #[derive(Component)]
@@ -41,6 +44,8 @@ enum Readout {
     Flight,
     Assist,
     Paused,
+    /// How to use the chart, while it is open.
+    ChartHint,
     Objective,
     Rate,
     Orders,
@@ -218,6 +223,16 @@ fn spawn_hud(
             .with_children(|row| {
                 row.spawn((f.bold("", 26.0, WARN), Readout::Paused));
             });
+            root.spawn(Node {
+                position_type: PositionType::Absolute,
+                width: percent(100),
+                bottom: px(196),
+                justify_content: JustifyContent::Center,
+                ..default()
+            })
+            .with_children(|row| {
+                row.spawn((f.bold("", 14.0, WARN), Readout::ChartHint));
+            });
             spawn_help(root, f);
             spawn_notice(root, f);
             super::radar::spawn(root, f);
@@ -253,7 +268,7 @@ fn spawn_markers(root: &mut ChildSpawnerCommands, f: &Fonts) {
                         | Marker::Nose
                         | Marker::PdcLead
                         | Marker::Prograde
-                        | Marker::Retrograde => -4.0,
+                        | Marker::Own => -4.0,
                     }),
                     ..default()
                 },
@@ -270,7 +285,7 @@ fn spawn_markers(root: &mut ChildSpawnerCommands, f: &Fonts) {
     marker(Marker::Lead, 22.0, 2.0, GOOD, BorderRadius::MAX);
     marker(Marker::PdcLead, 14.0, 2.0, WARN, BorderRadius::MAX);
     marker(Marker::Prograde, 12.0, 1.5, FRIEND, BorderRadius::MAX);
-    marker(Marker::Retrograde, 12.0, 1.5, DIM, BorderRadius::MAX);
+    marker(Marker::Own, 14.0, 2.0, GOOD, BorderRadius::MAX);
     // Fixed reticle.
     for (w, h) in [(18.0, 1.5), (1.5, 18.0)] {
         root.spawn((
@@ -821,29 +836,32 @@ fn spawn_target(root: &mut ChildSpawnerCommands, f: &Fonts, telescope: &Telescop
     });
 }
 
-const HELP: [(&str, &str); 22] = [
+const HELP: [(&str, &str); 25] = [
     ("Mouse", "olhar em volta (a nave não gira)"),
-    ("W", "virar para onde você olha e acelerar"),
-    ("S", "virar ao contrário e acelerar para trás"),
+    ("W", "ir para onde você olha"),
+    ("W duas vezes", "manter o motor ligado nesse rumo"),
+    ("S", "acelerar para trás"),
+    ("X", "parar a nave"),
+    ("C (segurar)", "câmera livre: olhar sem mudar o rumo"),
+    ("E", "ir até o ponto ou a nave na mira"),
+    ("M", "mapa: clique para mandar a nave"),
     ("Shift / Ctrl", "mais ou menos potência"),
-    ("Shift outra vez", "passar do limite (fere a tripulação)"),
-    ("A D Espaço C", "propulsores laterais"),
-    ("Z", "igualar velocidade com o alvo"),
+    ("A D Espaço Z", "propulsores laterais"),
+    ("Y", "igualar velocidade com o alvo"),
     ("F", "manter o nariz na solução de tiro"),
     ("1 2 3 e clique", "railgun, canhões, torpedos"),
     ("G", "lançar torpedos direto"),
     ("H", "escolher o sistema a atingir"),
     ("R", "modo dos canhões automáticos"),
     ("V", "soltar iscas"),
-    ("N", "prioridade dos reparos"),
-    ("J", "recuar da batalha"),
+    ("N / J", "prioridade dos reparos, recuar"),
     ("Botão direito", "mira telescópica (roda ajusta o zoom)"),
     ("T / Tab", "próximo alvo, alvo na mira"),
     ("L / K", "radiadores, pressurizar a cabine"),
     ("B", "ejetar o reator em falha"),
     ("Enter", "pausa tática"),
     (", e .", "tempo mais lento ou mais rápido"),
-    ("Q E  P  Esc  F1", "rolar, automático, menu, esta ajuda"),
+    ("P  Esc  F1", "piloto automático, menu, esta ajuda"),
 ];
 
 fn spawn_help(root: &mut ChildSpawnerCommands, f: &Fonts) {
@@ -1195,6 +1213,7 @@ fn describe(game: &Game, event: &Event, mine: bool) -> Option<(String, Color)> {
 fn update_readouts(
     game: Res<Game>,
     helm: Res<Helm>,
+    chart: Res<Chart>,
     mut texts: Query<(&Readout, &mut Text, &mut TextColor)>,
 ) {
     let me = game.me();
@@ -1212,10 +1231,11 @@ fn update_readouts(
                     .target
                     .map(|id| (me.vel - game.battle.ship(id).vel).length());
                 let relative = relative.map_or(String::new(), |v| {
-                    format!("     Velocidade relativa {}", speed(v))
+                    format!("     Relativa ao alvo {}", speed(v))
                 });
                 format!(
-                    "Potência {:.0}%     {:.1} g     Δv {:.1} km/s{relative}",
+                    "Velocidade {}     Potência {:.0}%     {:.1} g     Δv {:.1} km/s{relative}",
+                    speed(me.vel.length()),
                     helm.throttle * 100.0,
                     me.acc.length() / G,
                     me.delta_v / 1000.0
@@ -1229,15 +1249,32 @@ fn update_readouts(
                     "Recuando: abra distância de todos os inimigos (J cancela)".into()
                 } else {
                     match helm.assist {
+                        _ if helm.is_free() => "Câmera livre: solte C para voltar".into(),
+                        _ if helm.cruise => {
+                            "Mantendo o rumo: olhe à vontade. X freia, W muda o rumo".into()
+                        }
                         Assist::None => String::new(),
                         Assist::Track => "Nariz na solução de tiro".into(),
-                        Assist::Match => "Igualando velocidade".into(),
+                        Assist::Match => "Igualando velocidade com o alvo".into(),
+                        Assist::Stop if me.vel.length() < AT_REST * 2.0 => "Parada".into(),
+                        Assist::Stop => format!(
+                            "Freando: para em {}",
+                            distance(stopping_distance(me))
+                        ),
+                        Assist::Travel(goal) => {
+                            let (left, time) = trip(me.pos, me.vel, goal);
+                            let time = time.map_or(String::new(), |t| format!(", {t:.0} s"));
+                            format!("Indo ao ponto marcado: {}{time}", distance(left))
+                        }
                     }
                 }
             }
             Readout::Paused if game.hold.away => "Pausado: clique na janela para voltar".into(),
             Readout::Paused if game.hold.loading => "Preparando as naves".into(),
-            Readout::Paused if game.hold.tactical => {
+            Readout::ChartHint if chart.open => {
+                "Clique e arraste: destino e altura. Botão direito gira, roda aproxima. Enter solta o tempo, M fecha".into()
+            }
+            Readout::Paused if game.hold.tactical && !chart.open => {
                 "Pausa tática: olhe, escolha alvos e dê ordens. Enter continua".into()
             }
             Readout::Target => game.target.map_or(String::new(), |id| {
@@ -1263,7 +1300,7 @@ fn update_readouts(
             Readout::Rate if (game.rate - 1.0).abs() > 0.01 => {
                 format!("Tempo {}x", game.rate).replace('.', ",")
             }
-            Readout::Paused | Readout::Rate => String::new(),
+            Readout::Paused | Readout::ChartHint | Readout::Rate => String::new(),
             Readout::Orders => orders(&game, &helm),
         };
         set_text(&mut text, content);
@@ -1294,6 +1331,9 @@ fn alert(me: &Ship, threats: &[(usize, f64)]) -> (String, Color) {
             return (format!("Sem reator. Bateria: {:.0} s", me.battery), WARN);
         }
         Core::Online => {}
+    }
+    if me.safety > 0.0 {
+        return (format!("Armas livres em {:.0} s", me.safety.ceil()), GOOD);
     }
     if let Some((_, time)) = threats.first() {
         let plural = if threats.len() > 1 {
@@ -1445,6 +1485,7 @@ fn update_schematic(
 fn update_panels(
     game: Res<Game>,
     helm: Res<Helm>,
+    chart: Res<Chart>,
     mut help: Single<&mut Visibility, (With<HelpPanel>, Without<TelescopePanel>, Without<HudRoot>)>,
     mut telescope: Single<
         &mut Visibility,
@@ -1462,8 +1503,8 @@ fn update_panels(
     // A lesson ends with the panel of the coach on screen, not with a report.
     let covered = game.reported && !matches!(game.mode, Mode::Lesson(_));
     root.set_if_neq(show(!covered));
-    help.set_if_neq(show(helm.help && !game.is_out()));
-    telescope.set_if_neq(show(game.target.is_some() && !game.is_out()));
+    help.set_if_neq(show(helm.help && !game.is_out() && !chart.open));
+    telescope.set_if_neq(show(game.target.is_some() && !game.is_out() && !chart.open));
 }
 
 /// Point near the edge of the screen in the direction of something out of view.
@@ -1477,6 +1518,7 @@ fn rim(view: &GlobalTransform, at: Vec3, size: Vec2) -> Vec2 {
 fn place_markers(
     game: Res<Game>,
     helm: Res<Helm>,
+    chart: Res<Chart>,
     camera: Single<(&Camera, &GlobalTransform), With<MainCamera>>,
     mut markers: Query<
         (
@@ -1488,7 +1530,7 @@ fn place_markers(
         ),
         Without<MarkerLabel>,
     >,
-    mut labels: Query<&mut Text, With<MarkerLabel>>,
+    mut labels: Query<(&mut Text, &mut TextColor), With<MarkerLabel>>,
 ) {
     let (camera, view) = *camera;
     let me = game.me();
@@ -1514,20 +1556,21 @@ fn place_markers(
         let mut label = String::new();
         let mut tint = None;
         let at = match *marker {
-            Marker::Nose
-            | Marker::Lead
-            | Marker::PdcLead
-            | Marker::Prograde
-            | Marker::Retrograde
+            Marker::Nose | Marker::Lead | Marker::PdcLead | Marker::Prograde | Marker::Own
                 if game.is_out() =>
             {
                 None
             }
+            Marker::Nose | Marker::Lead | Marker::PdcLead | Marker::Prograde if chart.open => None,
             Marker::Ship(slot) => others.get(slot).map(|ship| {
                 let range = ship.pos.distance(me.pos);
                 label = format!("{}\n{}", ship.name, distance(range));
                 let base = if ship.team == me.team { FRIEND } else { FOE };
                 let selected = game.target == Some(ship.id);
+                // Friends fly close together, so on the chart only their names fit.
+                if chart.open && ship.team == me.team {
+                    label.clone_from(&ship.name);
+                }
                 tint = Some(if !ship.is_effective() {
                     DIM.with_alpha(0.5)
                 } else if selected || ship.team == me.team {
@@ -1570,15 +1613,17 @@ fn place_markers(
                     .filter(|(_, flight)| *flight < 2.8)
                     .and_then(|(dir, _)| far(dir))
             }
-            Marker::Prograde | Marker::Retrograde => target.and_then(|target| {
-                let drift = (me.vel - target.vel).try_normalize()?;
-                let ahead = *marker == Marker::Prograde;
-                label = if ahead {
-                    "avanço".into()
-                } else {
-                    "freio".into()
-                };
-                far(if ahead { drift } else { -drift })
+            Marker::Prograde => me
+                .vel
+                .try_normalize()
+                .filter(|_| me.vel.length() > 8.0)
+                .and_then(|way| {
+                    label = "rumo".into();
+                    far(way)
+                }),
+            Marker::Own => chart.open.then(|| {
+                label.clone_from(&me.name);
+                game.place(game.position(me))
             }),
         };
         let vital = match *marker {
@@ -1586,11 +1631,7 @@ fn place_markers(
                 .get(slot)
                 .is_some_and(|ship| game.target == Some(ship.id)),
             Marker::Torpedo(slot) => slot < 5,
-            Marker::Nose
-            | Marker::Lead
-            | Marker::PdcLead
-            | Marker::Prograde
-            | Marker::Retrograde => false,
+            Marker::Nose | Marker::Lead | Marker::PdcLead | Marker::Prograde | Marker::Own => false,
         };
         let spot = at.and_then(|at| {
             let seen = camera.world_to_viewport(view, at).ok();
@@ -1614,11 +1655,14 @@ fn place_markers(
         };
         node.left = px(spot.x - half);
         node.top = px(spot.y - half);
-        if let Some(mut text) = children
+        if let Some((mut text, mut color)) = children
             .first()
             .and_then(|child| labels.get_mut(*child).ok())
         {
             set_text(&mut text, label);
+            if let Some(tint) = tint {
+                color.set_if_neq(TextColor(tint));
+            }
         }
     }
 }

@@ -18,6 +18,8 @@ fn parse(mut args: impl Iterator<Item = String>) -> Options {
             "--windowed" => options.windowed = true,
             "--demo" => options.demo = true,
             "--tour" => options.tour = true,
+            "--chart" => options.chart = true,
+            "--doom" => options.doom = Some(number() as f64),
             "--ship" => options.ship = number(),
             "--preset" => options.preset = number(),
             "--page" => options.page = number(),

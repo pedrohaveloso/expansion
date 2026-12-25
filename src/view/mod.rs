@@ -4,6 +4,7 @@
 mod audio;
 mod camera;
 mod campaign;
+mod chart;
 mod fx;
 mod game;
 mod hitcam;
@@ -23,6 +24,7 @@ mod textures;
 mod tour;
 mod ui;
 mod world;
+mod wrecks;
 
 use crate::sim::spec::ShipClass;
 use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
@@ -34,6 +36,10 @@ use std::path::PathBuf;
 
 /// Command line switches.
 #[derive(Resource, Debug, Clone, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent command line switches"
+)]
 pub struct Options {
     pub windowed: bool,
     /// Start a battle with the computer on every bridge.
@@ -56,6 +62,10 @@ pub struct Options {
     pub rate: Option<f64>,
     /// Visit every screen automatically and quit.
     pub tour: bool,
+    /// Blow up the player's ship after this many seconds, to look at the wreck.
+    pub doom: Option<f64>,
+    /// Open the tactical chart as soon as the battle starts.
+    pub chart: bool,
 }
 
 pub fn run(options: Options) -> AppExit {
@@ -116,17 +126,20 @@ pub fn run(options: Options) -> AppExit {
         records::RecordsPlugin,
         lessons::LessonsPlugin,
         campaign::CampaignPlugin,
-        ships::ShipsPlugin,
+        (ships::ShipsPlugin, wrecks::WrecksPlugin),
         rocks::RocksPlugin,
         fx::FxPlugin,
-        camera::CameraPlugin,
+        (camera::CameraPlugin, chart::ChartPlugin),
         hud::HudPlugin,
         hitcam::HitCamPlugin,
         menu::MenuPlugin,
         audio::SoundPlugin,
     ))
     .add_systems(Update, step_battle.run_if(in_state(Screen::Battle)))
-    .add_systems(Update, (pause_when_unfocused, take_shot, ui::paint_buttons))
+    .add_systems(
+        Update,
+        (pause_when_unfocused, stage, take_shot, ui::paint_buttons),
+    )
     .run()
 }
 
@@ -141,6 +154,22 @@ fn pause_when_unfocused(
         && game.hold.away == window.focused
     {
         game.hold.away = !window.focused;
+    }
+}
+
+/// Development switches that act on the battle itself.
+fn stage(options: Res<Options>, game: Option<ResMut<Game>>, mut chart: ResMut<chart::Chart>) {
+    let Some(mut game) = game else {
+        return;
+    };
+    if options.chart {
+        chart.open = true;
+    }
+    if options.doom.is_some_and(|time| game.battle.time > time) && !game.me().destroyed {
+        let player = game.player.0;
+        let mut events = Vec::new();
+        game.battle.ships[player].blow_up(crate::sim::Loss::Magazine, &mut events);
+        game.battle.events.append(&mut events);
     }
 }
 

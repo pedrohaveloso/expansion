@@ -1,12 +1,14 @@
 //! Main camera, telescope camera, and everything the player does with keyboard and mouse.
 
+use super::chart::Chart;
 use super::game::{Game, Screen, step_battle};
 use super::settings::Settings;
 use super::world::{BEACON_LAYER, Backdrop};
 use crate::sim::ai::Order;
-use crate::sim::math::{G, lead_direction};
+use crate::sim::math::lead_direction;
+use crate::sim::navigation::{self, Maneuver};
 use crate::sim::ordnance::{PDC_SPEED, rail_solution};
-use crate::sim::ship::{PdcMode, RepairFocus};
+use crate::sim::ship::{Controls, PdcMode, RepairFocus, Ship};
 use crate::sim::spec::ModuleKind;
 use crate::sim::{Event, ShipId};
 use bevy::camera::visibility::RenderLayers;
@@ -41,17 +43,22 @@ pub enum Trigger {
 }
 
 /// Which maneuver the flight computer is flying.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Assist {
     None,
     /// Nose on the railgun solution.
     Track,
     /// Turn and burn until at rest relative to the target.
     Match,
+    /// Come to rest and stay there.
+    Stop,
+    /// Go somewhere and stop.
+    Travel(DVec3),
 }
 
 /// Player's view and weapon selections.
 #[derive(Resource)]
+#[expect(clippy::struct_excessive_bools, reason = "independent switches")]
 pub struct Helm {
     /// Where the player is looking, world space.
     pub look: Vec3,
@@ -67,6 +74,14 @@ pub struct Helm {
     past_detent: bool,
     /// Direction the nose was last told to hold.
     heading: Vec3,
+    /// Where W or S last pointed the ship.
+    course: Vec3,
+    /// The drive stays on along `course` without holding anything.
+    pub cruise: bool,
+    /// View to come back to when free look ends.
+    aside: Option<(Vec3, Vec3)>,
+    /// Real seconds since W was last pressed, to spot a double press.
+    since_w: f32,
     pub help: bool,
     /// Real seconds until the key list closes by itself; F1 brings it back to stay.
     help_left: f32,
@@ -87,6 +102,10 @@ impl Default for Helm {
             throttle: 0.6,
             past_detent: false,
             heading: Vec3::Z,
+            course: Vec3::Z,
+            cruise: false,
+            aside: None,
+            since_w: f32::INFINITY,
             help: true,
             help_left: 45.0,
             order: Order::Free,
@@ -95,6 +114,17 @@ impl Default for Helm {
 }
 
 impl Helm {
+    /// Hands the ship to the flight computer.
+    pub fn set_course(&mut self, assist: Assist) {
+        self.assist = assist;
+        self.cruise = false;
+    }
+
+    /// Looking around without steering.
+    pub fn is_free(&self) -> bool {
+        self.aside.is_some()
+    }
+
     pub fn up(&self) -> Vec3 {
         self.up
     }
@@ -242,11 +272,21 @@ fn look(
     keys: Res<ButtonInput<KeyCode>>,
     game: Res<Game>,
     settings: Res<Settings>,
+    chart: Res<Chart>,
     time: Res<Time>,
     mut helm: ResMut<Helm>,
 ) {
-    if game.hold.menu || game.hold.away || game.reported {
+    if game.hold.menu || game.hold.away || game.reported || chart.open {
         return;
+    }
+    // Free look: the ship keeps its course, and the view comes back afterwards.
+    if keys.just_pressed(KeyCode::KeyC) {
+        helm.aside = Some((helm.look, helm.up));
+    }
+    if !keys.pressed(KeyCode::KeyC)
+        && let Some((look, up)) = helm.aside.take()
+    {
+        (helm.look, helm.up) = (look, up);
     }
     helm.zoom = mouse.pressed(MouseButton::Right);
     let slow = if helm.zoom {
@@ -262,14 +302,17 @@ fn look(
     let spin = Quat::from_axis_angle(helm.up, -turn.x) * Quat::from_axis_angle(right, -turn.y);
     helm.look = (spin * helm.look).normalize();
     helm.up = right.cross(helm.look).normalize_or(Vec3::Y);
-    let mut roll = 0.0;
-    if keys.pressed(KeyCode::KeyQ) {
-        roll -= 1.0;
+    // Ease the horizon back to level; without gravity it wanders off otherwise.
+    let level = Vec3::Y - helm.look * helm.look.y;
+    if level.length() > 0.25 {
+        let ease = (time.delta_secs() * 1.4).min(1.0);
+        helm.up = helm.up.lerp(level.normalize(), ease).normalize_or(helm.up);
+        helm.up = helm
+            .look
+            .cross(helm.up)
+            .cross(helm.look)
+            .normalize_or(helm.up);
     }
-    if keys.pressed(KeyCode::KeyE) {
-        roll += 1.0;
-    }
-    helm.up = Quat::from_axis_angle(helm.look, roll * time.delta_secs() * 0.9) * helm.up;
     let wheel = scroll.delta.y.clamp(-3.0, 3.0);
     if helm.zoom {
         helm.magnification = (helm.magnification * 1.15f32.powf(wheel)).clamp(3.0, 40.0);
@@ -278,9 +321,14 @@ fn look(
     }
 }
 
+/// Two presses of W closer than this keep the drive on.
+const DOUBLE_PRESS: f32 = 0.35;
+
 fn command(
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
+    settings: Res<Settings>,
+    chart: Res<Chart>,
     time: Res<Time>,
     mut helm: ResMut<Helm>,
     mut game: ResMut<Game>,
@@ -313,65 +361,25 @@ fn command(
     if keys.just_pressed(KeyCode::Tab) {
         game.target = target_near(game, helm.look.as_dvec3()).or(game.target);
     }
-    if keys.just_pressed(KeyCode::Digit1) {
-        helm.trigger = Trigger::Railgun;
-    }
-    if keys.just_pressed(KeyCode::Digit2) {
-        helm.trigger = Trigger::Pdc;
-    }
-    if keys.just_pressed(KeyCode::Digit3) {
-        helm.trigger = Trigger::Torpedo;
+    for (key, trigger) in [
+        (KeyCode::Digit1, Trigger::Railgun),
+        (KeyCode::Digit2, Trigger::Pdc),
+        (KeyCode::Digit3, Trigger::Torpedo),
+    ] {
+        if keys.just_pressed(key) {
+            helm.trigger = trigger;
+        }
     }
     if game.demo {
-        let controls = &game.me().controls;
-        helm.throttle = controls.throttle;
+        helm.throttle = game.me().controls.throttle;
         return;
     }
-
-    let step = time.delta_secs_f64() * 0.8;
-    if keys.pressed(KeyCode::ShiftLeft) {
-        // Rest at the cruise mark; a second press goes past it.
-        if keys.just_pressed(KeyCode::ShiftLeft) {
-            helm.past_detent = helm.throttle >= 1.0;
-        }
-        let limit = if helm.past_detent { 2.0 } else { 1.0 };
-        helm.throttle = (helm.throttle + step).min(limit);
-    }
-    if keys.pressed(KeyCode::ControlLeft) {
-        helm.throttle = (helm.throttle - step).max(0.05);
-    }
-    // W burns away from the camera, S turns around and burns toward it.
-    let push = i8::from(keys.pressed(KeyCode::KeyW)) - i8::from(keys.pressed(KeyCode::KeyS));
-    if push != 0 || keys.just_pressed(KeyCode::KeyX) {
-        helm.assist = Assist::None;
-    }
-    let toggle = |current: Assist, wanted: Assist| {
-        if current == wanted {
-            Assist::None
-        } else {
-            wanted
-        }
-    };
-    if keys.just_pressed(KeyCode::KeyF) {
-        helm.assist = toggle(helm.assist, Assist::Track);
-    }
-    if keys.just_pressed(KeyCode::KeyZ) {
-        helm.assist = toggle(helm.assist, Assist::Match);
-    }
-
-    let axis = |plus: KeyCode, minus: KeyCode| {
-        f64::from(i8::from(keys.pressed(plus)) - i8::from(keys.pressed(minus)))
-    };
-    // Thruster keys follow the screen, not the hull, so they stay intuitive while turning.
-    let right = helm.look.cross(helm.up);
-    let slide = right.as_dvec3() * axis(KeyCode::KeyD, KeyCode::KeyA)
-        + helm.up.as_dvec3() * axis(KeyCode::Space, KeyCode::KeyC);
+    set_power(&keys, time.delta_secs_f64(), &mut helm);
+    choose_maneuver(&keys, time.delta_secs(), game, &mut helm);
 
     let target = game.target;
     let me = game.battle.ship(game.player);
-    let strafe = me.rot.inverse() * slide;
     let look = helm.look.as_dvec3();
-    let mut throttle = 0.0;
     let solution = target.and_then(|id| {
         let mount = me.spec.railguns.first()?;
         rail_solution(
@@ -387,40 +395,61 @@ fn command(
         Some((dir, _)) if tracking || look.angle_between(dir) < 0.035 => dir,
         Some(_) | None => look,
     };
-    let firing = mouse.pressed(MouseButton::Left);
+    // On the chart the mouse gives orders; it does not shoot.
+    let firing = mouse.pressed(MouseButton::Left) && !chart.open;
     let keel_shot = firing && helm.trigger == Trigger::Railgun && !me.spec.has_turrets();
-    // A fixed gun aims with the hull, and so does tracking.
-    let mut wanted = (keel_shot || tracking && target.is_some()).then_some(rail_aim);
-    if push != 0 {
-        let away = look * f64::from(push);
-        let course = wanted.filter(|aim| aim.dot(away) > 0.99).unwrap_or(away);
-        // Cut the drive, swing around, and only then burn.
-        if me.forward().dot(course) > 0.97 {
-            throttle = helm.throttle;
-        }
-        wanted = Some(course);
-    } else if let (Assist::Match, Some(id)) = (helm.assist, target) {
-        let excess = me.vel - game.battle.ship(id).vel;
-        let speed = excess.length();
-        if speed < 4.0 {
-            helm.assist = Assist::None;
+
+    let pressing = keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::KeyS);
+    let mut plan = if pressing || helm.cruise {
+        let course = helm.course.as_dvec3();
+        if settings.flight_assist {
+            navigation::follow(me, course, helm.throttle)
         } else {
-            let course = -excess / speed;
-            if me.forward().dot(course) > 0.985 {
-                throttle = (speed / (me.spec.cruise_g * G)).clamp(0.05, 1.0);
-            }
-            wanted = Some(course);
+            raw_burn(me, course, helm.throttle)
         }
+    } else {
+        match (helm.assist, target) {
+            (Assist::Stop, _) => navigation::halt(me),
+            (Assist::Travel(goal), _) => {
+                navigation::travel(&game.battle, me, goal).unwrap_or_else(|| {
+                    helm.assist = Assist::Stop;
+                    navigation::halt(me)
+                })
+            }
+            (Assist::Match, Some(id)) => match_velocity(me, game.battle.ship(id)),
+            (Assist::Track, Some(_)) => point_at(rail_aim),
+            (Assist::None | Assist::Track | Assist::Match, _) => Maneuver::IDLE,
+        }
+    };
+    if keel_shot {
+        // A fixed gun needs the whole hull. The drive waits unless it happens to line up.
+        if plan.heading.is_none_or(|way| way.dot(rail_aim) < 0.99) {
+            plan.throttle = 0.0;
+        }
+        plan.heading = Some(rail_aim);
     }
-    if let Some(course) = wanted {
-        helm.heading = course.as_vec3();
+    if let Some(heading) = plan.heading {
+        helm.heading = heading.as_vec3();
     }
+
+    let axis = |plus: KeyCode, minus: KeyCode| {
+        f64::from(i8::from(keys.pressed(plus)) - i8::from(keys.pressed(minus)))
+    };
+    // Thruster keys follow the screen, not the hull, and win over the flight computer.
+    let slide = helm.look.cross(helm.up).as_dvec3() * axis(KeyCode::KeyD, KeyCode::KeyA)
+        + helm.up.as_dvec3() * axis(KeyCode::Space, KeyCode::KeyZ);
+    let push = if slide == DVec3::ZERO {
+        plan.push
+    } else {
+        slide
+    };
+    let strafe = me.rot.inverse() * push;
     let pdc_aim = (firing && helm.trigger == Trigger::Pdc).then(|| assisted_pdc_aim(game, look));
 
     let controls = &mut game.battle.ships[game.player.0].controls;
     controls.heading = helm.heading.as_dvec3();
     controls.up = helm.up.as_dvec3();
-    controls.throttle = throttle;
+    controls.throttle = plan.throttle;
     controls.strafe = strafe;
     controls.target = target;
     controls.rail_aim = Some(rail_aim);
@@ -430,6 +459,83 @@ fn command(
     controls.pdc_aim = pdc_aim;
     controls.drop_decoy = keys.pressed(KeyCode::KeyV);
     controls.eject_core = keys.pressed(KeyCode::KeyB);
+    flip_switches(&keys, controls);
+
+    let order = [
+        (KeyCode::F5, Some(Order::Free)),
+        (KeyCode::F6, target.map(Order::Focus)),
+        (KeyCode::F7, Some(Order::Cover(game.player))),
+        (KeyCode::F8, Some(Order::Withdraw)),
+    ]
+    .into_iter()
+    .find(|(key, _)| keys.just_pressed(*key))
+    .and_then(|(_, order)| order);
+    if let Some(order) = order {
+        helm.order = order;
+        game.battle.order_wing(game.player, order);
+    }
+}
+
+fn set_power(keys: &ButtonInput<KeyCode>, dt: f64, helm: &mut Helm) {
+    let step = dt * 0.8;
+    if keys.pressed(KeyCode::ShiftLeft) {
+        // Rest at the cruise mark; a second press goes past it.
+        if keys.just_pressed(KeyCode::ShiftLeft) {
+            helm.past_detent = helm.throttle >= 1.0;
+        }
+        let limit = if helm.past_detent { 2.0 } else { 1.0 };
+        helm.throttle = (helm.throttle + step).min(limit);
+    }
+    if keys.pressed(KeyCode::ControlLeft) {
+        helm.throttle = (helm.throttle - step).max(0.05);
+    }
+}
+
+/// Reads the keys that decide who is flying and where to.
+fn choose_maneuver(keys: &ButtonInput<KeyCode>, dt: f32, game: &Game, helm: &mut Helm) {
+    helm.since_w += dt;
+    let (forward, backward) = (keys.pressed(KeyCode::KeyW), keys.pressed(KeyCode::KeyS));
+    if forward || backward {
+        helm.assist = Assist::None;
+        if !helm.is_free() {
+            // The ship keeps following the view for as long as the key is down.
+            helm.course = if forward { helm.look } else { -helm.look };
+        }
+    }
+    if keys.just_pressed(KeyCode::KeyW) {
+        helm.cruise = helm.since_w < DOUBLE_PRESS;
+        helm.since_w = 0.0;
+    }
+    if keys.just_pressed(KeyCode::KeyS) {
+        helm.cruise = false;
+    }
+    let near = |id: ShipId| {
+        // Stop short of a ship, on this side of it.
+        let ship = game.battle.ship(id);
+        let away = (game.me().pos - ship.pos).normalize_or(DVec3::Z);
+        ship.pos + away * 2_500.0
+    };
+    let ahead = game.me().pos + helm.look.as_dvec3() * 4_000.0;
+    for (key, assist) in [
+        (KeyCode::KeyX, Assist::Stop),
+        (KeyCode::KeyF, Assist::Track),
+        (KeyCode::KeyY, Assist::Match),
+        (
+            KeyCode::KeyE,
+            Assist::Travel(ship_in_sight(game, helm.look.as_dvec3()).map_or(ahead, near)),
+        ),
+    ] {
+        if !keys.just_pressed(key) {
+            continue;
+        }
+        let same = std::mem::discriminant(&helm.assist) == std::mem::discriminant(&assist);
+        // Pressing again hands the ship back, except that a new destination replaces the old.
+        let again = same && !matches!(assist, Assist::Travel(_));
+        helm.set_course(if again { Assist::None } else { assist });
+    }
+}
+
+fn flip_switches(keys: &ButtonInput<KeyCode>, controls: &mut Controls) {
     if keys.just_pressed(KeyCode::KeyR) {
         controls.pdc_mode = match controls.pdc_mode {
             PdcMode::Defend => PdcMode::Free,
@@ -457,26 +563,48 @@ fn command(
             Some(_) => None,
         };
     }
-    let order = [
-        (KeyCode::F5, Some(Order::Free)),
-        (KeyCode::F6, target.map(Order::Focus)),
-        (KeyCode::F7, Some(Order::Cover(game.player))),
-        (KeyCode::F8, Some(Order::Withdraw)),
-    ]
-    .into_iter()
-    .find(|(key, _)| keys.just_pressed(*key))
-    .and_then(|(_, order)| order);
-    if let Some(order) = order {
-        helm.order = order;
-        game.battle.order_wing(game.player, order);
-    }
-    let controls = &mut game.battle.ships[game.player.0].controls;
     if keys.just_pressed(KeyCode::KeyL) {
         controls.radiators_out = !controls.radiators_out;
     }
     if keys.just_pressed(KeyCode::KeyK) {
         controls.vented = !controls.vented;
     }
+}
+
+fn point_at(dir: DVec3) -> Maneuver {
+    Maneuver {
+        heading: Some(dir),
+        ..Maneuver::IDLE
+    }
+}
+
+/// Without flight assistance: nose on the course, drive on, and inertia is your problem.
+fn raw_burn(me: &Ship, course: DVec3, power: f64) -> Maneuver {
+    Maneuver {
+        throttle: if me.forward().dot(course) > 0.97 {
+            power
+        } else {
+            0.0
+        },
+        ..point_at(course)
+    }
+}
+
+fn match_velocity(me: &Ship, target: &Ship) -> Maneuver {
+    navigation::seek_velocity(me, target.vel, 1.0)
+}
+
+/// Enemy or friend close to the middle of the screen.
+fn ship_in_sight(game: &Game, look: DVec3) -> Option<ShipId> {
+    let me = game.me();
+    game.battle
+        .ships
+        .iter()
+        .filter(|ship| ship.id != me.id && ship.is_effective())
+        .map(|ship| (look.angle_between(ship.pos - me.pos), ship.id))
+        .filter(|(angle, _)| *angle < 0.06)
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, id)| id)
 }
 
 /// Manual cannon fire snaps to the lead of a torpedo or ship close to the reticle.
@@ -536,9 +664,10 @@ fn target_near(game: &Game, look: DVec3) -> Option<ShipId> {
         .min_by(|a, b| angle(a).total_cmp(&angle(b)))
 }
 
-fn follow(
+pub fn follow(
     time: Res<Time>,
     game: Res<Game>,
+    chart: Res<Chart>,
     mut helm: ResMut<Helm>,
     mut shake: ResMut<Shake>,
     camera: Single<(&mut Transform, &mut Projection), With<MainCamera>>,
@@ -555,6 +684,13 @@ fn follow(
         helm.look = helm.look.lerp(sight.as_vec3(), ease).normalize_or(Vec3::Z);
         let right = helm.look.cross(helm.up).normalize_or(Vec3::X);
         helm.up = right.cross(helm.look).normalize_or(Vec3::Y);
+    }
+    if chart.open {
+        *transform = chart.view();
+        if let Projection::Perspective(lens) = &mut *projection {
+            lens.fov = 0.9;
+        }
+        return;
     }
     shake.0 *= (-time.delta_secs() * 4.5).exp();
     let t = time.elapsed_secs();
@@ -664,6 +800,7 @@ mod tests {
             let mut game = Game::new(setup.battle(3), Mode::Custom, false);
             // Nobody shoots back, and nothing is in the way, while the controls are under test.
             game.battle.rocks.clear();
+            game.battle.lock_weapons(0.0);
             game.battle.set_pilot(ShipId(1), None);
             game.target = Some(ShipId(1));
             let look = game.me().forward().as_vec3();
@@ -674,6 +811,8 @@ mod tests {
                 ..default()
             });
             world.insert_resource(game);
+            world.insert_resource(Settings::default());
+            world.insert_resource(Chart::default());
             world.insert_resource(ButtonInput::<KeyCode>::default());
             world.insert_resource(ButtonInput::<MouseButton>::default());
             let mut time = Time::<()>::default();
@@ -715,17 +854,13 @@ mod tests {
     }
 
     #[test]
-    fn w_goes_where_the_camera_looks_and_stops_on_release() {
+    fn w_goes_where_the_camera_looks_and_coasts_on_release() {
         let mut session = Session::new(ShipClass::Equinox);
-        let start = session.me().vel;
         session.look_along(Vec3::X);
-        session.hold(&[KeyCode::KeyW], 12.0);
-        let gained = session.me().vel - start;
-        assert!(session.me().forward().dot(DVec3::X) > 0.99);
-        assert!(
-            gained.normalize().dot(DVec3::X) > 0.98,
-            "burned toward {gained}"
-        );
+        session.hold(&[KeyCode::KeyW], 25.0);
+        let way = session.me().vel.normalize();
+        // The speed it started with, sideways to this course, is gone.
+        assert!(way.dot(DVec3::X) > 0.99, "going {way}");
         session.hold(&[], 1.0);
         let coasting = session.me().vel;
         session.hold(&[], 3.0);
@@ -733,11 +868,73 @@ mod tests {
     }
 
     #[test]
-    fn s_cuts_the_drive_flips_and_burns_backwards() {
+    fn free_look_keeps_the_course_and_gives_the_view_back() {
+        let mut session = Session::new(ShipClass::Equinox);
+        session.look_along(Vec3::X);
+        session.hold(&[KeyCode::KeyW], 6.0);
+        {
+            let mut helm = session.0.resource_mut::<Helm>();
+            helm.aside = Some((helm.look, helm.up));
+            helm.look = Vec3::NEG_X;
+        }
+        session.hold(&[KeyCode::KeyW, KeyCode::KeyC], 6.0);
+        assert!(session.me().vel.normalize().dot(DVec3::X) > 0.9);
+        assert!(
+            session.me().forward().dot(DVec3::X) > 0.5,
+            "turned with the view"
+        );
+    }
+
+    #[test]
+    fn a_double_press_keeps_the_drive_on_until_told_otherwise() {
+        let mut session = Session::new(ShipClass::Equinox);
+        session.look_along(Vec3::X);
+        session.hold(&[KeyCode::KeyW], 0.1);
+        session.hold(&[], 0.05);
+        session.hold(&[KeyCode::KeyW], 0.1);
+        session.hold(&[], 4.0);
+        // Looking elsewhere changes nothing now.
+        session.look_along(Vec3::Y);
+        let before = session.me().vel.dot(DVec3::X);
+        session.hold(&[], 6.0);
+        assert!(session.me().vel.dot(DVec3::X) > before + 50.0);
+        session.hold(&[KeyCode::KeyX], 0.1);
+        assert!(!session.0.resource::<Helm>().cruise);
+    }
+
+    #[test]
+    fn x_brings_the_ship_to_rest() {
+        for class in [ShipClass::Dagger, ShipClass::Solstice] {
+            let mut session = Session::new(class);
+            assert!(session.me().vel.length() > 50.0);
+            session.hold(&[KeyCode::KeyX], 0.1);
+            session.hold(&[], 45.0);
+            assert!(
+                session.me().vel.length() < 2.0,
+                "{class:?} at {}",
+                session.me().vel
+            );
+        }
+    }
+
+    #[test]
+    fn e_flies_to_the_point_in_sight_and_parks() {
+        let mut session = Session::new(ShipClass::Stiletto);
+        session.look_along(Vec3::Y);
+        let goal = session.me().pos + DVec3::Y * 4_000.0;
+        session.hold(&[KeyCode::KeyE], 0.1);
+        session.hold(&[], 70.0);
+        assert!(session.me().pos.distance(goal) < 250.0);
+        assert!(session.me().vel.length() < 3.0);
+        assert_eq!(session.0.resource::<Helm>().assist, Assist::Stop);
+    }
+
+    #[test]
+    fn s_flips_and_burns_backwards() {
         let mut session = Session::new(ShipClass::Equinox);
         let ahead = session.me().forward();
         let start = session.me().vel;
-        session.hold(&[KeyCode::KeyS], 0.8);
+        session.hold(&[KeyCode::KeyS], 0.6);
         assert!(session.me().burn <= 0.0, "burning before the flip is done");
         session.hold(&[KeyCode::KeyS], 14.0);
         let gained = session.me().vel - start;

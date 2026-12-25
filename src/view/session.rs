@@ -75,11 +75,16 @@ fn shifted_rate(rate: f64, shift: i8) -> f64 {
 fn hold_cursor(
     game: Res<Game>,
     options: Res<super::Options>,
+    chart: Res<super::chart::Chart>,
     window: Single<(&Window, &mut CursorOptions), With<PrimaryWindow>>,
 ) {
     let (window, mut cursor) = window.into_inner();
-    let held =
-        window.focused && !options.demo && !options.tour && !game.hold.menu && !game.reported;
+    let held = window.focused
+        && !options.demo
+        && !options.tour
+        && !game.hold.menu
+        && !game.reported
+        && !chart.open;
     if cursor.visible == held {
         grab(&mut cursor, held);
     }
