@@ -4,11 +4,13 @@
 use super::camera::concerns_player;
 use super::game::{Game, Screen, step_battle};
 use super::noise::hash;
+use super::settings::Settings;
 use crate::sim::Event;
 use crate::sim::damage::Weapon;
 use crate::sim::ship::Core;
 use bevy::audio::{AudioSource, PlaybackMode, Volume};
 use bevy::prelude::*;
+use bevy::ui_widgets::Activate;
 use std::f32::consts::TAU;
 
 const RATE: u32 = 32_000;
@@ -26,6 +28,17 @@ struct Sounds {
     rumble: Handle<AudioSource>,
     thruster: Handle<AudioSource>,
     drone: Handle<AudioSource>,
+    pulse: Handle<AudioSource>,
+    drums: Handle<AudioSource>,
+    click: Handle<AudioSource>,
+}
+
+/// Parts of the score, brought in as the fight heats up.
+#[derive(Component)]
+enum Layer {
+    Calm,
+    Tension,
+    Combat,
 }
 
 #[derive(Component)]
@@ -49,7 +62,9 @@ impl Plugin for SoundPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Cues>()
             .add_systems(PreStartup, synthesize)
-            .add_systems(Startup, start_ambience)
+            .add_systems(Startup, start_music)
+            .add_systems(Update, mix_music)
+            .add_observer(click)
             .add_systems(OnEnter(Screen::Battle), start_loops)
             .add_systems(
                 Update,
@@ -216,6 +231,43 @@ fn rumble_sound() -> AudioSource {
     })
 }
 
+/// Seconds per beat; the 24 s loop holds exactly 48 of them.
+const BEAT: f32 = 0.5;
+
+/// Low repeated figure in A minor, eight beats long, under a slow swell.
+fn pulse_music() -> AudioSource {
+    const FIGURE: [f32; 16] = [
+        55.0, 55.0, 82.41, 55.0, 65.41, 55.0, 82.41, 73.42, 55.0, 55.0, 82.41, 55.0, 98.0, 82.41,
+        73.42, 65.41,
+    ];
+    hull_borne(24.0, 900.0, true, |t, _| {
+        let step = (t / (BEAT * 0.5)) as usize;
+        let since = t - step as f32 * BEAT * 0.5;
+        let pitch = FIGURE[step % FIGURE.len()] * 2.0;
+        let pluck = (tone(t, pitch) + 0.45 * tone(t, pitch * 2.0) + 0.2 * tone(t, pitch * 3.0))
+            * (-since * 7.5).exp();
+        let swell = 0.75 + 0.25 * (t / 12.0 * TAU).sin();
+        pluck * swell * (since * 220.0).min(1.0)
+    })
+}
+
+/// Heavy hits every other beat with lighter ones between, never quite the same twice.
+fn drum_music() -> AudioSource {
+    hull_borne(24.0, 1600.0, true, |t, i| {
+        let step = (t / (BEAT * 0.5)) as i32;
+        let since = t - step as f32 * BEAT * 0.5;
+        let accent = match step % 16 {
+            0 | 10 => 1.0,
+            6 | 13 => 0.6,
+            _ if hash(step, 4, 77) > 0.72 => 0.28,
+            _ => 0.0,
+        };
+        let skin = drop(since, 150.0, 46.0, 26.0) * (-since * 8.0).exp();
+        let slap = noise(i, 5, 78) * (-since * 42.0).exp() * 0.5;
+        (skin + slap) * accent
+    })
+}
+
 /// Cold gas rushing through the thruster pods.
 fn thruster_sound() -> AudioSource {
     hull_borne(2.0, 1100.0, true, |_, i| {
@@ -223,52 +275,162 @@ fn thruster_sound() -> AudioSource {
     })
 }
 
+/// Every sound of the game, rendered on as many cores as there are.
+pub fn render_all() -> Vec<AudioSource> {
+    let recipes: [fn() -> AudioSource; 14] = [
+        // pdc
+        || pdc_sound(),
+        // rail
+        || rail_sound(),
+        // launch
+        || launch_sound(),
+        // ping
+        || {
+            hull_borne(0.4, 1500.0, false, |t, i| {
+                let plate = tone(t, 310.0) + 0.5 * tone(t, 487.0);
+                plate * (-t * 26.0).exp() * 0.5 + noise(i, 5, 6) * (-t * 60.0).exp()
+            })
+        },
+        // slam
+        || slam_sound(),
+        // boom
+        || boom_sound(),
+        // thruster
+        || thruster_sound(),
+        // warning
+        || {
+            render(0.42, move |t, _| {
+                let gate = if t < 0.16 || (0.22..0.38).contains(&t) {
+                    1.0
+                } else {
+                    0.0
+                };
+                (tone(t, 830.0) + 0.3 * tone(t, 1660.0)) * gate * 0.28
+            })
+        },
+        // alarm
+        || {
+            render(1.0, move |t, _| {
+                let pitch = if t < 0.5 { 540.0 } else { 405.0 };
+                (tone(t, pitch) + 0.35 * tone(t, pitch * 3.0)) * 0.25
+            })
+        },
+        // rumble
+        || rumble_sound(),
+        // pulse
+        || pulse_music(),
+        // drums
+        || drum_music(),
+        // click
+        || render(0.05, |t, _| tone(t, 1250.0) * (-t * 110.0).exp() * 0.5),
+        // drone
+        || {
+            render(24.0, move |t, i| {
+                // Every partial completes whole cycles in 24 s.
+                let slow =
+                    |cycles: f32, phase: f32| (t / 24.0 * cycles * TAU + phase).sin() * 0.5 + 0.5;
+                let low = tone(t, 55.0) * 0.30 + tone(t, 55.125) * 0.22;
+                let fifth = tone(t, 82.5) * 0.17 * slow(1.0, 0.0);
+                let third = tone(t, 130.75) * 0.08 * slow(2.0, 1.9);
+                let high = tone(t, 220.25) * 0.035 * slow(3.0, 4.0);
+                let air = looped_noise(i, 400, 1920, 12) * 0.09 * slow(1.0, 2.5);
+                (low + fifth + third + high + air) * 0.8
+            })
+        },
+    ];
+    std::thread::scope(|scope| {
+        let jobs = recipes.map(|recipe| scope.spawn(recipe));
+        jobs.into_iter().filter_map(|job| job.join().ok()).collect()
+    })
+}
+
 fn synthesize(mut commands: Commands, mut sounds: ResMut<Assets<AudioSource>>) {
-    let mut add = |source| sounds.add(source);
+    let mut ready = render_all().into_iter().map(|source| sounds.add(source));
+    // Same order as the recipes in `render_all`.
+    let mut next = || ready.next().unwrap_or_default();
     commands.insert_resource(Sounds {
-        pdc: add(pdc_sound()),
-        rail: add(rail_sound()),
-        launch: add(launch_sound()),
-        ping: add(hull_borne(0.4, 1500.0, false, |t, i| {
-            let plate = tone(t, 310.0) + 0.5 * tone(t, 487.0);
-            plate * (-t * 26.0).exp() * 0.5 + noise(i, 5, 6) * (-t * 60.0).exp()
-        })),
-        slam: add(slam_sound()),
-        boom: add(boom_sound()),
-        thruster: add(thruster_sound()),
-        warning: add(render(0.42, move |t, _| {
-            let gate = if t < 0.16 || (0.22..0.38).contains(&t) {
-                1.0
-            } else {
-                0.0
-            };
-            (tone(t, 830.0) + 0.3 * tone(t, 1660.0)) * gate * 0.28
-        })),
-        alarm: add(render(1.0, move |t, _| {
-            let pitch = if t < 0.5 { 540.0 } else { 405.0 };
-            (tone(t, pitch) + 0.35 * tone(t, pitch * 3.0)) * 0.25
-        })),
-        rumble: add(rumble_sound()),
-        drone: add(render(24.0, move |t, i| {
-            // Every partial completes whole cycles in 24 s.
-            let slow =
-                |cycles: f32, phase: f32| (t / 24.0 * cycles * TAU + phase).sin() * 0.5 + 0.5;
-            let low = tone(t, 55.0) * 0.30 + tone(t, 55.125) * 0.22;
-            let fifth = tone(t, 82.5) * 0.17 * slow(1.0, 0.0);
-            let third = tone(t, 130.75) * 0.08 * slow(2.0, 1.9);
-            let high = tone(t, 220.25) * 0.035 * slow(3.0, 4.0);
-            let air = looped_noise(i, 400, 1920, 12) * 0.09 * slow(1.0, 2.5);
-            (low + fifth + third + high + air) * 0.8
-        })),
+        pdc: next(),
+        rail: next(),
+        launch: next(),
+        ping: next(),
+        slam: next(),
+        boom: next(),
+        thruster: next(),
+        warning: next(),
+        alarm: next(),
+        rumble: next(),
+        pulse: next(),
+        drums: next(),
+        click: next(),
+        drone: next(),
     });
 }
 
-fn start_ambience(mut commands: Commands, sounds: Res<Sounds>) {
+/// All layers play in lockstep from the start; only their volumes change.
+fn start_music(mut commands: Commands, sounds: Res<Sounds>) {
+    for (layer, source) in [
+        (Layer::Calm, &sounds.drone),
+        (Layer::Tension, &sounds.pulse),
+        (Layer::Combat, &sounds.drums),
+    ] {
+        commands.spawn((
+            layer,
+            AudioPlayer(source.clone()),
+            PlaybackSettings {
+                mode: PlaybackMode::Loop,
+                volume: Volume::Linear(0.0),
+                ..default()
+            },
+        ));
+    }
+}
+
+/// 0 is a quiet drift, 1 is the worst moment of the battle.
+fn intensity(game: &Game) -> f32 {
+    let me = game.watched();
+    if game.verdict.is_some() || me.destroyed {
+        return 0.0;
+    }
+    let range = game.battle.pursuit(me.id) as f32;
+    let near = 1.0 - ((range - 3_000.0) / 14_000.0).clamp(0.0, 1.0);
+    let inbound = game.battle.inbound(me.id).len() as f32 * 0.16;
+    let hurt = if matches!(me.core, Core::Breaching(_)) {
+        0.5
+    } else {
+        0.0
+    };
+    (near * 0.65 + inbound + hurt).min(1.0)
+}
+
+fn mix_music(
+    game: Option<Res<Game>>,
+    settings: Res<Settings>,
+    time: Res<Time>,
+    mut layers: Query<(&Layer, &mut AudioSink)>,
+) {
+    let heat = game.as_ref().map_or(0.0, |game| intensity(game));
+    let hushed = game.as_ref().is_some_and(|game| game.paused);
+    for (layer, mut sink) in &mut layers {
+        let level = match layer {
+            Layer::Calm => 0.30 - 0.10 * heat,
+            Layer::Tension => ((heat - 0.12) * 1.6).clamp(0.0, 1.0) * 0.26,
+            Layer::Combat => ((heat - 0.45) * 2.2).clamp(0.0, 1.0) * 0.34,
+        };
+        let wanted = level * settings.music_volume() * if hushed { 0.4 } else { 1.0 };
+        let current = sink.volume().to_linear();
+        // Rise in a couple of seconds, fall back slowly.
+        let pace = if wanted > current { 0.9 } else { 0.35 };
+        let ease = (time.delta_secs() * pace).min(1.0);
+        sink.set_volume(Volume::Linear(current + (wanted - current) * ease));
+    }
+}
+
+fn click(_: On<Activate>, mut commands: Commands, sounds: Res<Sounds>, settings: Res<Settings>) {
     commands.spawn((
-        AudioPlayer(sounds.drone.clone()),
+        AudioPlayer(sounds.click.clone()),
         PlaybackSettings {
-            mode: PlaybackMode::Loop,
-            volume: Volume::Linear(0.22),
+            mode: PlaybackMode::Despawn,
+            volume: Volume::Linear(0.35 * settings.effects_volume()),
             ..default()
         },
     ));
@@ -297,6 +459,7 @@ fn play_events(
     mut commands: Commands,
     time: Res<Time>,
     game: Res<Game>,
+    settings: Res<Settings>,
     sounds: Res<Sounds>,
     mut cues: ResMut<Cues>,
 ) {
@@ -312,7 +475,7 @@ fn play_events(
             AudioPlayer(source.clone()),
             PlaybackSettings {
                 mode: PlaybackMode::Despawn,
-                volume: Volume::Linear(volume),
+                volume: Volume::Linear(volume * settings.effects_volume()),
                 ..default()
             },
         ));
@@ -340,7 +503,13 @@ fn play_events(
                 play(&sounds.boom, 0.7);
             }
             Event::ShipDestroyed { .. } => play(&sounds.boom, 1.0),
-            Event::Detonation { .. }
+            Event::Collision { speed, .. } => {
+                play(&sounds.slam, (*speed as f32 / 60.0).clamp(0.3, 1.0));
+            }
+            Event::Reinforcements { .. } | Event::Wave { .. } => play(&sounds.warning, 0.5),
+            Event::RockHit { .. }
+            | Event::Defeated { .. }
+            | Event::Detonation { .. }
             | Event::TorpedoKilled { .. }
             | Event::ModuleDamaged { .. }
             | Event::ModuleRepaired { .. }
@@ -368,7 +537,12 @@ fn play_events(
     }
 }
 
-fn mix_loops(game: Res<Game>, time: Res<Time>, mut loops: Query<(&Loop, &mut AudioSink)>) {
+fn mix_loops(
+    game: Res<Game>,
+    settings: Res<Settings>,
+    time: Res<Time>,
+    mut loops: Query<(&Loop, &mut AudioSink)>,
+) {
     let me = game.me();
     let quiet = game.paused || me.destroyed;
     for (kind, mut sink) in &mut loops {
@@ -388,6 +562,7 @@ fn mix_loops(game: Res<Game>, time: Res<Time>, mut loops: Query<(&Loop, &mut Aud
                 }
             }
         };
+        let wanted = wanted * settings.effects_volume();
         let current = sink.volume().to_linear();
         let ease = (time.delta_secs() * 14.0).min(1.0);
         sink.set_volume(Volume::Linear(current + (wanted - current) * ease));
