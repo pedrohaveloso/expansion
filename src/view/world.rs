@@ -79,6 +79,7 @@ pub struct Palette {
     pub flag_materials: [Handle<StandardMaterial>; 3],
     pub sprites_add: Handle<StandardMaterial>,
     pub sprites_blend: Handle<StandardMaterial>,
+    pub rock: Handle<StandardMaterial>,
     planets: [Handle<StandardMaterial>; 3],
     ring: Handle<StandardMaterial>,
 }
@@ -122,15 +123,17 @@ fn load_palette(
     commands.insert_resource(ShaderKeeper { _shader: shader });
 
     // Painting takes a while; every texture is independent, so use all cores.
-    let (hulls, machinery, flags, planets) = std::thread::scope(|scope| {
+    let (hulls, machinery, rock, flags, planets) = std::thread::scope(|scope| {
         let hulls = Faction::ALL.map(|f| scope.spawn(move || textures::hull_surface(f)));
         let flags = Faction::ALL.map(|f| scope.spawn(move || textures::flag(f)));
         let planets = [Planet::Saturn, Planet::Venus, Planet::Moon]
             .map(|p| scope.spawn(move || textures::planet(p)));
         let machinery = scope.spawn(textures::machinery_surface);
+        let rock = scope.spawn(textures::rock_surface);
         (
             hulls.map(|job| job.join().ok()),
             machinery.join().ok(),
+            rock.join().ok(),
             flags.map(|job| job.join().ok()),
             planets.map(|job| job.join().ok()),
         )
@@ -151,6 +154,7 @@ fn load_palette(
     };
     let hull = hulls.map(|maps| surface(maps, 0.45));
     let machinery = surface(machinery, 0.5);
+    let rock = surface(rock, 0.2);
     let icons = Icon::ALL.map(|icon| images.add(textures::icon(icon)));
     let flags = flags.map(|image| images.add(image.unwrap_or_default()));
     let flag_materials = flags.clone().map(|texture| {
@@ -210,6 +214,7 @@ fn load_palette(
         flag_materials,
         sprites_add,
         sprites_blend,
+        rock,
         planets,
         ring,
     });

@@ -235,6 +235,11 @@ fn clear(mut fx: ResMut<Fx>) {
     *fx = Fx::default();
 }
 
+/// Away from the middle of the field; rocks have no better idea of "out" to offer here.
+fn fx_up(pos: &DVec3) -> DVec3 {
+    pos.normalize_or(DVec3::Y)
+}
+
 /// Turns simulation events into effects.
 fn react(
     mut commands: Commands,
@@ -297,8 +302,8 @@ fn react(
                 fx.explosion(game.on_screen(*pos, *vel), *vel, 7.0);
             }
             Event::Detonation { pos, vel } => {
-                fx.explosion(*pos, *vel * 0.2 + game.me().vel * 0.8, 20.0);
-                let distance = pos.distance(game.me().pos) as f32;
+                fx.explosion(*pos, *vel * 0.2 + game.watched().vel * 0.8, 20.0);
+                let distance = pos.distance(game.watched().pos) as f32;
                 shake.add((260.0 / distance.max(60.0)).min(2.2));
             }
             Event::Impact { ship, impact, .. } => {
@@ -345,7 +350,54 @@ fn react(
                     Look::Glow,
                 );
             }
-            Event::DecoyDropped { .. }
+            Event::RockHit { pos, weapon } => {
+                let (count, speed, size) = match weapon {
+                    Weapon::Slug => (60, 260.0, 26.0),
+                    Weapon::Pdc | Weapon::Torpedo | Weapon::Fragment => (2, 60.0, 3.0),
+                };
+                let still = DVec3::ZERO;
+                fx.sparks(
+                    *pos,
+                    still,
+                    fx_up(pos),
+                    count,
+                    speed,
+                    Vec3::new(1.0, 0.72, 0.42) * 5.0,
+                );
+                let dust = Vec3::new(0.52, 0.47, 0.42);
+                fx.puff(
+                    *pos,
+                    still,
+                    [size * 0.4, size * 2.0],
+                    2.6,
+                    dust,
+                    Look::Smoke,
+                );
+            }
+            Event::Collision { ship, speed } => {
+                let hull = game.battle.ship(*ship);
+                let at = game.on_screen(hull.pos, hull.vel);
+                for _ in 0..12 {
+                    let offset = fx.direction() * hull.spec.length * 0.2;
+                    let push = fx.direction() * 20.0;
+                    let dust = Vec3::new(0.62, 0.58, 0.54);
+                    fx.puff(
+                        at + offset,
+                        hull.vel + push,
+                        [3.0, 16.0],
+                        2.4,
+                        dust,
+                        Look::Smoke,
+                    );
+                }
+                if *ship == game.player {
+                    shake.add((*speed as f32 / 40.0).clamp(0.4, 2.6));
+                }
+            }
+            Event::Defeated { .. }
+            | Event::Reinforcements { .. }
+            | Event::Wave { .. }
+            | Event::DecoyDropped { .. }
             | Event::ModuleDamaged { .. }
             | Event::ModuleRepaired { .. }
             | Event::CrewHurt { .. }
@@ -447,12 +499,12 @@ fn show_impact(
     }
 }
 
-fn simulate(time: Res<Time>, game: Res<Game>, mut fx: ResMut<Fx>) {
+fn simulate(game: Res<Game>, mut fx: ResMut<Fx>) {
     if game.paused {
         return;
     }
     let fx = &mut *fx;
-    let dt = time.delta_secs();
+    let dt = game.frame_time;
     let step = f64::from(dt);
     fx.particles.retain_mut(|p| {
         p.age += dt;
@@ -660,7 +712,7 @@ fn draw(
                 beacon.ribbon([a, b], sides, color.extend(1.0));
             }
         };
-        let my_velocity = game.me().vel;
+        let my_velocity = game.watched().vel;
         for round in &game.battle.rounds {
             let owner = game.battle.ship(round.owner);
             let head = game.place(game.blend(round.prev_pos, round.pos));
@@ -822,7 +874,7 @@ fn draw(
 /// without it a drifting ship looks parked.
 fn dust(game: &Game, view: &Transform, add: &mut SpriteBatch) {
     const CELL: f64 = 420.0;
-    let velocity = game.me().vel;
+    let velocity = game.watched().vel;
     let speed = velocity.length() as f32;
     if speed < 5.0 {
         return;

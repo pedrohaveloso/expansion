@@ -429,7 +429,7 @@ fn replay(
     if !game.paused {
         cam.age += time.delta_secs();
     }
-    let active = cam.age < SHOW_SECONDS;
+    let active = cam.age < SHOW_SECONDS && !game.reported;
     camera.is_active = active;
     panel.set_if_neq(if active {
         Visibility::Inherited

@@ -1,20 +1,23 @@
 //! Battle interface: markers over the world, ship status, weapons, target and event log.
 
 use super::camera::{Assist, Helm, MainCamera, TelescopeImage, Trigger, concerns_player};
-use super::game::{Game, Screen, step_battle};
+use super::game::{Game, Mode, Screen, step_battle};
 use super::textures::Icon;
 use super::ui::{
     BAD, DIM, FOE, FRIEND, Fonts, GOOD, LINE, PANEL, TEXT, WARN, distance, set_text, speed,
 };
 use super::world::Palette;
+use crate::sim::ai::Order;
 use crate::sim::math::{G, lead_direction};
+use crate::sim::mission::{Fate, Objective};
 use crate::sim::ordnance::{PDC_SPEED, rail_solution};
-use crate::sim::ship::{Core, Health, ModuleState, PdcMode, Ship};
+use crate::sim::ship::{Core, Health, ModuleState, PdcMode, RepairFocus, Ship};
 use crate::sim::spec::ModuleKind;
-use crate::sim::{Event, ShipId, Verdict};
+use crate::sim::{Battle, ESCAPE_RANGE, Event, Loss, ShipId, Verdict};
 use bevy::prelude::*;
 
 const TORPEDO_MARKERS: usize = 32;
+const SHIP_MARKERS: usize = 28;
 const LOG_LINES: usize = 7;
 const SCHEMATIC: Vec2 = Vec2::new(300.0, 128.0);
 
@@ -38,6 +41,9 @@ enum Readout {
     Flight,
     Assist,
     Paused,
+    Objective,
+    Rate,
+    Orders,
     Target,
     TargetState,
     Crew,
@@ -83,10 +89,10 @@ struct ModuleBox(usize);
 struct CrewDot(usize);
 
 #[derive(Component)]
-struct HelpPanel;
+struct HudRoot;
 
 #[derive(Component)]
-struct VerdictPanel;
+struct HelpPanel;
 
 #[derive(Component)]
 struct TelescopePanel;
@@ -155,11 +161,12 @@ fn spawn_hud(
                 height: percent(100),
                 ..default()
             },
+            HudRoot,
             Pickable::IGNORE,
             DespawnOnExit(Screen::Battle),
         ))
         .with_children(|root| {
-            spawn_markers(root, f, &game);
+            spawn_markers(root, f);
             spawn_status(root, f, me);
             spawn_weapons(root, f, &palette.icons, me);
             spawn_target(root, f, &telescope);
@@ -190,6 +197,20 @@ fn spawn_hud(
             root.spawn(Node {
                 position_type: PositionType::Absolute,
                 width: percent(100),
+                top: px(20),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: px(5),
+                ..default()
+            })
+            .with_children(|column| {
+                column.spawn((f.bold("", 16.0, TEXT), Readout::Objective));
+                column.spawn((f.text("", 13.0, DIM), Readout::Orders));
+                column.spawn((f.bold("", 14.0, WARN), Readout::Rate));
+            });
+            root.spawn(Node {
+                position_type: PositionType::Absolute,
+                width: percent(100),
                 top: percent(40),
                 justify_content: JustifyContent::Center,
                 ..default()
@@ -198,11 +219,12 @@ fn spawn_hud(
                 row.spawn((f.bold("", 26.0, WARN), Readout::Paused));
             });
             spawn_help(root, f);
-            spawn_verdict(root, f);
+            spawn_notice(root, f);
+            super::radar::spawn(root, f);
         });
 }
 
-fn spawn_markers(root: &mut ChildSpawnerCommands, f: &Fonts, game: &Game) {
+fn spawn_markers(root: &mut ChildSpawnerCommands, f: &Fonts) {
     let mut marker = |kind: Marker, size: f32, border: f32, color: Color, radius: BorderRadius| {
         root.spawn((
             kind,
@@ -238,12 +260,8 @@ fn spawn_markers(root: &mut ChildSpawnerCommands, f: &Fonts, game: &Game) {
             ));
         });
     };
-    let me = game.me();
-    for (index, ship) in game.battle.ships.iter().enumerate() {
-        if ship.id != me.id {
-            let color = if ship.team == me.team { FRIEND } else { FOE };
-            marker(Marker::Ship(index), 30.0, 1.5, color, BorderRadius::ZERO);
-        }
+    for slot in 0..SHIP_MARKERS {
+        marker(Marker::Ship(slot), 30.0, 1.5, FOE, BorderRadius::ZERO);
     }
     for slot in 0..TORPEDO_MARKERS {
         marker(Marker::Torpedo(slot), 9.0, 2.0, WARN, BorderRadius::ZERO);
@@ -442,7 +460,14 @@ fn spawn_weapons(
     })
     .with_children(|column| {
         column.spawn((f.bold("", 14.0, GOOD), Readout::Assist));
-        column.spawn((f.text("", 14.0, TEXT), Readout::Flight));
+        column.spawn((
+            Node {
+                padding: UiRect::axes(px(12), px(4)),
+                ..default()
+            },
+            BackgroundColor(PANEL),
+            children![(f.text("", 14.0, TEXT), Readout::Flight)],
+        ));
         column
             .spawn(Node {
                 column_gap: px(6),
@@ -796,7 +821,7 @@ fn spawn_target(root: &mut ChildSpawnerCommands, f: &Fonts, telescope: &Telescop
     });
 }
 
-const HELP: [(&str, &str); 17] = [
+const HELP: [(&str, &str); 22] = [
     ("Mouse", "olhar em volta (a nave não gira)"),
     ("W", "virar para onde você olha e acelerar"),
     ("S", "virar ao contrário e acelerar para trás"),
@@ -807,12 +832,17 @@ const HELP: [(&str, &str); 17] = [
     ("F", "manter o nariz na solução de tiro"),
     ("1 2 3 e clique", "railgun, canhões, torpedos"),
     ("G", "lançar torpedos direto"),
+    ("H", "escolher o sistema a atingir"),
     ("R", "modo dos canhões automáticos"),
     ("V", "soltar iscas"),
+    ("N", "prioridade dos reparos"),
+    ("J", "recuar da batalha"),
     ("Botão direito", "mira telescópica (roda ajusta o zoom)"),
     ("T / Tab", "próximo alvo, alvo na mira"),
     ("L / K", "radiadores, pressurizar a cabine"),
     ("B", "ejetar o reator em falha"),
+    ("Enter", "pausa tática"),
+    (", e .", "tempo mais lento ou mais rápido"),
     ("Q E  P  Esc  F1", "rolar, automático, menu, esta ajuda"),
 ];
 
@@ -847,24 +877,19 @@ fn spawn_help(root: &mut ChildSpawnerCommands, f: &Fonts) {
     });
 }
 
-fn spawn_verdict(root: &mut ChildSpawnerCommands, f: &Fonts) {
-    root.spawn((
-        VerdictPanel,
-        Visibility::Hidden,
-        Node {
-            position_type: PositionType::Absolute,
-            width: percent(100),
-            top: percent(26),
-            flex_direction: FlexDirection::Column,
-            align_items: AlignItems::Center,
-            row_gap: px(10),
-            ..default()
-        },
-    ))
+fn spawn_notice(root: &mut ChildSpawnerCommands, f: &Fonts) {
+    root.spawn(Node {
+        position_type: PositionType::Absolute,
+        width: percent(100),
+        top: percent(24),
+        flex_direction: FlexDirection::Column,
+        align_items: AlignItems::Center,
+        row_gap: px(8),
+        ..default()
+    })
     .with_children(|column| {
-        column.spawn((f.bold("", 44.0, TEXT), Readout::Verdict));
+        column.spawn((f.bold("", 40.0, TEXT), Readout::Verdict));
         column.spawn((f.text("", 16.0, TEXT), Readout::VerdictDetail));
-        column.spawn(f.text("Enter: nova batalha     Esc: menu", 15.0, DIM));
     });
 }
 
@@ -909,6 +934,9 @@ fn write_log(
 ) {
     for event in &game.events {
         let mine = concerns_player(&game, event);
+        if !mine && is_noise(&game, event) {
+            continue;
+        }
         if let Some((text, color)) = describe(&game, event, mine) {
             log.0.push((text, color, 0.0));
         }
@@ -932,6 +960,124 @@ fn write_log(
             color.set_if_neq(TextColor(tint));
         }
     }
+}
+
+/// Damage to ships nobody is looking at would drown everything else.
+fn is_noise(game: &Game, event: &Event) -> bool {
+    match event {
+        Event::ModuleDamaged { ship, state, .. } => {
+            game.target != Some(*ship) || *state != ModuleState::Destroyed
+        }
+        _ => false,
+    }
+}
+
+/// Large message in the middle of the screen, with a line of explanation.
+fn notice(game: &Game) -> (String, String) {
+    let me = game.me();
+    if let Some(verdict) = game.verdict {
+        if game.mode == Mode::Survival {
+            return ("Fim da linha".into(), String::new());
+        }
+        let title = match verdict {
+            Verdict::Won(team) if team == me.team => "Vitória",
+            Verdict::Won(_) => "Derrota",
+            Verdict::Draw | Verdict::Ongoing => "Ninguém restou",
+        };
+        return (title.into(), String::new());
+    }
+    if !game.is_out() {
+        return Default::default();
+    }
+    let title = if me.withdrawn {
+        "Você deixou a batalha"
+    } else if me.destroyed {
+        "Nave perdida"
+    } else {
+        "Nave fora de combate"
+    };
+    let watching = &game.watched().name;
+    (
+        title.into(),
+        format!("Acompanhando {watching}. Tab troca de nave, Enter encerra"),
+    )
+}
+
+/// Current goal and how it stands, in one line.
+fn objective(battle: &Battle, me: &Ship) -> String {
+    let left = |until: f64| {
+        let seconds = (until - battle.time).max(0.0).ceil() as u32;
+        format!("{}:{:02}", seconds / 60, seconds % 60)
+    };
+    match &battle.objective {
+        Objective::Annihilate => {
+            let foes = battle
+                .ships
+                .iter()
+                .filter(|ship| ship.team != me.team && ship.is_effective())
+                .count();
+            format!("Tire de ação as naves inimigas: {foes} restantes")
+        }
+        Objective::Destroy(target) => {
+            let prey = battle.ship(*target);
+            if prey.spec.is_civilian() {
+                let gap = battle.pursuit(*target);
+                format!(
+                    "Impeça a fuga de {}: {} de {}",
+                    prey.name,
+                    distance(gap),
+                    distance(ESCAPE_RANGE)
+                )
+            } else {
+                format!("Tire {} de ação", prey.name)
+            }
+        }
+        Objective::Protect { wards, until } => {
+            let safe = wards
+                .iter()
+                .filter(|ward| battle.ship(**ward).is_effective() || battle.ship(**ward).withdrawn)
+                .count();
+            format!(
+                "Proteja o comboio: {}, {safe} de {} cargueiros",
+                left(*until),
+                wards.len()
+            )
+        }
+        Objective::Practice => String::new(),
+        Objective::Escape => format!(
+            "Fuja: {} de {} do inimigo mais próximo",
+            distance(battle.pursuit(me.id).min(ESCAPE_RANGE)),
+            distance(ESCAPE_RANGE)
+        ),
+        Objective::Survive { until } => format!("Resista: {}", left(*until)),
+        Objective::Endless => match battle.director.wave {
+            0 => "Prepare-se: a primeira onda está chegando".into(),
+            wave => format!("Onda {wave}"),
+        },
+    }
+}
+
+/// Squadron size and standing order; empty when flying alone.
+fn orders(game: &Game, helm: &Helm) -> String {
+    let me = game.me();
+    let wing = game
+        .battle
+        .ships
+        .iter()
+        .filter(|ship| ship.team == me.team && ship.id != me.id)
+        .filter(|ship| ship.is_effective() && !ship.spec.is_civilian())
+        .count();
+    if wing == 0 {
+        return String::new();
+    }
+    let order = match helm.order {
+        Order::Free => "agir livremente".to_string(),
+        Order::Focus(target) => format!("atacar {}", game.battle.ship(target).name),
+        Order::Cover(_) => "cobrir nossa nave".into(),
+        Order::Withdraw => "recuar".into(),
+        Order::Transit(_) => "seguir viagem".into(),
+    };
+    format!("Esquadra ({wing}): {order}     F5 livre  F6 meu alvo  F7 me cobrir  F8 recuar")
 }
 
 fn describe(game: &Game, event: &Event, mine: bool) -> Option<(String, Color)> {
@@ -969,13 +1115,19 @@ fn describe(game: &Game, event: &Event, mine: bool) -> Option<(String, Color)> {
             ),
             GOOD,
         ),
-        Event::CrewHurt { ship, role, health } if mine => {
-            let verb = if *health == Health::Dead {
-                "morto"
+        Event::CrewHurt {
+            ship,
+            member,
+            role,
+            health,
+        } if mine => {
+            let name = &game.battle.ship(*ship).crew[*member].name;
+            let post = role.department();
+            if *health == Health::Dead {
+                (format!("Perdemos {name} ({post})"), BAD)
             } else {
-                "ferido"
-            };
-            (format!("{}{} {verb}", who(ship), role.name()), BAD)
+                (format!("{name} ({post}) com ferimentos"), WARN)
+            }
         }
         Event::HelmRelieved { .. } if mine => ("Outro tripulante assumiu o leme".into(), WARN),
         Event::FireStarted { ship, module } if mine => {
@@ -988,10 +1140,10 @@ fn describe(game: &Game, event: &Event, mine: bool) -> Option<(String, Color)> {
         Event::CoreEjected { ship } => (format!("{}reator desligado", who(ship)), tone(WARN)),
         Event::ShipDestroyed { ship, cause } => {
             let name = &game.battle.ship(*ship).name;
-            let reason = if *cause == ModuleKind::Magazine {
-                "paiol detonou"
-            } else {
-                "reator explodiu"
+            let reason = match cause {
+                Loss::Magazine => "paiol detonou",
+                Loss::Reactor => "reator explodiu",
+                Loss::Collision => "colisão",
             };
             (format!("{name} destruída: {reason}"), TEXT)
         }
@@ -1003,6 +1155,28 @@ fn describe(game: &Game, event: &Event, mine: bool) -> Option<(String, Color)> {
                 return None;
             }
         }
+        Event::Collision { speed, .. } if mine => (format!("Colisão a {speed:.0} m/s"), BAD),
+        Event::Defeated { ship, fate, .. } => {
+            let name = &game.battle.ship(*ship).name;
+            let text = match fate {
+                Fate::CrewLost => format!("{name}: ninguém responde a bordo"),
+                Fate::Disabled => format!("{name} à deriva"),
+                Fate::Withdrew => format!("{name} escapou"),
+                // The explosion already has its own line.
+                Fate::ReactorExploded | Fate::MagazineExploded | Fate::Collision => return None,
+            };
+            (text, TEXT)
+        }
+        Event::Reinforcements { team } => {
+            let ours = *team == game.me().team;
+            let text = if ours {
+                "Reforços chegando para nós"
+            } else {
+                "Reforços inimigos na área"
+            };
+            (text.into(), if ours { GOOD } else { WARN })
+        }
+        Event::Wave { number } => (format!("Onda {number}"), WARN),
         Event::ModuleRepaired { .. }
         | Event::CrewHurt { .. }
         | Event::HelmRelieved { .. }
@@ -1011,6 +1185,8 @@ fn describe(game: &Game, event: &Event, mine: bool) -> Option<(String, Color)> {
         | Event::TorpedoKilled { .. }
         | Event::Detonation { .. }
         | Event::DecoyDropped { .. }
+        | Event::RockHit { .. }
+        | Event::Collision { .. }
         | Event::Impact { .. } => return None,
     };
     Some(entry)
@@ -1049,6 +1225,8 @@ fn update_readouts(
             Readout::Assist => {
                 if game.demo {
                     "Piloto automático".into()
+                } else if me.controls.retreat {
+                    "Recuando: abra distância de todos os inimigos (J cancela)".into()
                 } else {
                     match helm.assist {
                         Assist::None => String::new(),
@@ -1057,8 +1235,11 @@ fn update_readouts(
                     }
                 }
             }
-            Readout::Paused if game.paused => "Pausado: clique na janela para voltar".into(),
-            Readout::Paused => String::new(),
+            Readout::Paused if game.hold.away => "Pausado: clique na janela para voltar".into(),
+            Readout::Paused if game.hold.loading => "Preparando as naves".into(),
+            Readout::Paused if game.hold.tactical => {
+                "Pausa tática: olhe, escolha alvos e dê ordens. Enter continua".into()
+            }
             Readout::Target => game.target.map_or(String::new(), |id| {
                 let ship = game.battle.ship(id);
                 format!("{}, {}", ship.name, ship.spec.name)
@@ -1069,27 +1250,32 @@ fn update_readouts(
             Readout::Crew => {
                 let count = |health| me.crew.iter().filter(|c| c.health == health).count();
                 format!(
-                    "Tripulação: {} aptos, {} feridos, {} mortos",
+                    "Tripulação: {} aptos, {} feridos, {} mortos\nN reparos: {}",
                     count(Health::Fit),
                     count(Health::Wounded),
-                    count(Health::Dead)
+                    count(Health::Dead),
+                    repair_name(me.controls.repair_focus)
                 )
             }
-            Readout::Verdict => match game.verdict {
-                Some(Verdict::Won(team)) if team == me.team => "Vitória".into(),
-                Some(Verdict::Won(_)) => "Derrota".into(),
-                Some(Verdict::Draw) => "Ninguém restou".into(),
-                Some(Verdict::Ongoing) | None if me.destroyed => "Nave perdida".into(),
-                Some(Verdict::Ongoing) | None => String::new(),
-            },
-            Readout::VerdictDetail => format!(
-                "{:.0} s de combate, {} de {} tripulantes vivos",
-                game.battle.time,
-                if me.destroyed { 0 } else { me.alive_crew() },
-                me.crew.len()
-            ),
+            Readout::Verdict => notice(&game).0,
+            Readout::VerdictDetail => notice(&game).1,
+            Readout::Objective => objective(&game.battle, me),
+            Readout::Rate if (game.rate - 1.0).abs() > 0.01 => {
+                format!("Tempo {}x", game.rate).replace('.', ",")
+            }
+            Readout::Paused | Readout::Rate => String::new(),
+            Readout::Orders => orders(&game, &helm),
         };
         set_text(&mut text, content);
+    }
+}
+
+fn repair_name(focus: RepairFocus) -> &'static str {
+    match focus {
+        RepairFocus::Balanced => "sem prioridade",
+        RepairFocus::Mobility => "motor e manobra",
+        RepairFocus::Weapons => "armas e sensores",
+        RepairFocus::Survival => "reator e tripulação",
     }
 }
 
@@ -1137,7 +1323,16 @@ fn target_state(me: &Ship, target: &Ship) -> String {
     let offset = target.pos - me.pos;
     let range = offset.length();
     let closing = (me.vel - target.vel).dot(offset) / range.max(1.0);
-    let mut lines = format!("{}, aproximação {}", distance(range), speed(closing));
+    let part = me
+        .controls
+        .aim_part
+        .map_or("centro da nave", ModuleKind::name);
+    let mut lines = format!(
+        "{}, aproximação {}\nH mira: {}",
+        distance(range),
+        speed(closing),
+        part.to_lowercase()
+    );
     let mut broken: Vec<&str> = Vec::new();
     for (module, spec) in target.modules.iter().zip(&target.spec.modules) {
         if matches!(
@@ -1250,30 +1445,12 @@ fn update_schematic(
 fn update_panels(
     game: Res<Game>,
     helm: Res<Helm>,
-    mut help: Single<
-        &mut Visibility,
-        (
-            With<HelpPanel>,
-            Without<VerdictPanel>,
-            Without<TelescopePanel>,
-        ),
-    >,
-    mut verdict: Single<
-        &mut Visibility,
-        (
-            With<VerdictPanel>,
-            Without<HelpPanel>,
-            Without<TelescopePanel>,
-        ),
-    >,
+    mut help: Single<&mut Visibility, (With<HelpPanel>, Without<TelescopePanel>, Without<HudRoot>)>,
     mut telescope: Single<
         &mut Visibility,
-        (
-            With<TelescopePanel>,
-            Without<HelpPanel>,
-            Without<VerdictPanel>,
-        ),
+        (With<TelescopePanel>, Without<HelpPanel>, Without<HudRoot>),
     >,
+    mut root: Single<&mut Visibility, (With<HudRoot>, Without<HelpPanel>, Without<TelescopePanel>)>,
 ) {
     let show = |on: bool| {
         if on {
@@ -1282,10 +1459,19 @@ fn update_panels(
             Visibility::Hidden
         }
     };
-    let over = game.verdict.is_some() || game.me().destroyed;
-    help.set_if_neq(show(helm.help && !over));
-    verdict.set_if_neq(show(over));
-    telescope.set_if_neq(show(game.target.is_some()));
+    // A lesson ends with the panel of the coach on screen, not with a report.
+    let covered = game.reported && !matches!(game.mode, Mode::Lesson(_));
+    root.set_if_neq(show(!covered));
+    help.set_if_neq(show(helm.help && !game.is_out()));
+    telescope.set_if_neq(show(game.target.is_some() && !game.is_out()));
+}
+
+/// Point near the edge of the screen in the direction of something out of view.
+fn rim(view: &GlobalTransform, at: Vec3, size: Vec2) -> Vec2 {
+    let local = view.affine().inverse().transform_point3(at);
+    let way = Vec2::new(local.x, -local.y).normalize_or(Vec2::Y);
+    let room = size * Vec2::new(0.36, 0.30);
+    size / 2.0 + way * room
 }
 
 fn place_markers(
@@ -1316,13 +1502,28 @@ fn place_markers(
         list
     };
     let target = game.target.map(|id| game.battle.ship(id));
+    // Hulks stop mattering a while after they die.
+    let others: Vec<&Ship> = game
+        .battle
+        .ships
+        .iter()
+        .filter(|ship| ship.id != me.id && !ship.withdrawn)
+        .filter(|ship| ship.is_effective() || ship.pos.distance(me.pos) < 9000.0)
+        .collect();
     for (marker, mut node, mut visibility, mut border, children) in &mut markers {
         let mut label = String::new();
         let mut tint = None;
         let at = match *marker {
-            _ if me.destroyed => None,
-            Marker::Ship(index) => {
-                let ship = &game.battle.ships[index];
+            Marker::Nose
+            | Marker::Lead
+            | Marker::PdcLead
+            | Marker::Prograde
+            | Marker::Retrograde
+                if game.is_out() =>
+            {
+                None
+            }
+            Marker::Ship(slot) => others.get(slot).map(|ship| {
                 let range = ship.pos.distance(me.pos);
                 label = format!("{}\n{}", ship.name, distance(range));
                 let base = if ship.team == me.team { FRIEND } else { FOE };
@@ -1334,8 +1535,8 @@ fn place_markers(
                 } else {
                     base.with_alpha(0.55)
                 });
-                Some(game.place(game.position(ship)))
-            }
+                game.place(game.position(ship))
+            }),
             Marker::Torpedo(slot) => hostile.get(slot).map(|&index| {
                 let torpedo = &game.battle.torpedoes[index];
                 if slot == 0 {
@@ -1346,7 +1547,12 @@ fn place_markers(
             Marker::Nose => far(me.forward()),
             Marker::Lead => target.and_then(|target| {
                 let mount = me.spec.railguns.first()?;
-                let (dir, flight) = rail_solution(me, me.to_world(mount.position), target)?;
+                let (dir, flight) = rail_solution(
+                    me,
+                    me.to_world(mount.position),
+                    target,
+                    me.controls.aim_part,
+                )?;
                 label = format!("{flight:.1} s").replace('.', ",");
                 far(dir)
             }),
@@ -1375,7 +1581,25 @@ fn place_markers(
                 far(if ahead { drift } else { -drift })
             }),
         };
-        let spot = at.and_then(|at| camera.world_to_viewport(view, at).ok());
+        let vital = match *marker {
+            Marker::Ship(slot) => others
+                .get(slot)
+                .is_some_and(|ship| game.target == Some(ship.id)),
+            Marker::Torpedo(slot) => slot < 5,
+            Marker::Nose
+            | Marker::Lead
+            | Marker::PdcLead
+            | Marker::Prograde
+            | Marker::Retrograde => false,
+        };
+        let spot = at.and_then(|at| {
+            let seen = camera.world_to_viewport(view, at).ok();
+            let size = camera.logical_viewport_size()?;
+            let inside =
+                seen.filter(|s| s.cmpge(Vec2::splat(12.0)).all() && s.cmple(size - 12.0).all());
+            // What matters is pinned to the rim when it is out of sight.
+            inside.or_else(|| vital.then(|| rim(view, at, size)))
+        });
         let Some(spot) = spot else {
             visibility.set_if_neq(Visibility::Hidden);
             continue;
