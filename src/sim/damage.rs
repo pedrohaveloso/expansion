@@ -1,8 +1,9 @@
 //! What happens after something hits a hull: armour, over-penetration, spall and casualties.
 
-use super::Event;
 use super::math::{Box3, Rng};
-use super::ship::{Health, ModuleState, Ship};
+use super::ship::{BREACH_SECONDS, Core, Health, ModuleState, Ship};
+use super::spec::ModuleKind;
+use super::{Event, Loss};
 use bevy::math::DVec3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,6 +15,14 @@ pub enum Weapon {
 }
 
 impl Weapon {
+    /// Enough energy to break whatever it meets, and not just to damage it.
+    pub fn is_heavy(self) -> bool {
+        match self {
+            Self::Slug | Self::Torpedo => true,
+            Self::Pdc | Self::Fragment => false,
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Pdc => "Projétil de 40 mm",
@@ -91,7 +100,7 @@ pub fn strike(
     }
     for (index, module) in ship.spec.modules.iter().enumerate() {
         let gone = module.kind.is_external() && ship.modules[index].integrity <= 0.0;
-        let folded = module.kind == super::spec::ModuleKind::Radiator && ship.radiators < 0.5;
+        let folded = module.kind == ModuleKind::Radiator && ship.radiators < 0.5;
         if gone || folded {
             continue;
         }
@@ -178,8 +187,16 @@ pub fn strike(
             }
             Boundary::Module { index, length } => {
                 // Slugs dump more energy in dense machinery; everything loses speed there.
-                let share = (length / 3.0).clamp(0.35, 1.3);
-                ship.damage_module(index, shot.damage * share, rng, events);
+                let shape = ship.spec.modules[index].shape;
+                let offset = off_centre(&shape, shot);
+                let share = (length / 3.0).clamp(0.35, 1.3) * (1.25 - 0.6 * offset.min(1.0));
+                // First what the shot meets, then the general damage around it.
+                if shot.weapon.is_heavy() {
+                    pierce(ship, index, offset, length, rng, events);
+                }
+                if !ship.destroyed {
+                    ship.damage_module(index, shot.damage * share, rng, events);
+                }
                 note_module(ship, index, &mut impact);
                 ignite(ship, index, shot.damage, rng, events);
                 penetration -= ship.spec.modules[index].kind.density() * length;
@@ -212,6 +229,54 @@ pub fn strike(
         }
     }
     Some(impact)
+}
+
+/// How far from the middle of a part a shot passes: 0 is dead centre, 1 the edge.
+fn off_centre(shape: &Box3, shot: &Penetrator) -> f64 {
+    let toward = shape.center - shot.origin;
+    let aside = toward - shot.dir * toward.dot(shot.dir);
+    // Only the directions across the shot matter; the one along it was spent getting here.
+    (aside / shape.half).length()
+}
+
+/// Share of a reactor's cross-section taken by the plasma core.
+const CORE: f64 = 0.24;
+/// Share taken by the vessel and magnets that keep it contained.
+const VESSEL: f64 = 0.46;
+/// Chance per metre, with full racks, of a heavy projectile meeting a warhead.
+const WARHEADS_PER_METRE: f64 = 0.16;
+
+/// What a slug or a warhead jet does to the two parts that can take the ship with them.
+/// It all depends on where it passes: through the core, through the racks, or past them.
+fn pierce(
+    ship: &mut Ship,
+    index: usize,
+    offset: f64,
+    length: f64,
+    rng: &mut Rng,
+    events: &mut Vec<Event>,
+) {
+    if ship.destroyed {
+        return;
+    }
+    match ship.spec.modules[index].kind {
+        ModuleKind::Reactor if ship.core == Core::Online => {
+            if offset < CORE {
+                ship.blow_up(Loss::Reactor, events);
+            } else if offset < VESSEL {
+                ship.modules[index].integrity = 0.0;
+                ship.core = Core::Breaching(BREACH_SECONDS);
+                events.push(Event::CoreBreaching { ship: ship.id });
+            }
+        }
+        ModuleKind::Magazine => {
+            let loaded = f64::from(ship.torpedoes) / f64::from(ship.spec.torpedoes.max(1));
+            if rng.chance(1.0 - (-length * WARHEADS_PER_METRE * loaded).exp()) {
+                ship.blow_up(Loss::Magazine, events);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn spall_count(weapon: Weapon) -> usize {
@@ -321,7 +386,7 @@ fn face_normal(shape: &Box3, point: DVec3) -> DVec3 {
 #[cfg(test)]
 mod tests {
     use super::super::ShipId;
-    use super::super::spec::{ModuleKind, ShipClass, spec};
+    use super::super::spec::{ShipClass, spec};
     use super::*;
     use std::sync::Arc;
 
@@ -355,18 +420,70 @@ mod tests {
     }
 
     #[test]
-    fn slug_through_the_reactor_damages_it_and_exits() {
+    fn where_a_slug_crosses_the_reactor_decides_what_happens() {
+        // The reactor is centred at z 22.6 and reaches 3.6 m either way.
+        for (z, exploded, breached) in [
+            (22.6, true, false),
+            (24.0, false, true),
+            (25.8, false, false),
+        ] {
+            let mut ship = ship();
+            let (impact, _) = hit(&mut ship, &slug(DVec3::new(100.0, 0.0, z), DVec3::NEG_X));
+            let reactor = ship
+                .spec
+                .modules_of(ModuleKind::Reactor)
+                .next()
+                .expect("reactor");
+            assert_eq!(ship.destroyed, exploded, "at {z}");
+            assert_eq!(matches!(ship.core, Core::Breaching(_)), breached, "at {z}");
+            assert!(ship.modules[reactor].integrity < 1.0, "at {z}");
+            assert!(
+                impact
+                    .expect("hit")
+                    .modules
+                    .iter()
+                    .any(|(index, _)| *index == reactor)
+            );
+        }
+    }
+
+    #[test]
+    fn small_rounds_cannot_set_off_the_reactor() {
         let mut ship = ship();
-        let (impact, _) = hit(&mut ship, &slug(DVec3::new(100.0, 0.0, 22.6), DVec3::NEG_X));
-        let impact = impact.expect("hit");
-        let reactor = ship
-            .spec
-            .modules_of(ModuleKind::Reactor)
-            .next()
-            .expect("reactor");
-        assert!(ship.modules[reactor].integrity < 0.7);
-        assert!(impact.modules.iter().any(|(index, _)| *index == reactor));
-        assert_eq!(impact.outcome, Outcome::ThroughAndThrough);
+        ship.radiators = 0.0;
+        for _ in 0..12 {
+            let shot = Penetrator {
+                weapon: Weapon::Pdc,
+                penetration: 90.0,
+                damage: 1.0,
+                radius: 0.1,
+                ..slug(DVec3::new(100.0, 0.0, 22.6), DVec3::NEG_X)
+            };
+            hit(&mut ship, &shot);
+        }
+        assert!(!ship.destroyed && ship.core == Core::Online);
+    }
+
+    #[test]
+    fn a_magazine_explodes_only_as_far_as_it_is_loaded() {
+        let lost = |torpedoes: u32| {
+            (0..200)
+                .filter(|&seed| {
+                    let mut ship = ship();
+                    ship.torpedoes = torpedoes;
+                    let shot = slug(DVec3::new(100.0, -2.4, -16.5), DVec3::NEG_X);
+                    strike(&mut ship, &shot, &mut Rng::new(seed), &mut Vec::new());
+                    ship.destroyed
+                })
+                .count()
+        };
+        let (full, half, empty) = (lost(8), lost(4), lost(0));
+        assert!(full > 100, "{full} of 200");
+        assert!(
+            half < full && half > empty,
+            "{half} half loaded, {full} full"
+        );
+        assert_eq!(empty, 0);
     }
 
     #[test]
@@ -436,6 +553,6 @@ mod tests {
             assert_eq!(ship.torpedoes, 0);
             lost += usize::from(ship.destroyed);
         }
-        assert!((45..85).contains(&lost), "{lost} of 100");
+        assert!((30..65).contains(&lost), "{lost} of 100");
     }
 }

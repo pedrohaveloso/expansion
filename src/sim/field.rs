@@ -167,11 +167,7 @@ impl Battle {
             speed,
         });
         if speed > FATAL_SPEED {
-            ship.destroyed = true;
-            self.events.push(Event::ShipDestroyed {
-                ship: ShipId(index),
-                cause: Loss::Collision,
-            });
+            ship.blow_up(Loss::Collision, &mut self.events);
             return;
         }
         let local = ship.to_local(point);

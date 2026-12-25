@@ -257,6 +257,8 @@ pub struct Ship {
     pub decoys: u32,
     pub decoy_cooldown: f64,
     pub launch_delay: f64,
+    /// Seconds until railguns and tubes may be used.
+    pub safety: f64,
     /// m/s left.
     pub delta_v: f64,
     /// 0 is cold, 1 is the emergency limit.
@@ -352,6 +354,7 @@ impl Ship {
             decoys: spec.decoys,
             decoy_cooldown: 0.0,
             launch_delay: 0.0,
+            safety: 0.0,
             delta_v: spec.delta_v,
             heat: 0.1,
             atmosphere: 0.0,
@@ -538,6 +541,7 @@ impl Ship {
             self.rot = (DQuat::from_scaled_axis(self.spin * dt) * self.rot).normalize();
             return;
         }
+        self.safety = (self.safety - dt).max(0.0);
         self.step_core(dt, rng, events);
         self.step_crew(dt, rng, events);
         self.step_attitude(dt);
@@ -558,12 +562,7 @@ impl Ship {
                     self.core = Core::Offline;
                     events.push(Event::CoreEjected { ship: self.id });
                 } else if left <= dt {
-                    self.destroyed = true;
-                    self.lost_to = Some(Loss::Reactor);
-                    events.push(Event::ShipDestroyed {
-                        ship: self.id,
-                        cause: Loss::Reactor,
-                    });
+                    self.blow_up(Loss::Reactor, events);
                 } else {
                     self.core = Core::Breaching(left - dt);
                 }
@@ -573,7 +572,9 @@ impl Ship {
     }
 
     fn step_crew(&mut self, dt: f64, rng: &mut Rng, events: &mut Vec<Event>) {
-        let load = self.acc.length() / G;
+        // A turn also presses people into their seats, the more so far from the middle.
+        let arm = self.spec.length * 0.22;
+        let load = (self.acc.length() + self.spin.length_squared() * arm) / G;
         if load > 4.5 {
             self.strain += (load - 4.5) * 0.0085 * dt;
         } else {
@@ -778,6 +779,19 @@ impl Ship {
         }
     }
 
+    /// The hull comes apart, from the part named by `cause`.
+    pub fn blow_up(&mut self, cause: Loss, events: &mut Vec<Event>) {
+        if self.destroyed {
+            return;
+        }
+        self.destroyed = true;
+        self.lost_to = Some(cause);
+        events.push(Event::ShipDestroyed {
+            ship: self.id,
+            cause,
+        });
+    }
+
     /// Applies damage and its direct consequences: leaks, breaches and magazine explosions.
     pub fn damage_module(
         &mut self,
@@ -818,13 +832,9 @@ impl Ship {
                 let loaded = f64::from(self.torpedoes) / f64::from(self.spec.torpedoes);
                 let magazines = self.spec.modules_of(ModuleKind::Magazine).count() as u32;
                 self.torpedoes -= self.torpedoes / magazines;
-                if rng.chance(0.65 * loaded) {
-                    self.destroyed = true;
-                    self.lost_to = Some(Loss::Magazine);
-                    events.push(Event::ShipDestroyed {
-                        ship: self.id,
-                        cause: Loss::Magazine,
-                    });
+                // Fire and fragments can still cook off what a projectile missed.
+                if rng.chance(0.45 * loaded) {
+                    self.blow_up(Loss::Magazine, events);
                 }
             }
             ModuleKind::Reactor

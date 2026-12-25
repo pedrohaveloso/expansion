@@ -318,7 +318,11 @@ impl Battle {
             let goal = clamp_to_arc(&mount, wanted.unwrap_or(mount.axis));
             state.aim = rotate_toward(state.aim, goal, RAIL_SLEW * output * DT);
             let on_target = wanted.is_some_and(|dir| state.aim.angle_between(dir) < 0.004);
-            let ready = state.cooldown <= 0.0 && power > 0.0 && output > 0.0 && ship.slugs > 0;
+            let ready = state.cooldown <= 0.0
+                && power > 0.0
+                && output > 0.0
+                && ship.slugs > 0
+                && ship.safety <= 0.0;
             if !(ship.controls.fire_rail && on_target && ready) {
                 continue;
             }
@@ -363,6 +367,7 @@ impl Battle {
         };
         let ready = ship.controls.fire_torpedo
             && ship.launch_delay <= 0.0
+            && ship.safety <= 0.0
             && ship.torpedoes > 0
             && ship.power() > 0.0
             && ship.output(ModuleKind::Magazine) > 0.0;
@@ -590,7 +595,7 @@ mod tests {
             let pos = pos + DVec3::new(0.0, index as f64 * 60.0, index as f64 * 25.0);
             battle.torpedoes.push(Torpedo {
                 id: index as u64,
-                owner: ShipId(99),
+                owner: ShipId(1),
                 team: 1,
                 seek: Seek::Ship(target),
                 pos,
@@ -653,6 +658,8 @@ mod tests {
                 for seed in 0..8 {
                     let mut battle = Battle::new(seed);
                     let id = battle.add_ship(class, "Defesa".into(), 0, DVec3::ZERO, None);
+                    // Whoever fired them has to exist to be credited with a kill.
+                    battle.add_ship(class, "Ataque".into(), 1, DVec3::X * 9.0e5, None);
                     let from = battle.rng.direction() * 20_000.0;
                     incoming(&mut battle, id, from, count);
                     leaked += arrivals(&mut battle);

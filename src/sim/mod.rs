@@ -5,6 +5,7 @@ pub mod damage;
 pub mod field;
 pub mod math;
 pub mod mission;
+pub mod navigation;
 pub mod ordnance;
 pub mod scenario;
 pub mod ship;
@@ -22,6 +23,8 @@ use spec::{ModuleKind, Role, ShipClass, ShipSpec, spec};
 use std::sync::Arc;
 
 pub const DT: f64 = 1.0 / 60.0;
+/// Seconds at the start of a battle with railguns and tubes locked, for everyone.
+pub const WEAPONS_LOCK: f64 = 12.0;
 /// Distance from every enemy at which a retreating ship gets away, metres.
 pub const ESCAPE_RANGE: f64 = 22_000.0;
 
@@ -34,6 +37,17 @@ pub enum Loss {
     Reactor,
     Magazine,
     Collision,
+}
+
+impl Loss {
+    /// Part of the ship that gave way first.
+    pub fn part(self) -> ModuleKind {
+        match self {
+            Self::Reactor => ModuleKind::Reactor,
+            Self::Magazine => ModuleKind::Magazine,
+            Self::Collision => ModuleKind::Bridge,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -196,6 +210,7 @@ impl Battle {
                 ship.vel = -outward * 120.0;
             }
         }
+        battle.lock_weapons(WEAPONS_LOCK);
         battle
     }
 
@@ -225,6 +240,13 @@ impl Battle {
         self.pilots.push(pilot);
         self.tallies.push(Tally::default());
         id
+    }
+
+    /// Locks every railgun and tube for a while, so nobody dies before looking around.
+    pub fn lock_weapons(&mut self, seconds: f64) {
+        for ship in &mut self.ships {
+            ship.safety = seconds;
+        }
     }
 
     /// Hands a ship over to a human (`None`) or back to an automatic pilot.
@@ -601,6 +623,26 @@ mod tests {
     }
 
     #[test]
+    fn nobody_fires_a_heavy_weapon_while_the_lock_holds() {
+        let sides: [&[ShipClass]; 2] = [&[ShipClass::Halberd; 3], &[ShipClass::Twilight; 3]];
+        let mut battle = Battle::skirmish(2, &sides, 7_000.0, 0.95);
+        let fired = |battle: &Battle| {
+            battle
+                .events
+                .iter()
+                .any(|e| matches!(e, Event::RailFired { .. } | Event::TorpedoLaunched { .. }))
+        };
+        for _ in 0..((WEAPONS_LOCK - 0.1) / DT) as usize {
+            battle.step();
+        }
+        assert!(!fired(&battle));
+        for _ in 0..(15.0 / DT) as usize {
+            battle.step();
+        }
+        assert!(fired(&battle));
+    }
+
+    #[test]
     fn three_sides_fight_until_one_is_left() {
         let sides: [&[ShipClass]; 3] = [
             &[ShipClass::Equinox],
@@ -626,7 +668,7 @@ mod tests {
         let opening = |seed| {
             let sides: [&[ShipClass]; 2] = [&[ShipClass::Equinox], &[ShipClass::Equinox]];
             let mut battle = Battle::skirmish(seed, &sides, 24_000.0, 0.7);
-            for _ in 0..600 {
+            for _ in 0..1500 {
                 battle.step();
             }
             battle.ships[0].forward()
@@ -641,8 +683,8 @@ mod tests {
     #[expect(clippy::print_stdout, reason = "the report is the point")]
     fn balance_report() {
         let mut pairs = Vec::new();
-        for left in ShipClass::ALL {
-            for right in ShipClass::ALL {
+        for (index, left) in ShipClass::ALL.into_iter().enumerate() {
+            for right in ShipClass::ALL.into_iter().skip(index + 1) {
                 if left.tier() == right.tier() {
                     pairs.push((left, right));
                 }

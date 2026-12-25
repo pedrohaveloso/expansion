@@ -196,7 +196,9 @@ impl Pilot {
         };
 
         if let Some((dir, flight)) = aim {
-            controls.rail_aim = Some((dir + self.aim_error).normalize());
+            // The first shots of a battle are ranging shots.
+            let settling = 1.0 + ((40.0 - battle.time) / 12.0).clamp(0.0, 2.0);
+            controls.rail_aim = Some((dir + self.aim_error * settling).normalize());
             // Green crews hold fire until the shot is easy.
             controls.aim_part = self.favourite;
             controls.fire_rail = flight < 0.9 + 1.5 * self.skill

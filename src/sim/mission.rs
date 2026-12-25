@@ -194,6 +194,7 @@ impl Battle {
             let ship = &mut self.ships[id.0];
             ship.face(-away);
             ship.vel = drift - away * 260.0;
+            ship.safety = 6.0;
         }
     }
 
