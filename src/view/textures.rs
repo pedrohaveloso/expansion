@@ -143,6 +143,72 @@ pub fn machinery_surface() -> SurfaceImages {
     surface.finish(6.0)
 }
 
+/// Regolith and fractured stone, with small craters.
+pub fn rock_surface() -> SurfaceImages {
+    let mut surface = Surface::flat([1.0; 3], 0.93, 0.0);
+    let size = SIZE as f32;
+    each_row(
+        &mut surface.height,
+        &mut surface.color,
+        |y, heights, colors| {
+            for x in 0..SIZE {
+                let (u, v) = (x as f32 / size, y as f32 / size);
+                let broad = fbm(u, v, 4, 6, 600);
+                let grit = fbm(u, v, 48, 3, 601);
+                // Ridges where two noise layers cross make it look cracked.
+                let crack = (fbm(u, v, 7, 4, 602) - 0.5).abs();
+                heights[x] = broad * 14.0 + grit * 2.4 + (crack * 26.0).min(1.0) * 1.6;
+                let gap = if crack < 0.012 { 0.16 } else { 0.0 };
+                let shade = 0.62 + 0.42 * broad + 0.22 * (grit - 0.5) - gap;
+                colors[x] = [shade, shade * 0.95, shade * 0.88];
+            }
+        },
+    );
+    for index in 0..90 {
+        let radius = (0.008 + 0.07 * hash(index, 3, 610).powi(4)) * size;
+        let center = Vec2::new(hash(index, 1, 610), hash(index, 2, 610)) * size;
+        let reach = (radius * 1.35).ceil() as i32;
+        for dy in -reach..=reach {
+            for dx in -reach..=reach {
+                let distance = Vec2::new(dx as f32, dy as f32).length() / radius;
+                if distance >= 1.35 {
+                    continue;
+                }
+                let bowl = (1.0 - distance * distance).max(0.0);
+                let rim = (1.0 - ((distance - 1.0) / 0.35).powi(2)).max(0.0);
+                let x = (center.x as i32 + dx).rem_euclid(SIZE as i32) as usize;
+                let y = (center.y as i32 + dy).rem_euclid(SIZE as i32) as usize;
+                surface.height[y * SIZE + x] += (rim * 0.9 - bowl * 2.4) * (radius / size * 60.0);
+            }
+        }
+    }
+    surface.finish(3.4)
+}
+
+/// Fills two per-pixel buffers row by row on every core.
+fn each_row<A: Send, B: Send>(
+    first: &mut [A],
+    second: &mut [B],
+    fill: impl Fn(usize, &mut [A], &mut [B]) + Sync,
+) {
+    let threads = std::thread::available_parallelism().map_or(4, usize::from);
+    let rows = SIZE.div_ceil(threads);
+    std::thread::scope(|scope| {
+        let blocks = first
+            .chunks_mut(rows * SIZE)
+            .zip(second.chunks_mut(rows * SIZE));
+        for (block, (first, second)) in blocks.enumerate() {
+            let fill = &fill;
+            scope.spawn(move || {
+                let lines = first.chunks_mut(SIZE).zip(second.chunks_mut(SIZE));
+                for (line, (first, second)) in lines.enumerate() {
+                    fill(block * rows + line, first, second);
+                }
+            });
+        }
+    });
+}
+
 fn split(panel: Panel, style: &Plating, out: &mut Vec<Panel>) {
     let roll = |salt| hash(panel.seed as i32, salt, style.seed);
     let (w, h) = (panel.w as f32, panel.h as f32);

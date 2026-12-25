@@ -1,6 +1,6 @@
 //! Ship, turret and torpedo entities kept in step with the simulation.
 
-use super::game::{Game, Screen, step_battle};
+use super::game::{Game, Screen, Setup, step_battle};
 use super::hulls::{self, ShipModel, Skin};
 use super::meshes::Bvh;
 use super::world::{Effect, GlowMaterial, Palette, SpriteBatch, faction_index};
@@ -11,6 +11,8 @@ use bevy::asset::RenderAssetUsages;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
+use std::sync::Mutex;
+use std::sync::mpsc::{Receiver, channel};
 
 const MAX_SCARS: usize = 220;
 
@@ -90,10 +92,18 @@ impl Plugin for ShipsPlugin {
         app.init_resource::<Wrecks>()
             .init_resource::<Scars>()
             .add_systems(Startup, build_shipyard)
-            .add_systems(OnEnter(Screen::Battle), spawn_ships)
+            .add_systems(
+                Update,
+                wait_for_hulls
+                    .before(step_battle)
+                    .run_if(in_state(Screen::Battle)),
+            )
+            .add_systems(PreUpdate, launch_hulls.run_if(resource_exists::<Slipway>))
+            .add_systems(OnEnter(Screen::Battle), forget_wrecks)
             .add_systems(
                 Update,
                 (
+                    spawn_ships,
                     move_ships,
                     aim_turrets,
                     update_radiators,
@@ -107,52 +117,26 @@ impl Plugin for ShipsPlugin {
     }
 }
 
-fn build_shipyard(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
-    let models: Vec<ShipModel> = std::thread::scope(|scope| {
-        let jobs = ShipClass::ALL.map(|class| scope.spawn(move || hulls::model(class)));
-        jobs.into_iter().filter_map(|job| job.join().ok()).collect()
-    });
-    let mut upload = |section: hulls::Section| {
-        Skin::ALL.map(|skin| {
-            let mesh = section.mesh(skin);
-            (!mesh.is_empty()).then(|| meshes.add(mesh.clone().into_mesh()))
-        })
-    };
-    let pdc_heads = Faction::ALL.map(|f| upload(hulls::pdc_head(f)));
-    let rail_heads = Faction::ALL.map(|f| upload(hulls::rail_head(f)));
-    let torpedoes = Faction::ALL.map(|f| upload(hulls::torpedo(f)));
-    let mut classes = HashMap::default();
-    for (class, model) in ShipClass::ALL.into_iter().zip(models) {
-        let sections = model.sections.map(&mut upload);
-        classes.insert(
-            class,
-            ClassMeshes {
-                sections,
-                flags: model.flags.iter().map(|f| (f.transform, f.size)).collect(),
-                nozzles: model.nozzles,
-                surface: model.surface,
-                radiators: Vec::new(),
-            },
-        );
-    }
-    for (class, entry) in &mut classes {
-        let ship = spec(*class);
-        for index in ship.modules_of(ModuleKind::Radiator) {
-            let half = ship.modules[index].shape.half.as_vec3();
-            let mesh = meshes.add(hulls::radiator(half).into_mesh());
-            entry.radiators.push((index, mesh));
-        }
-    }
+fn upload(meshes: &mut Assets<Mesh>, section: &hulls::Section) -> [Option<Handle<Mesh>>; 3] {
+    Skin::ALL.map(|skin| {
+        let mesh = section.mesh(skin);
+        (!mesh.is_empty()).then(|| meshes.add(mesh.clone().into_mesh()))
+    })
+}
+
+/// Hulls being modelled on another thread, in the order they are likely to be needed.
+#[derive(Resource)]
+struct Slipway(Mutex<Receiver<(ShipClass, ShipModel)>>);
+
+fn build_shipyard(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, setup: Res<Setup>) {
+    let pdc_heads = Faction::ALL.map(|f| upload(&mut meshes, &hulls::pdc_head(f)));
+    let rail_heads = Faction::ALL.map(|f| upload(&mut meshes, &hulls::rail_head(f)));
+    let torpedoes = Faction::ALL.map(|f| upload(&mut meshes, &hulls::torpedo(f)));
     let mut scar = SpriteBatch::default();
-    scar.quad(
-        Vec3::ZERO,
-        Vec3::X,
-        Vec3::Y,
-        Vec4::new(0.012, 0.011, 0.01, 0.94),
-        3,
-    );
+    let soot = Vec4::new(0.012, 0.011, 0.01, 0.94);
+    scar.quad(Vec3::ZERO, Vec3::X, Vec3::Y, soot, 3);
     commands.insert_resource(Shipyard {
-        classes,
+        classes: HashMap::default(),
         pdc_heads,
         rail_heads,
         torpedoes,
@@ -160,6 +144,54 @@ fn build_shipyard(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
         flag: meshes.add(Rectangle::new(1.0, 1.0)),
         scar: meshes.add(scar.into_mesh(RenderAssetUsages::RENDER_WORLD)),
     });
+
+    let (sender, receiver) = channel();
+    let first = setup.player;
+    std::thread::spawn(move || {
+        let rest = ShipClass::EVERY.into_iter().filter(|class| *class != first);
+        for class in std::iter::once(first).chain(rest) {
+            if sender.send((class, hulls::model(class))).is_err() {
+                // The game was closed.
+                return;
+            }
+        }
+    });
+    commands.insert_resource(Slipway(Mutex::new(receiver)));
+}
+
+/// Takes finished hulls into service, one per frame so none of them causes a hitch.
+fn launch_hulls(
+    slipway: Res<Slipway>,
+    mut yard: ResMut<Shipyard>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    let finished = slipway
+        .0
+        .lock()
+        .ok()
+        .and_then(|queue| queue.try_recv().ok());
+    let Some((class, model)) = finished else {
+        return;
+    };
+    let sections = model.sections.map(|section| upload(&mut meshes, &section));
+    let ship = spec(class);
+    let radiators = ship
+        .modules_of(ModuleKind::Radiator)
+        .map(|index| {
+            let half = ship.modules[index].shape.half.as_vec3();
+            (index, meshes.add(hulls::radiator(half).into_mesh()))
+        })
+        .collect();
+    yard.classes.insert(
+        class,
+        ClassMeshes {
+            sections,
+            flags: model.flags.iter().map(|f| (f.transform, f.size)).collect(),
+            nozzles: model.nozzles,
+            surface: model.surface,
+            radiators,
+        },
+    );
 }
 
 /// Unit plume along +Z: radius 1 at the nozzle, swelling slightly, ending in a point.
@@ -267,6 +299,23 @@ fn turret_transform(position: Vec3, axis: Vec3, aim: Vec3) -> Transform {
     Transform::from_translation(position).looking_to(aim, up)
 }
 
+fn forget_wrecks(mut wrecks: ResMut<Wrecks>, mut scars: ResMut<Scars>) {
+    wrecks.0.clear();
+    scars.0.clear();
+}
+
+/// Time waits while a ship of this battle has no hull to show.
+fn wait_for_hulls(yard: Res<Shipyard>, mut game: ResMut<Game>) {
+    let loading = game
+        .battle
+        .ships
+        .iter()
+        .any(|ship| !yard.classes.contains_key(&ship.spec.class));
+    if game.hold.loading != loading {
+        game.hold.loading = loading;
+    }
+}
+
 fn spawn_ships(
     mut commands: Commands,
     game: Res<Game>,
@@ -274,12 +323,16 @@ fn spawn_ships(
     palette: Res<Palette>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut glows: ResMut<Assets<GlowMaterial>>,
-    mut wrecks: ResMut<Wrecks>,
-    mut scars: ResMut<Scars>,
+    views: Query<&ShipView>,
 ) {
-    wrecks.0.clear();
-    scars.0.clear();
+    // Ships may join after the battle starts.
+    if views.iter().count() == game.battle.ships.len() {
+        return;
+    }
     for ship in &game.battle.ships {
+        if views.iter().any(|view| view.0 == ship.id) {
+            continue;
+        }
         let Some(entry) = yard.classes.get(&ship.spec.class) else {
             continue;
         };
@@ -384,9 +437,20 @@ fn spawn_ships(
     }
 }
 
-fn move_ships(game: Res<Game>, mut views: Query<(&ShipView, &mut Transform)>) {
-    for (view, mut transform) in &mut views {
-        *transform = game.ship_transform(game.battle.ship(view.0));
+fn move_ships(
+    game: Res<Game>,
+    wrecks: Res<Wrecks>,
+    mut views: Query<(&ShipView, &mut Transform, &mut Visibility)>,
+) {
+    for (view, mut transform, mut visibility) in &mut views {
+        let ship = game.battle.ship(view.0);
+        let gone = ship.withdrawn || wrecks.0.get(&view.0).is_some_and(|age| *age > 75.0);
+        visibility.set_if_neq(if gone {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        });
+        *transform = game.ship_transform(ship);
     }
 }
 
@@ -555,7 +619,6 @@ fn sync_torpedoes(
 
 /// Splits a dead ship along its section joints.
 fn break_up(
-    time: Res<Time>,
     game: Res<Game>,
     mut wrecks: ResMut<Wrecks>,
     mut sections: Query<(&SectionView, &mut Transform)>,
@@ -564,7 +627,7 @@ fn break_up(
         return;
     }
     for ship in game.battle.ships.iter().filter(|ship| ship.destroyed) {
-        *wrecks.0.entry(ship.id).or_default() += time.delta_secs();
+        *wrecks.0.entry(ship.id).or_default() += game.frame_time;
     }
     for (section, mut transform) in &mut sections {
         let Some(age) = wrecks.0.get(&section.ship) else {

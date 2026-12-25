@@ -441,50 +441,77 @@ impl Bvh {
 
     /// Nearest hit within `reach`: distance and geometric normal facing the ray.
     pub fn cast(&self, origin: Vec3, dir: Vec3, reach: f32) -> Option<(f32, Vec3)> {
-        if self.nodes.is_empty() {
-            return None;
-        }
+        // Median splits keep the tree far shallower than this.
+        const DEPTH: usize = 64;
         let inverse = dir.recip();
-        let mut stack = vec![0usize];
-        let mut best: Option<(f32, Vec3)> = None;
-        let mut limit = reach;
-        while let Some(index) = stack.pop() {
+        let entry = |index: usize| {
             let node = &self.nodes[index];
             let (a, b) = ((node.min - origin) * inverse, (node.max - origin) * inverse);
             let enter = a.min(b).max_element().max(0.0);
-            if enter > a.max(b).min_element().min(limit) {
+            let exit = a.max(b).min_element();
+            // Written so that an undefined bound, from a ray lying in the plane of a face,
+            // counts as a hit.
+            if exit < enter { f32::INFINITY } else { enter }
+        };
+        if self.nodes.is_empty() {
+            return None;
+        }
+        let mut stack = [(0usize, 0.0f32); DEPTH];
+        stack[0] = (0, entry(0));
+        let mut pending = 1;
+        let mut limit = reach;
+        let mut best: Option<usize> = None;
+        while pending > 0 {
+            pending -= 1;
+            let (index, enter) = stack[pending];
+            if enter > limit {
                 continue;
             }
-            if node.count == 0 {
-                stack.push(node.start);
-                stack.push(index + 1);
+            let node = &self.nodes[index];
+            if node.count > 0 {
+                let leaf = &self.triangles[node.start..node.start + node.count];
+                for (offset, triangle) in leaf.iter().enumerate() {
+                    if let Some(distance) = hit_triangle(triangle, origin, dir)
+                        && distance < limit
+                    {
+                        limit = distance;
+                        best = Some(node.start + offset);
+                    }
+                }
                 continue;
             }
-            for triangle in &self.triangles[node.start..node.start + node.count] {
-                if let Some(distance) = hit_triangle(triangle, origin, dir)
-                    && distance < limit
-                {
-                    limit = distance;
-                    let normal = (triangle[1] - triangle[0])
-                        .cross(triangle[2] - triangle[0])
-                        .normalize_or(-dir);
-                    best = Some((
-                        distance,
-                        if normal.dot(dir) > 0.0 {
-                            -normal
-                        } else {
-                            normal
-                        },
-                    ));
+            // The nearer child goes on top, so its hits prune the other one.
+            let (left, right) = (index + 1, node.start);
+            let (to_left, to_right) = (entry(left), entry(right));
+            let order = if to_left < to_right {
+                [(right, to_right), (left, to_left)]
+            } else {
+                [(left, to_left), (right, to_right)]
+            };
+            for child in order {
+                if child.1 < limit {
+                    stack[pending] = child;
+                    pending += 1;
                 }
             }
         }
-        best
+        best.map(|triangle| {
+            let [a, b, c] = self.triangles[triangle];
+            let normal = (b - a).cross(c - a).normalize_or(-dir);
+            (
+                limit,
+                if normal.dot(dir) > 0.0 {
+                    -normal
+                } else {
+                    normal
+                },
+            )
+        })
     }
 
     /// Darkens vertex colours by how much of the sky each vertex sees.
     pub fn bake_occlusion(&self, mesh: &mut Builder) {
-        const RAYS: usize = 40;
+        const RAYS: usize = 28;
         const REACH: f32 = 14.0;
         let threads = std::thread::available_parallelism().map_or(4, usize::from);
         let chunk = mesh.positions.len().div_ceil(threads).max(1);

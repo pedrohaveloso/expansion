@@ -149,9 +149,12 @@ fn assemble(class: ShipClass) -> ShipModel {
         ShipClass::Dagger => dagger(&ship, &paint, &mut sections),
         ShipClass::Stiletto | ShipClass::Halberd => vesper(&ship, &paint, &mut sections),
         ShipClass::Greatsword => greatsword(&ship, &paint, &mut sections),
-        ShipClass::Gravel | ShipClass::Prospector | ShipClass::Monsoon | ShipClass::Hive => {
-            rings(&ship, &paint, &mut sections)
-        }
+        ShipClass::Gravel
+        | ShipClass::Prospector
+        | ShipClass::Monsoon
+        | ShipClass::Hive
+        | ShipClass::Hauler
+        | ShipClass::Depot => rings(&ship, &paint, &mut sections),
     };
     let mut nozzles = Vec::new();
     for module in ship.modules_of(ModuleKind::Drive) {
@@ -1218,8 +1221,7 @@ fn rings(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 3
         &mut dice,
     );
 
-    let keel = ship.railguns[0];
-    if !keel.is_turret() {
+    if let Some(keel) = ship.railguns.first().filter(|mount| !mount.is_turret()) {
         // Salvaged railgun clamped under the port side.
         let place = Transform::from_translation(keel.position.as_vec3()).with_scale(Vec3::splat(k));
         let (muzzle, length) = (Vec3::ZERO, 15.0);
@@ -1971,7 +1973,7 @@ mod tests {
 
     #[test]
     fn every_model_is_sound_and_matches_its_hit_volume() {
-        for class in ShipClass::ALL {
+        for class in ShipClass::EVERY {
             let model = assemble(class);
             let ship = spec(class);
             let mut triangles = 0;
