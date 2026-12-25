@@ -2,11 +2,13 @@
 
 use super::textures::Planet;
 use crate::sim::ai::Pilot;
+use crate::sim::scenario::{self, OPERATIONS};
 use crate::sim::ship::Ship;
 use crate::sim::spec::{Faction, ShipClass, spec};
 use crate::sim::{Battle, DT, Event, ShipId, Verdict};
 use bevy::math::{DQuat, DVec3};
 use bevy::prelude::*;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(States, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Screen {
@@ -15,6 +17,80 @@ pub enum Screen {
     Loading,
     Menu,
     Battle,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    Custom,
+    /// Index into `OPERATIONS`.
+    Operation(usize),
+    Survival,
+    /// Index into the training lessons.
+    Lesson(usize),
+    Campaign,
+}
+
+/// The battle about to start or under way, kept so it can be replayed.
+#[derive(Resource, Debug, Clone)]
+pub struct Plan {
+    pub mode: Mode,
+    pub setup: Setup,
+    /// Ready-made battle, for the campaign: its ships carry their history.
+    pub battle: Option<Battle>,
+}
+
+impl Plan {
+    pub fn new(mode: Mode, setup: &Setup) -> Self {
+        Self {
+            mode,
+            setup: setup.clone(),
+            battle: None,
+        }
+    }
+
+    fn battle(&self, seed: u64) -> Battle {
+        if let Some(battle) = &self.battle {
+            return battle.clone();
+        }
+        let setup = &self.setup;
+        match self.mode {
+            Mode::Custom | Mode::Campaign => setup.battle(seed),
+            Mode::Operation(index) => OPERATIONS[index].battle(setup.player, setup.skill, seed),
+            Mode::Survival => scenario::endless(setup.player, setup.skill, seed),
+            Mode::Lesson(index) => super::lessons::battle(index, seed),
+        }
+    }
+}
+
+/// Starts, or restarts, the battle described by `plan`.
+pub fn launch(
+    mut commands: Commands,
+    plan: &Plan,
+    demo: bool,
+    mut next: ResMut<NextState<Screen>>,
+) {
+    let seed = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(1, |now| now.as_nanos() as u64);
+    commands.insert_resource(plan.clone());
+    commands.insert_resource(Game::new(plan.battle(seed), plan.mode, demo));
+    next.set(Screen::Battle);
+}
+
+/// Reasons for time to stand still.
+#[derive(Debug, Clone, Copy, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent reasons that can overlap"
+)]
+pub struct Hold {
+    /// The player wants to think; camera and orders still work.
+    pub tactical: bool,
+    pub menu: bool,
+    /// The window lost focus.
+    pub away: bool,
+    /// Some hull in this battle is still being modelled.
+    pub loading: bool,
 }
 
 /// Ships one faction brings, besides the player's own.
@@ -36,6 +112,8 @@ pub struct Setup {
     pub planet: Planet,
     /// Metres between sides at the start.
     pub distance: f64,
+    /// How many asteroids are scattered over the field.
+    pub rocks: usize,
 }
 
 /// Limit that keeps the reference machine at 60 frames per second.
@@ -52,6 +130,7 @@ impl Default for Setup {
             skill: 0.2,
             planet: Planet::Saturn,
             distance: 16_000.0,
+            rocks: 14,
         };
         setup.apply_duel();
         setup
@@ -134,7 +213,9 @@ impl Setup {
     pub fn battle(&self, seed: u64) -> Battle {
         let sides = self.sides();
         let sides: Vec<&[ShipClass]> = sides.iter().map(Vec::as_slice).collect();
-        Battle::skirmish(seed, &sides, self.distance, self.skill)
+        let mut battle = Battle::skirmish(seed, &sides, self.distance, self.skill);
+        battle.scatter_rocks(self.rocks, self.distance * 0.62 + 2_500.0);
+        battle
     }
 }
 
@@ -143,7 +224,19 @@ pub struct Game {
     pub battle: Battle,
     pub player: ShipId,
     pub target: Option<ShipId>,
+    /// Any of `hold`, or the report being read.
     pub paused: bool,
+    pub hold: Hold,
+    /// Simulated seconds per real second.
+    pub rate: f64,
+    /// Simulated seconds covered by the current frame.
+    pub frame_time: f32,
+    pub mode: Mode,
+    /// Ship the camera follows; differs from the player's once that one is gone.
+    pub focus: ShipId,
+    /// Real seconds since the verdict.
+    pub over_for: f32,
+    pub reported: bool,
     /// No human at the helm.
     pub demo: bool,
     /// Fraction of a step elapsed since the last one.
@@ -157,8 +250,7 @@ pub struct Game {
 }
 
 impl Game {
-    pub fn new(setup: &Setup, seed: u64, demo: bool) -> Self {
-        let mut battle = setup.battle(seed);
+    pub fn new(mut battle: Battle, mode: Mode, demo: bool) -> Self {
         let player = ShipId(0);
         if !demo {
             battle.set_pilot(player, None);
@@ -169,6 +261,13 @@ impl Game {
             player,
             target: None,
             paused: false,
+            hold: Hold::default(),
+            rate: 1.0,
+            frame_time: 0.0,
+            mode,
+            focus: player,
+            over_for: 0.0,
+            reported: false,
             demo,
             alpha: 0.0,
             debt: 0.0,
@@ -176,6 +275,46 @@ impl Game {
             verdict: None,
             origin,
         }
+    }
+
+    /// The player's ship can no longer do anything.
+    pub fn is_out(&self) -> bool {
+        !self.me().is_effective()
+    }
+
+    /// Ship on screen.
+    pub fn watched(&self) -> &Ship {
+        self.battle.ship(self.focus)
+    }
+
+    /// Moves the camera to the next friendly ship still in the fight.
+    pub fn watch_next(&mut self) {
+        let team = self.me().team;
+        let count = self.battle.ships.len();
+        let next = (1..=count)
+            .map(|shift| (self.focus.0 + shift) % count)
+            .find(|&index| {
+                let ship = &self.battle.ships[index];
+                ship.team == team && ship.is_effective()
+            });
+        if let Some(index) = next {
+            self.focus = ShipId(index);
+        }
+    }
+
+    /// Ends the battle now, with whatever the outcome looks like.
+    pub fn conclude(&mut self) {
+        if self.verdict.is_none() {
+            if self.mode == Mode::Campaign {
+                // Whoever can still fly saves themselves; the campaign goes on with them.
+                self.battle.concede(0);
+            }
+            self.verdict = Some(match self.battle.verdict() {
+                Verdict::Ongoing => Verdict::Won(1),
+                decided @ (Verdict::Won(_) | Verdict::Draw) => decided,
+            });
+        }
+        self.over_for = f32::INFINITY;
     }
 
     pub fn me(&self) -> &Ship {
@@ -221,22 +360,33 @@ impl Game {
     }
 }
 
-pub fn step_battle(time: Res<Time>, mut game: ResMut<Game>) {
+pub fn step_battle(time: Res<Time>, options: Res<super::Options>, mut game: ResMut<Game>) {
     let game = &mut *game;
+    if let Some(rate) = options.rate {
+        game.rate = rate;
+    }
     game.events.clear();
+    game.paused = game.hold.tactical
+        || game.hold.menu
+        || game.hold.away
+        || game.hold.loading
+        || game.reported;
+    game.frame_time = 0.0;
     if game.paused {
         return;
     }
+    let elapsed = time.delta_secs_f64() * game.rate;
+    game.frame_time = elapsed as f32;
     // Drop time instead of spiralling when a frame takes too long.
-    game.debt = (game.debt + time.delta_secs_f64()).min(DT * 6.0);
+    game.debt = (game.debt + elapsed).min(DT * 6.0 * game.rate.max(1.0));
     while game.debt >= DT {
         game.battle.step();
         game.debt -= DT;
     }
     game.alpha = game.debt / DT;
     game.events.append(&mut game.battle.events);
-    let me = game.battle.ship(game.player);
-    game.origin = me.prev_pos.lerp(me.pos, game.alpha);
+    let shown = game.battle.ship(game.focus);
+    game.origin = shown.prev_pos.lerp(shown.pos, game.alpha);
     if game.verdict.is_none() {
         match game.battle.verdict() {
             Verdict::Ongoing => {}
@@ -267,6 +417,26 @@ fn nearest_enemy(game: &Game) -> Option<ShipId> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn leaving_a_campaign_battle_saves_the_ships_that_can_fly() {
+        let mut setup = Setup::default();
+        setup.apply_fleet_battle();
+        let mut game = Game::new(setup.battle(4), Mode::Campaign, false);
+        game.battle.ships[0].destroyed = true;
+        game.conclude();
+        assert_eq!(game.verdict, Some(Verdict::Won(1)));
+        let ours = game
+            .battle
+            .ships
+            .iter()
+            .filter(|ship| ship.team == 0)
+            .skip(1);
+        assert!(ours.clone().count() > 0);
+        for ship in ours {
+            assert!(ship.withdrawn, "{} was left behind", ship.name);
+        }
+    }
 
     #[test]
     fn player_leads_the_first_side() {

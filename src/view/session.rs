@@ -1,0 +1,434 @@
+//! What surrounds a battle: pausing, the flow of time, and the report when it ends.
+
+use super::camera::grab;
+use super::game::{Game, Mode, Plan, Screen, launch, step_battle};
+use super::settings::spawn_form;
+use super::ui::{BAD, DIM, FOE, FRIEND, Fonts, GOOD, LINE, TEXT, Tone, WARN, clickable, ink};
+use crate::sim::damage::Weapon;
+use crate::sim::mission::{Fate, Tally};
+use crate::sim::scenario::OPERATIONS;
+use crate::sim::ship::{Health, Ship};
+use crate::sim::{Battle, ShipId, Verdict};
+use bevy::prelude::*;
+use bevy::ui_widgets::{Activate, observe};
+use bevy::window::{CursorOptions, PrimaryWindow};
+
+/// Real seconds between the end of a battle and its report.
+const REPORT_DELAY: f32 = 4.0;
+const RATES: [f64; 5] = [0.25, 0.5, 1.0, 2.0, 4.0];
+
+#[derive(Component)]
+struct PauseMenu;
+
+#[derive(Component)]
+struct ReportScreen;
+
+pub struct SessionPlugin;
+
+impl Plugin for SessionPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            (session_keys, toggle_pause_menu, open_report, hold_cursor)
+                .chain()
+                .after(step_battle)
+                .run_if(in_state(Screen::Battle)),
+        );
+    }
+}
+
+fn session_keys(keys: Res<ButtonInput<KeyCode>>, mut game: ResMut<Game>) {
+    if game.reported {
+        return;
+    }
+    if keys.just_pressed(KeyCode::Escape) {
+        game.hold.menu = !game.hold.menu;
+    }
+    if game.hold.menu {
+        return;
+    }
+    if keys.just_pressed(KeyCode::Enter) {
+        if game.is_out() {
+            // Nothing left to command: skip to the outcome.
+            game.conclude();
+        } else {
+            game.hold.tactical = !game.hold.tactical;
+        }
+    }
+    let shift =
+        i8::from(keys.just_pressed(KeyCode::Period)) - i8::from(keys.just_pressed(KeyCode::Comma));
+    if shift != 0 {
+        game.rate = shifted_rate(game.rate, shift);
+    }
+}
+
+fn shifted_rate(rate: f64, shift: i8) -> f64 {
+    let at = RATES
+        .iter()
+        .position(|step| (step - rate).abs() < 1e-9)
+        .unwrap_or(2);
+    RATES[at
+        .saturating_add_signed(isize::from(shift))
+        .min(RATES.len() - 1)]
+}
+
+fn hold_cursor(
+    game: Res<Game>,
+    options: Res<super::Options>,
+    window: Single<(&Window, &mut CursorOptions), With<PrimaryWindow>>,
+) {
+    let (window, mut cursor) = window.into_inner();
+    let held =
+        window.focused && !options.demo && !options.tour && !game.hold.menu && !game.reported;
+    if cursor.visible == held {
+        grab(&mut cursor, held);
+    }
+}
+
+fn sheet(width: f32) -> impl Bundle {
+    (
+        Node {
+            width: px(width),
+            padding: UiRect::axes(px(30), px(24)),
+            border: UiRect::all(px(1)),
+            flex_direction: FlexDirection::Column,
+            row_gap: px(10),
+            ..default()
+        },
+        BackgroundColor(Color::srgba(0.012, 0.018, 0.028, 0.94)),
+        BorderColor::all(LINE),
+    )
+}
+
+fn curtain() -> impl Bundle {
+    (
+        Node {
+            position_type: PositionType::Absolute,
+            width: percent(100),
+            height: percent(100),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            ..default()
+        },
+        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)),
+        GlobalZIndex(20),
+        DespawnOnExit(Screen::Battle),
+    )
+}
+
+fn wide(width: f32) -> Node {
+    Node {
+        width: px(width),
+        height: px(42),
+        ..default()
+    }
+}
+
+fn toggle_pause_menu(
+    mut commands: Commands,
+    game: Res<Game>,
+    fonts: Res<Fonts>,
+    menus: Query<Entity, With<PauseMenu>>,
+) {
+    if game.hold.menu != menus.is_empty() {
+        return;
+    }
+    if !game.hold.menu {
+        for menu in &menus {
+            commands.entity(menu).despawn();
+        }
+        return;
+    }
+    let f = &*fonts;
+    let campaign = game.mode == Mode::Campaign;
+    commands
+        .spawn((PauseMenu, curtain()))
+        .with_children(|screen| {
+            screen.spawn(sheet(470.0)).with_children(|page| {
+                page.spawn(f.bold("Pausa", 30.0, TEXT));
+                page.spawn((
+                    clickable(Tone::Primary, wide(410.0)),
+                    children![f.bold("Continuar (Esc)", 16.0, ink(Tone::Primary))],
+                    observe(|_: On<Activate>, mut game: ResMut<Game>| game.hold.menu = false),
+                ));
+                spawn_form(page, f);
+                if !campaign {
+                    page.spawn((
+                        clickable(Tone::Plain, wide(410.0)),
+                        children![f.bold("Recomeçar", 15.0, ink(Tone::Plain))],
+                        observe(replay),
+                    ));
+                }
+                let leave = if campaign {
+                    "Bater em retirada"
+                } else {
+                    "Abandonar batalha"
+                };
+                page.spawn((
+                    clickable(Tone::Danger, wide(410.0)),
+                    children![f.bold(leave, 15.0, ink(Tone::Danger))],
+                    observe(abandon),
+                ));
+            });
+        });
+}
+
+fn replay(
+    _: On<Activate>,
+    commands: Commands,
+    plan: Res<Plan>,
+    game: Res<Game>,
+    next: ResMut<NextState<Screen>>,
+) {
+    launch(commands, &plan, game.demo, next);
+}
+
+/// In a campaign, leaving means the squadron breaks off, with everything that costs.
+fn abandon(_: On<Activate>, mut game: ResMut<Game>, mut next: ResMut<NextState<Screen>>) {
+    if game.mode == Mode::Campaign {
+        game.hold.menu = false;
+        game.conclude();
+    } else {
+        next.set(Screen::Menu);
+    }
+}
+
+fn open_report(mut commands: Commands, time: Res<Time>, fonts: Res<Fonts>, mut game: ResMut<Game>) {
+    let Some(verdict) = game.verdict else {
+        return;
+    };
+    if game.reported {
+        return;
+    }
+    game.over_for += time.delta_secs();
+    if game.over_for < REPORT_DELAY {
+        return;
+    }
+    game.reported = true;
+    let f = &*fonts;
+    let game = &*game;
+    commands
+        .spawn((ReportScreen, curtain()))
+        .with_children(|screen| {
+            screen.spawn(sheet(980.0)).with_children(|page| {
+                let (title, tint) = headline(game, verdict);
+                page.spawn(f.bold(&title, 34.0, tint));
+                for line in summary(game, verdict) {
+                    page.spawn(f.paragraph(&line, 15.0, TEXT));
+                }
+                spawn_scoreboard(page, f, &game.battle);
+                page.spawn(Node {
+                    column_gap: px(12),
+                    margin: UiRect::top(px(8)),
+                    ..default()
+                })
+                .with_children(|row| {
+                    if game.mode == Mode::Campaign {
+                        row.spawn((
+                            clickable(Tone::Primary, wide(260.0)),
+                            children![f.bold("Voltar ao mapa", 15.0, ink(Tone::Primary))],
+                            observe(leave),
+                        ));
+                        return;
+                    }
+                    row.spawn((
+                        clickable(Tone::Primary, wide(220.0)),
+                        children![f.bold("Jogar de novo", 15.0, ink(Tone::Primary))],
+                        observe(replay),
+                    ));
+                    row.spawn((
+                        clickable(Tone::Plain, wide(220.0)),
+                        children![f.bold("Menu", 15.0, ink(Tone::Plain))],
+                        observe(leave),
+                    ));
+                });
+            });
+        });
+}
+
+fn leave(_: On<Activate>, mut next: ResMut<NextState<Screen>>) {
+    next.set(Screen::Menu);
+}
+
+fn headline(game: &Game, verdict: Verdict) -> (String, Color) {
+    if game.mode == Mode::Survival {
+        return (
+            format!("Você chegou à onda {}", game.battle.director.wave),
+            WARN,
+        );
+    }
+    match verdict {
+        Verdict::Won(0) => ("Vitória".into(), GOOD),
+        Verdict::Won(_) => ("Derrota".into(), BAD),
+        Verdict::Draw | Verdict::Ongoing => ("Ninguém venceu".into(), WARN),
+    }
+}
+
+/// Plain sentences: what happened to us, how well we shot, and advice after a defeat.
+fn summary(game: &Game, verdict: Verdict) -> Vec<String> {
+    let battle = &game.battle;
+    let me = game.me();
+    let tally = &battle.tallies[game.player.0];
+    let mut lines = vec![ending(battle, game.player)];
+    let accuracy = |hit: u32, fired: u32| {
+        (hit * 100).checked_div(fired).map_or_else(
+            || "nenhum disparo".to_string(),
+            |share| format!("{hit} de {fired} ({share}%)"),
+        )
+    };
+    lines.push(format!(
+        "Railgun: {}. Torpedos no alvo: {}. Torpedos inimigos abatidos: {}.",
+        accuracy(tally.slugs_hit, tally.slugs_fired),
+        accuracy(tally.torpedoes_hit, tally.torpedoes_fired),
+        tally.torpedoes_stopped
+    ));
+    let lost = me.crew.iter().filter(|c| c.health == Health::Dead).count();
+    let saved = if me.destroyed {
+        0
+    } else {
+        me.crew.len() - lost
+    };
+    lines.push(format!(
+        "{:.0} s de combate. {saved} de {} tripulantes voltaram.",
+        battle.time,
+        me.crew.len()
+    ));
+    if let (Mode::Operation(index), Verdict::Won(1..) | Verdict::Draw) = (game.mode, verdict) {
+        lines.push(format!("Conselho: {}", OPERATIONS[index].advice));
+    }
+    lines
+}
+
+/// One sentence on how a ship ended and by whose hand.
+pub fn ending(battle: &Battle, id: ShipId) -> String {
+    let ship = battle.ship(id);
+    let name = &ship.name;
+    let Some((fate, by)) = battle.tallies[id.0].fate else {
+        let broken = ship.modules.iter().filter(|m| m.integrity <= 0.0).count();
+        return match broken {
+            0 => format!("{name} terminou inteira."),
+            1 => format!("{name} terminou com um sistema destruído."),
+            _ => format!("{name} terminou com {broken} sistemas destruídos."),
+        };
+    };
+    let hand = by.map_or(String::new(), |(killer, weapon)| {
+        let tool = match weapon {
+            Weapon::Slug => "um tiro de railgun",
+            Weapon::Torpedo | Weapon::Fragment => "um torpedo",
+            Weapon::Pdc => "os canhões",
+        };
+        format!(", depois de {tool} de {}", battle.ship(killer).name)
+    });
+    match fate {
+        Fate::ReactorExploded => format!("O reator de {name} explodiu{hand}."),
+        Fate::MagazineExploded => format!("O paiol de {name} detonou{hand}."),
+        Fate::Collision => format!("{name} se partiu numa colisão."),
+        Fate::CrewLost => format!("{name} perdeu toda a tripulação{hand}."),
+        Fate::Disabled => format!("{name} ficou à deriva, sem motor nem armas{hand}."),
+        Fate::Withdrew => format!("{name} deixou a batalha."),
+    }
+}
+
+fn outcome(ship: &Ship, tally: &Tally) -> (&'static str, Color) {
+    match tally.fate {
+        Some((Fate::ReactorExploded, _)) => ("Reator explodiu", BAD),
+        Some((Fate::MagazineExploded, _)) => ("Paiol detonou", BAD),
+        Some((Fate::Collision, _)) => ("Colisão", BAD),
+        Some((Fate::CrewLost, _)) => ("Sem tripulação", BAD),
+        Some((Fate::Disabled, _)) => ("À deriva", BAD),
+        Some((Fate::Withdrew, _)) => ("Recuou", WARN),
+        None if ship.modules.iter().any(|m| m.integrity < 0.3) => ("Avariada", WARN),
+        None => ("Em condições", GOOD),
+    }
+}
+
+const COLUMNS: [(&str, f32); 7] = [
+    ("Nave", 210.0),
+    ("Classe", 110.0),
+    ("Situação", 140.0),
+    ("Abates", 70.0),
+    ("Railgun", 90.0),
+    ("Torpedos", 90.0),
+    ("Abatidos", 80.0),
+];
+
+fn spawn_scoreboard(page: &mut ChildSpawnerCommands, f: &Fonts, battle: &Battle) {
+    /// More would not fit on a 1080-line screen.
+    const LIMIT: usize = 16;
+    let line = |page: &mut ChildSpawnerCommands, cells: [(String, Color); 7]| {
+        page.spawn(Node::default()).with_children(|row| {
+            for ((text, tint), (_, width)) in cells.into_iter().zip(COLUMNS) {
+                row.spawn((
+                    Node {
+                        width: px(width),
+                        ..default()
+                    },
+                    children![f.text(&text, 13.0, tint)],
+                ));
+            }
+        });
+    };
+    line(page, COLUMNS.map(|(title, _)| (title.to_string(), DIM)));
+    // Whoever did the most comes first, our side on top.
+    let mut order: Vec<usize> = (0..battle.ships.len()).collect();
+    order.sort_by_key(|&index| {
+        let tally = &battle.tallies[index];
+        let deeds = tally.kills.len() * 100 + (tally.slugs_hit + tally.torpedoes_hit) as usize;
+        (battle.ships[index].team != 0, std::cmp::Reverse(deeds))
+    });
+    let hidden = order.len().saturating_sub(LIMIT);
+    for index in order.into_iter().take(LIMIT) {
+        let (ship, tally) = (&battle.ships[index], &battle.tallies[index]);
+        let (state, tint) = outcome(ship, tally);
+        let side = if ship.team == 0 { FRIEND } else { FOE };
+        let share = |hit: u32, fired: u32| (format!("{hit}/{fired}"), TEXT);
+        line(
+            page,
+            [
+                (ship.name.clone(), side),
+                (ship.spec.name.to_string(), TEXT),
+                (state.to_string(), tint),
+                (tally.kills.len().to_string(), TEXT),
+                share(tally.slugs_hit, tally.slugs_fired),
+                share(tally.torpedoes_hit, tally.torpedoes_fired),
+                (tally.torpedoes_stopped.to_string(), TEXT),
+            ],
+        );
+    }
+    if hidden > 0 {
+        page.spawn(f.text(&format!("e mais {hidden}"), 13.0, DIM));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sim::spec::ShipClass;
+
+    #[test]
+    fn time_rate_stops_at_both_ends() {
+        let mut rate = 1.0;
+        for _ in 0..9 {
+            rate = shifted_rate(rate, 1);
+        }
+        assert!((rate - 4.0).abs() < 1e-9);
+        for _ in 0..9 {
+            rate = shifted_rate(rate, -1);
+        }
+        assert!((rate - 0.25).abs() < 1e-9);
+    }
+
+    #[test]
+    fn endings_name_the_cause_and_the_author() {
+        let sides: [&[ShipClass]; 2] = [&[ShipClass::Equinox], &[ShipClass::Dagger]];
+        let mut battle = Battle::skirmish(1, &sides, 9000.0, 0.5);
+        battle.ships[0].name = "Alfa".into();
+        battle.ships[1].name = "Beta".into();
+        assert_eq!(ending(&battle, ShipId(0)), "Alfa terminou inteira.");
+        battle.tallies[1].fate = Some((Fate::MagazineExploded, Some((ShipId(0), Weapon::Slug))));
+        assert_eq!(
+            ending(&battle, ShipId(1)),
+            "O paiol de Beta detonou, depois de um tiro de railgun de Alfa."
+        );
+    }
+}

@@ -1,7 +1,10 @@
 //! Fonts, colours and small building blocks shared by every screen.
 
+use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::text::FontFeatureTag;
+use bevy::ui::Pressed;
+use bevy::ui_widgets::Button;
 
 pub const TEXT: Color = Color::srgb(0.88, 0.91, 0.94);
 pub const DIM: Color = Color::srgb(0.55, 0.61, 0.67);
@@ -34,6 +37,15 @@ impl Fonts {
         styled(self.medium.clone(), content.to_string(), size, color)
     }
 
+    /// Paragraph that breaks into lines at the width of its container.
+    pub fn paragraph(&self, content: &str, size: f32, color: Color) -> impl Bundle + use<> {
+        (
+            Text::new(content),
+            face(self.medium.clone(), size),
+            TextColor(color),
+        )
+    }
+
     pub fn bold(&self, content: &str, size: f32, color: Color) -> impl Bundle + use<> {
         styled(self.bold.clone(), content.to_string(), size, color)
     }
@@ -42,15 +54,82 @@ impl Fonts {
 fn styled(font: Handle<Font>, content: String, size: f32, color: Color) -> impl Bundle + use<> {
     (
         Text::new(content),
-        TextFont {
-            font: font.into(),
-            font_size: FontSize::Px(size),
-            font_features: [FontFeatureTag::TABULAR_FIGURES].into(),
-            ..default()
-        },
+        face(font, size),
         TextColor(color),
         TextLayout::no_wrap(),
     )
+}
+
+fn face(font: Handle<Font>, size: f32) -> TextFont {
+    TextFont {
+        font: font.into(),
+        font_size: FontSize::Px(size),
+        font_features: [FontFeatureTag::TABULAR_FIGURES].into(),
+        ..default()
+    }
+}
+
+/// How much a button should stand out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    Primary,
+    Plain,
+    /// Leaves or discards something.
+    Danger,
+}
+
+/// Button painted by `paint_buttons`; attach the action with `observe`.
+#[derive(Component)]
+pub struct Clickable(pub Tone);
+
+pub fn clickable(tone: Tone, node: Node) -> impl Bundle {
+    (
+        Clickable(tone),
+        Button,
+        Hovered::default(),
+        Node {
+            border: UiRect::all(px(1)),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            ..node
+        },
+        BorderColor::all(LINE),
+        BackgroundColor(PANEL),
+    )
+}
+
+/// Text colour that reads on a button of this tone.
+pub fn ink(tone: Tone) -> Color {
+    match tone {
+        Tone::Primary => Color::srgb(0.06, 0.05, 0.03),
+        Tone::Plain => TEXT,
+        Tone::Danger => BAD,
+    }
+}
+
+pub fn paint_buttons(
+    mut buttons: Query<(
+        &Clickable,
+        &Hovered,
+        Has<Pressed>,
+        &mut BackgroundColor,
+        &mut BorderColor,
+    )>,
+) {
+    for (button, hovered, pressed, mut fill, mut border) in &mut buttons {
+        let lit = hovered.get();
+        let (back, line) = match button.0 {
+            Tone::Primary if pressed => (WARN.darker(0.18), WARN),
+            Tone::Primary if lit => (WARN.lighter(0.08), TEXT),
+            Tone::Primary => (WARN, WARN),
+            Tone::Plain | Tone::Danger if pressed => (Color::srgba(0.16, 0.22, 0.30, 0.95), TEXT),
+            Tone::Plain | Tone::Danger if lit => (Color::srgba(0.08, 0.12, 0.17, 0.92), TEXT),
+            Tone::Plain => (PANEL, LINE),
+            Tone::Danger => (PANEL, BAD.with_alpha(0.45)),
+        };
+        fill.set_if_neq(BackgroundColor(back));
+        border.set_if_neq(BorderColor::all(line));
+    }
 }
 
 /// Replaces a text only when it changed, so layout is not redone every frame.

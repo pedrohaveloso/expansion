@@ -1,10 +1,13 @@
 //! Main camera, telescope camera, and everything the player does with keyboard and mouse.
 
 use super::game::{Game, Screen, step_battle};
+use super::settings::Settings;
 use super::world::{BEACON_LAYER, Backdrop};
+use crate::sim::ai::Order;
 use crate::sim::math::{G, lead_direction};
 use crate::sim::ordnance::{PDC_SPEED, rail_solution};
-use crate::sim::ship::PdcMode;
+use crate::sim::ship::{PdcMode, RepairFocus};
+use crate::sim::spec::ModuleKind;
 use crate::sim::{Event, ShipId};
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{Hdr, RenderTarget};
@@ -65,6 +68,10 @@ pub struct Helm {
     /// Direction the nose was last told to hold.
     heading: Vec3,
     pub help: bool,
+    /// Real seconds until the key list closes by itself; F1 brings it back to stay.
+    help_left: f32,
+    /// Last instruction given to the squadron.
+    pub order: Order,
 }
 
 impl Default for Helm {
@@ -81,7 +88,15 @@ impl Default for Helm {
             past_detent: false,
             heading: Vec3::Z,
             help: true,
+            help_left: 45.0,
+            order: Order::Free,
         }
+    }
+}
+
+impl Helm {
+    pub fn up(&self) -> Vec3 {
+        self.up
     }
 }
 
@@ -185,23 +200,22 @@ fn spawn_cameras(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     ));
 }
 
-fn enter_battle(
+pub fn enter_battle(
     game: Res<Game>,
+    settings: Res<Settings>,
     mut helm: ResMut<Helm>,
     mut shake: ResMut<Shake>,
-    mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
     mut telescope: Single<&mut Camera, With<TelescopeCamera>>,
 ) {
     let forward = game.me().forward().as_vec3();
     *helm = Helm {
         look: forward,
         heading: forward,
-        help: helm.help,
+        help: settings.show_keys,
         ..default()
     };
     shake.0 = 0.0;
     telescope.is_active = true;
-    grab(&mut cursor, !game.demo);
 }
 
 fn release_cursor(
@@ -227,10 +241,11 @@ fn look(
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     game: Res<Game>,
+    settings: Res<Settings>,
     time: Res<Time>,
     mut helm: ResMut<Helm>,
 ) {
-    if game.paused {
+    if game.hold.menu || game.hold.away || game.reported {
         return;
     }
     helm.zoom = mouse.pressed(MouseButton::Right);
@@ -239,7 +254,10 @@ fn look(
     } else {
         1.0
     };
-    let turn = motion.delta * SENSITIVITY * slow;
+    let mut turn = motion.delta * SENSITIVITY * slow * f32::from(settings.sensitivity) / 10.0;
+    if settings.invert_y {
+        turn.y = -turn.y;
+    }
     let right = helm.look.cross(helm.up).normalize_or(Vec3::X);
     let spin = Quat::from_axis_angle(helm.up, -turn.x) * Quat::from_axis_angle(right, -turn.y);
     helm.look = (spin * helm.look).normalize();
@@ -270,8 +288,20 @@ fn command(
     let game = &mut *game;
     if keys.just_pressed(KeyCode::F1) {
         helm.help = !helm.help;
+        helm.help_left = f32::INFINITY;
     }
-    if game.paused {
+    helm.help_left -= time.delta_secs();
+    if helm.help_left < 0.0 {
+        helm.help = false;
+    }
+    if game.hold.menu || game.hold.away || game.reported {
+        return;
+    }
+    if game.is_out() {
+        // Nothing to command, but the battle may go on without us.
+        if keys.just_pressed(KeyCode::Tab) {
+            game.watch_next();
+        }
         return;
     }
     if keys.just_pressed(KeyCode::KeyP) {
@@ -344,7 +374,12 @@ fn command(
     let mut throttle = 0.0;
     let solution = target.and_then(|id| {
         let mount = me.spec.railguns.first()?;
-        rail_solution(me, me.to_world(mount.position), game.battle.ship(id))
+        rail_solution(
+            me,
+            me.to_world(mount.position),
+            game.battle.ship(id),
+            me.controls.aim_part,
+        )
     });
     // The fire control computer takes over the last degree of aim.
     let tracking = helm.assist == Assist::Track;
@@ -402,6 +437,40 @@ fn command(
             PdcMode::Hold => PdcMode::Defend,
         };
     }
+    if keys.just_pressed(KeyCode::KeyJ) {
+        controls.retreat = !controls.retreat;
+    }
+    if keys.just_pressed(KeyCode::KeyN) {
+        controls.repair_focus = match controls.repair_focus {
+            RepairFocus::Balanced => RepairFocus::Mobility,
+            RepairFocus::Mobility => RepairFocus::Weapons,
+            RepairFocus::Weapons => RepairFocus::Survival,
+            RepairFocus::Survival => RepairFocus::Balanced,
+        };
+    }
+    if keys.just_pressed(KeyCode::KeyH) {
+        controls.aim_part = match controls.aim_part {
+            None => Some(ModuleKind::Drive),
+            Some(ModuleKind::Drive) => Some(ModuleKind::Reactor),
+            Some(ModuleKind::Reactor) => Some(ModuleKind::Railgun),
+            Some(ModuleKind::Railgun) => Some(ModuleKind::Magazine),
+            Some(_) => None,
+        };
+    }
+    let order = [
+        (KeyCode::F5, Some(Order::Free)),
+        (KeyCode::F6, target.map(Order::Focus)),
+        (KeyCode::F7, Some(Order::Cover(game.player))),
+        (KeyCode::F8, Some(Order::Withdraw)),
+    ]
+    .into_iter()
+    .find(|(key, _)| keys.just_pressed(*key))
+    .and_then(|(_, order)| order);
+    if let Some(order) = order {
+        helm.order = order;
+        game.battle.order_wing(game.player, order);
+    }
+    let controls = &mut game.battle.ships[game.player.0].controls;
     if keys.just_pressed(KeyCode::KeyL) {
         controls.radiators_out = !controls.radiators_out;
     }
@@ -475,7 +544,7 @@ fn follow(
     camera: Single<(&mut Transform, &mut Projection), With<MainCamera>>,
 ) {
     let (mut transform, mut projection) = camera.into_inner();
-    let me = game.me();
+    let me = game.watched();
     if game.demo && !game.paused {
         // Nobody holds the mouse: frame the enemy past our own ship.
         let sight = game.target.map_or_else(
@@ -564,10 +633,13 @@ pub fn concerns_player(game: &Game, event: &Event) -> bool {
         | Event::FireStarted { ship, .. }
         | Event::CoreBreaching { ship }
         | Event::CoreEjected { ship }
+        | Event::Collision { ship, .. }
+        | Event::Defeated { ship, .. }
         | Event::ShipDestroyed { ship, .. } => *ship == game.player,
-        Event::TorpedoKilled { pos, .. } | Event::Detonation { pos, .. } => {
-            pos.distance(game.me().pos) < 3000.0
-        }
+        Event::Reinforcements { .. } | Event::Wave { .. } => true,
+        Event::TorpedoKilled { pos, .. }
+        | Event::RockHit { pos, .. }
+        | Event::Detonation { pos, .. } => pos.distance(game.me().pos) < 3000.0,
     }
 }
 
@@ -576,7 +648,7 @@ mod tests {
     use super::*;
     use crate::sim::DT;
     use crate::sim::spec::ShipClass;
-    use crate::view::game::Setup;
+    use crate::view::game::{Mode, Setup};
     use bevy::ecs::system::RunSystemOnce;
     use std::time::Duration;
 
@@ -589,8 +661,9 @@ mod tests {
                 ..default()
             };
             setup.apply_duel();
-            let mut game = Game::new(&setup, 3, false);
-            // Nobody shoots back while the controls are under test.
+            let mut game = Game::new(setup.battle(3), Mode::Custom, false);
+            // Nobody shoots back, and nothing is in the way, while the controls are under test.
+            game.battle.rocks.clear();
             game.battle.set_pilot(ShipId(1), None);
             game.target = Some(ShipId(1));
             let look = game.me().forward().as_vec3();
