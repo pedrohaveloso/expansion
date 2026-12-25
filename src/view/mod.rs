@@ -237,7 +237,7 @@ mod tests {
             work();
             println!("{name:24} {:.2} s", start.elapsed().as_secs_f32());
         };
-        let faction = crate::sim::spec::Faction::Meridian;
+        let faction = crate::sim::spec::Faction::Earth;
         clock("hull texture", &mut || {
             drop(textures::hull_surface(faction));
         });

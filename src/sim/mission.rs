@@ -323,8 +323,8 @@ mod tests {
     #[test]
     fn destroying_the_target_wins_even_with_escorts_left() {
         let mut battle = battle([
-            &[ShipClass::Equinox],
-            &[ShipClass::Hauler, ShipClass::Gravel],
+            &[ShipClass::Gibraltar],
+            &[ShipClass::Hauler, ShipClass::Daphnis],
         ]);
         battle.objective = Objective::Destroy(ShipId(1));
         assert_eq!(battle.verdict(), Verdict::Ongoing);
@@ -337,8 +337,8 @@ mod tests {
     #[test]
     fn escort_is_lost_with_the_last_ward_and_won_on_time() {
         let mut battle = battle([
-            &[ShipClass::Equinox, ShipClass::Hauler, ShipClass::Hauler],
-            &[ShipClass::Dagger],
+            &[ShipClass::Gibraltar, ShipClass::Hauler, ShipClass::Hauler],
+            &[ShipClass::Akna],
         ]);
         battle.objective = Objective::Protect {
             wards: vec![ShipId(1), ShipId(2)],
@@ -354,11 +354,11 @@ mod tests {
 
     #[test]
     fn reinforcements_keep_the_battle_open_until_they_come() {
-        let mut battle = battle([&[ShipClass::Equinox], &[ShipClass::Dagger]]);
+        let mut battle = battle([&[ShipClass::Gibraltar], &[ShipClass::Akna]]);
         battle.director.reinforcements.push(Reinforcement {
             at: 0.05,
             team: 1,
-            classes: vec![ShipClass::Dagger],
+            classes: vec![ShipClass::Akna],
         });
         disable(&mut battle, 1);
         assert_eq!(battle.verdict(), Verdict::Ongoing);
@@ -385,7 +385,7 @@ mod tests {
 
     #[test]
     fn the_last_ship_to_hit_gets_the_credit() {
-        let mut battle = battle([&[ShipClass::Equinox], &[ShipClass::Dagger]]);
+        let mut battle = battle([&[ShipClass::Gibraltar], &[ShipClass::Akna]]);
         battle.ships[1].last_hit = Some((ShipId(0), Weapon::Slug));
         disable(&mut battle, 1);
         battle.step();

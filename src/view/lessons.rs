@@ -241,7 +241,7 @@ pub fn battle(index: usize, seed: u64) -> Battle {
     let mut battle = Battle::new(seed);
     battle.objective = Objective::Practice;
     let origin = DVec3::ZERO;
-    battle.add_ship(ShipClass::Equinox, "Meia-Lua".into(), 0, origin, None);
+    battle.add_ship(ShipClass::Gibraltar, "NCT Resoluta".into(), 0, origin, None);
     battle.ships[0].face(DVec3::NEG_Z);
     (LESSONS[index].build)(&mut battle);
     battle
@@ -288,7 +288,7 @@ fn torpedoes(battle: &mut Battle) {
     let pilot = Pilot::new(0.1, 7);
     let boat = add(
         battle,
-        ShipClass::Gravel,
+        ShipClass::Daphnis,
         1,
         DVec3::new(0.0, 400.0, -9_500.0),
         Some(pilot),
@@ -324,7 +324,7 @@ fn command(battle: &mut Battle) {
         let ally = DVec3::new(side * 900.0, 150.0, 300.0);
         add(
             battle,
-            ShipClass::Equinox,
+            ShipClass::Gibraltar,
             0,
             ally,
             Some(Pilot::new(0.6, seed)),
@@ -332,7 +332,7 @@ fn command(battle: &mut Battle) {
         let foe = DVec3::new(side * 1_800.0, 0.0, -9_000.0);
         add(
             battle,
-            ShipClass::Gravel,
+            ShipClass::Daphnis,
             1,
             foe,
             Some(Pilot::new(0.0, seed + 9)),

@@ -931,7 +931,7 @@ mod tests {
 
     #[test]
     fn thrusters_push_to_start_a_turn_and_again_to_stop_it() {
-        let mut ship = ship(ShipClass::Equinox);
+        let mut ship = ship(ShipClass::Gibraltar);
         ship.controls.heading = DVec3::X;
         let (mut left, mut right) = (0, 0);
         for _ in 0..600 {
@@ -945,7 +945,7 @@ mod tests {
 
     #[test]
     fn throttle_past_cruise_reaches_the_structural_limit() {
-        let spec = spec(ShipClass::Halberd);
+        let spec = spec(ShipClass::Danu);
         assert!((spec.thrust_g(1.0) - spec.cruise_g).abs() < 1e-9);
         assert!((spec.thrust_g(2.0) - spec.max_g).abs() < 1e-9);
         assert!((spec.thrust_g(9.0) - spec.max_g).abs() < 1e-9);
@@ -954,7 +954,7 @@ mod tests {
 
     #[test]
     fn momentum_is_kept_when_the_drive_stops() {
-        let mut ship = ship(ShipClass::Equinox);
+        let mut ship = ship(ShipClass::Gibraltar);
         ship.controls.throttle = 1.0;
         run(&mut ship, 10.0);
         let speed = ship.vel.length();
@@ -966,7 +966,7 @@ mod tests {
 
     #[test]
     fn burning_spends_delta_v_until_dry() {
-        let mut ship = ship(ShipClass::Equinox);
+        let mut ship = ship(ShipClass::Gibraltar);
         ship.delta_v = 100.0;
         ship.controls.throttle = 1.0;
         run(&mut ship, 10.0);
@@ -976,7 +976,7 @@ mod tests {
 
     #[test]
     fn sustained_hard_burn_hurts_the_crew() {
-        let mut ship = ship(ShipClass::Stiletto);
+        let mut ship = ship(ShipClass::Artemis);
         ship.controls.throttle = 2.0;
         let events = run(&mut ship, 60.0);
         assert!(events.iter().any(|e| matches!(e, Event::CrewHurt { .. })));
@@ -984,7 +984,7 @@ mod tests {
 
     #[test]
     fn dead_drive_gives_no_thrust() {
-        let mut ship = ship(ShipClass::Halberd);
+        let mut ship = ship(ShipClass::Danu);
         let drive = ship
             .spec
             .modules_of(ModuleKind::Drive)
@@ -999,7 +999,7 @@ mod tests {
     #[test]
     fn breach_destroys_the_ship_unless_the_core_is_ejected() {
         for eject in [false, true] {
-            let mut ship = ship(ShipClass::Equinox);
+            let mut ship = ship(ShipClass::Gibraltar);
             for member in &mut ship.crew {
                 if member.role == Role::Engineer {
                     member.health = Health::Dead;
@@ -1015,7 +1015,7 @@ mod tests {
     #[test]
     fn fires_need_air() {
         for (vented, burns) in [(true, false), (false, true)] {
-            let mut ship = ship(ShipClass::Equinox);
+            let mut ship = ship(ShipClass::Gibraltar);
             ship.atmosphere = if vented { 0.0 } else { 1.0 };
             ship.controls.vented = vented;
             for member in &mut ship.crew {
@@ -1031,8 +1031,8 @@ mod tests {
 
     #[test]
     fn folded_radiators_cook_the_ship() {
-        let mut open = ship(ShipClass::Solstice);
-        let mut folded = ship(ShipClass::Solstice);
+        let mut open = ship(ShipClass::Adriatic);
+        let mut folded = ship(ShipClass::Adriatic);
         for ship in [&mut open, &mut folded] {
             ship.controls.throttle = 1.0;
         }
@@ -1049,7 +1049,7 @@ mod tests {
             (RepairFocus::Weapons, ModuleKind::Railgun),
             (RepairFocus::Survival, ModuleKind::Engineering),
         ] {
-            let mut ship = ship(ShipClass::Equinox);
+            let mut ship = ship(ShipClass::Gibraltar);
             ship.controls.repair_focus = focus;
             for module in &mut ship.modules {
                 if matches!(
@@ -1074,7 +1074,7 @@ mod tests {
 
     #[test]
     fn someone_takes_the_helm_when_pilots_die() {
-        let mut ship = ship(ShipClass::Equinox);
+        let mut ship = ship(ShipClass::Gibraltar);
         for member in &mut ship.crew {
             if member.role == Role::Pilot {
                 member.health = Health::Dead;

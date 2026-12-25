@@ -623,7 +623,7 @@ mod tests {
 
     #[test]
     fn torpedo_reaches_a_ship_running_away() {
-        let (mut battle, id) = duel(ShipClass::Stiletto);
+        let (mut battle, id) = duel(ShipClass::Artemis);
         battle.ships[id.0].controls.pdc_mode = PdcMode::Hold;
         battle.ships[id.0].controls.heading = DVec3::Y;
         battle.ships[id.0].controls.throttle = 1.0;
@@ -638,10 +638,10 @@ mod tests {
 
     #[test]
     fn point_defense_stops_one_torpedo_but_not_a_salvo() {
-        let (mut battle, id) = duel(ShipClass::Equinox);
+        let (mut battle, id) = duel(ShipClass::Gibraltar);
         incoming(&mut battle, id, DVec3::X * 20_000.0, 1);
         assert_eq!(arrivals(&mut battle), 0);
-        let (mut battle, id) = duel(ShipClass::Equinox);
+        let (mut battle, id) = duel(ShipClass::Gibraltar);
         incoming(&mut battle, id, DVec3::X * 20_000.0, 14);
         assert!(arrivals(&mut battle) > 0);
     }
@@ -672,7 +672,7 @@ mod tests {
 
     #[test]
     fn empty_cannons_do_not_fire() {
-        let (mut battle, id) = duel(ShipClass::Equinox);
+        let (mut battle, id) = duel(ShipClass::Gibraltar);
         for pdc in &mut battle.ships[id.0].pdcs {
             pdc.ammo = 0;
         }
@@ -682,7 +682,7 @@ mod tests {
 
     #[test]
     fn decoys_draw_off_some_torpedoes() {
-        let (mut battle, id) = duel(ShipClass::Equinox);
+        let (mut battle, id) = duel(ShipClass::Gibraltar);
         incoming(&mut battle, id, DVec3::X * 9000.0, 20);
         battle.ships[id.0].controls.drop_decoy = true;
         battle.step();
@@ -700,9 +700,9 @@ mod tests {
 
     #[test]
     fn holding_the_trigger_empties_every_loaded_tube() {
-        let (mut battle, id) = duel(ShipClass::Equinox);
+        let (mut battle, id) = duel(ShipClass::Gibraltar);
         let far = DVec3::X * 40_000.0;
-        let enemy = battle.add_ship(ShipClass::Monsoon, "Alvo".into(), 1, far, None);
+        let enemy = battle.add_ship(ShipClass::Iapetus, "Alvo".into(), 1, far, None);
         let ship = &mut battle.ships[id.0];
         ship.controls.target = Some(enemy);
         ship.controls.fire_torpedo = true;
@@ -737,7 +737,7 @@ mod tests {
 
     #[test]
     fn railgun_respects_arc_ammo_and_reload() {
-        let (mut battle, id) = duel(ShipClass::Stiletto);
+        let (mut battle, id) = duel(ShipClass::Artemis);
         let ship = &mut battle.ships[id.0];
         ship.controls.fire_rail = true;
         ship.controls.rail_aim = Some(DVec3::Z);

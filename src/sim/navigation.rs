@@ -182,7 +182,7 @@ mod tests {
 
     #[test]
     fn a_stopped_ship_stays_stopped() {
-        let mut battle = alone(ShipClass::Equinox);
+        let mut battle = alone(ShipClass::Gibraltar);
         battle.ships[0].vel = DVec3::X * 60.0;
         for _ in 0..60 * 30 {
             let plan = halt(battle.ship(ShipId(0)));
@@ -232,7 +232,7 @@ mod tests {
 
     #[test]
     fn trips_go_around_rocks() {
-        for class in [ShipClass::Stiletto, ShipClass::Zenith] {
+        for class in [ShipClass::Artemis, ShipClass::Atlantic] {
             let mut battle = alone(class);
             battle.rocks.push(Rock {
                 center: DVec3::X * 4_000.0,

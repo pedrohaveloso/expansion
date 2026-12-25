@@ -115,9 +115,9 @@ fn travel(
         Leg::Voyage => {
             let campaign = journey
                 .0
-                .get_or_insert_with(|| Campaign::new(Faction::Rings, 0, 5));
+                .get_or_insert_with(|| Campaign::new(Faction::Saturn, 0, 5));
             if matches!(campaign.phase, Phase::Won | Phase::Lost) {
-                *campaign = Campaign::new(Faction::Vesper, 0, 6);
+                *campaign = Campaign::new(Faction::Venus, 0, 6);
             }
             if let Some(&stop) = campaign.reachable().first() {
                 campaign.travel(stop);

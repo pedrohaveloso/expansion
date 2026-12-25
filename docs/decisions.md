@@ -113,3 +113,7 @@ Com 26 modelos carregados, o passeio automático esgotou os 2 GB da GTX 1050 e o
 ## 2026-12-25: assistência de voo desligada por padrão
 
 Pedido do usuário depois de jogar. `W` volta a somar velocidade na direção da câmera, sem corrigir a deriva. Parar, viajar até um ponto e igualar velocidade continuam automáticos, porque são ordens diretas.
+
+## 2026-12-25: nomes novos para nações, classes e naves
+
+O usuário achou os nomes pouco militares e sem ligação com as nações. As nações passaram a se chamar Coalizão Terrestre, Diretório de Vênus e Frente Livre de Saturno. Cada uma tem um tema para as classes (estreitos e oceanos, relevo de Vênus, luas de Saturno) e um prefixo para as naves. As entradas anteriores deste arquivo usam os nomes antigos.

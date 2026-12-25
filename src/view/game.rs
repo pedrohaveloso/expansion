@@ -122,7 +122,7 @@ pub const MAX_SHIPS: usize = 16;
 impl Default for Setup {
     fn default() -> Self {
         let mut setup = Self {
-            player: ShipClass::Equinox,
+            player: ShipClass::Gibraltar,
             fleets: [Fleet {
                 side: 0,
                 counts: [0; 8],
@@ -441,12 +441,12 @@ mod tests {
     #[test]
     fn player_leads_the_first_side() {
         let mut setup = Setup {
-            player: ShipClass::Monsoon,
+            player: ShipClass::Iapetus,
             ..default()
         };
         setup.apply_three_way();
         let battle = setup.battle(1);
-        assert_eq!(battle.ships[0].spec.class, ShipClass::Monsoon);
+        assert_eq!(battle.ships[0].spec.class, ShipClass::Iapetus);
         assert_eq!(battle.ships.len(), setup.total());
         for side in 0..3 {
             let count = battle.ships.iter().filter(|s| s.team == side).count();

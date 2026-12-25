@@ -92,9 +92,9 @@ pub struct Palette {
 
 pub fn faction_index(faction: Faction) -> usize {
     match faction {
-        Faction::Meridian => 0,
-        Faction::Vesper => 1,
-        Faction::Rings => 2,
+        Faction::Earth => 0,
+        Faction::Venus => 1,
+        Faction::Saturn => 2,
     }
 }
 

@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 pub const FILE: &str = "campaign.json";
 /// Bumped whenever an old save could no longer be read correctly.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 pub const SECTORS: u32 = 4;
 const COLUMNS: usize = 5;
 pub const MAX_SQUADRON: usize = 6;
@@ -572,8 +572,8 @@ impl Campaign {
         let [light, second, ..] = ShipClass::core(faction);
         // The smaller of the two light hulls escorts; the other leads.
         let (lead, escort) = match faction {
-            Faction::Meridian => (light, light),
-            Faction::Vesper | Faction::Rings => (second, light),
+            Faction::Earth => (light, light),
+            Faction::Venus | Faction::Saturn => (second, light),
         };
         let names = faction.ship_names();
         let squadron = vec![
@@ -1098,7 +1098,7 @@ mod tests {
 
     #[test]
     fn damage_ammo_and_people_carry_over() {
-        let mut campaign = Campaign::new(Faction::Meridian, 1, 3);
+        let mut campaign = Campaign::new(Faction::Earth, 1, 3);
         campaign.at = Some(
             campaign
                 .nodes
@@ -1132,7 +1132,7 @@ mod tests {
 
     #[test]
     fn an_empty_squadron_can_always_fight_again() {
-        let mut campaign = Campaign::new(Faction::Meridian, 1, 2);
+        let mut campaign = Campaign::new(Faction::Earth, 1, 2);
         for ship in &mut campaign.squadron {
             ship.slugs = 0;
             ship.torpedoes = 0;
@@ -1148,7 +1148,7 @@ mod tests {
 
     #[test]
     fn losing_every_ship_ends_the_campaign() {
-        let mut campaign = Campaign::new(Faction::Rings, 1, 5);
+        let mut campaign = Campaign::new(Faction::Saturn, 1, 5);
         campaign.at = Some(campaign.nodes.len() - 1);
         let mut battle = campaign.battle().expect("battle");
         battle.ships[0].destroyed = true;
@@ -1159,7 +1159,7 @@ mod tests {
 
     #[test]
     fn retreating_from_a_gate_allows_another_try() {
-        let mut campaign = Campaign::new(Faction::Vesper, 1, 7);
+        let mut campaign = Campaign::new(Faction::Venus, 1, 7);
         let gate = campaign.nodes.len() - 1;
         campaign.at = Some(gate);
         let mut battle = campaign.battle().expect("battle");
@@ -1172,7 +1172,7 @@ mod tests {
 
     #[test]
     fn the_port_never_sells_on_credit() {
-        let mut campaign = Campaign::new(Faction::Meridian, 1, 1);
+        let mut campaign = Campaign::new(Faction::Earth, 1, 1);
         campaign.squadron[0].modules.fill(0.2);
         campaign.supplies = 1;
         campaign.repair(0);
@@ -1187,7 +1187,7 @@ mod tests {
 
     #[test]
     fn refits_change_the_ship_once() {
-        let mut record = ShipRecord::new(ShipClass::Equinox, "Nave".into(), 0);
+        let mut record = ShipRecord::new(ShipClass::Gibraltar, "Nave".into(), 0);
         let before = record.spec();
         record.refits = vec![Refit::Loader, Refit::Magazine];
         let after = record.spec();
@@ -1214,7 +1214,7 @@ mod tests {
 
     #[test]
     fn saves_survive_a_round_trip() {
-        let mut campaign = Campaign::new(Faction::Rings, 1, 11);
+        let mut campaign = Campaign::new(Faction::Saturn, 1, 11);
         let first = campaign.reachable()[0];
         campaign.travel(first);
         let text = serde_json::to_string(&campaign).expect("written");
@@ -1228,12 +1228,12 @@ mod tests {
     #[test]
     #[ignore = "writes a save file"]
     fn sample_save() {
-        let mut campaign = Campaign::new(Faction::Vesper, 1, 21);
+        let mut campaign = Campaign::new(Faction::Venus, 1, 21);
         campaign.supplies = 71;
         campaign.pursuit = 3;
         campaign
             .squadron
-            .push(ShipRecord::new(ShipClass::Halberd, "Alto Vento".into(), 9));
+            .push(ShipRecord::new(ShipClass::Danu, "Alto Vento".into(), 9));
         campaign.squadron[0].modules[3] = 0.2;
         campaign.squadron[0].modules[5] = 0.55;
         campaign.squadron[0].crew[1].health = Health::Dead;

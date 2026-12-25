@@ -9,31 +9,31 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Faction {
-    Meridian,
-    Vesper,
-    Rings,
+    Earth,
+    Venus,
+    Saturn,
 }
 
 impl Faction {
-    pub const ALL: [Self; 3] = [Self::Meridian, Self::Vesper, Self::Rings];
+    pub const ALL: [Self; 3] = [Self::Earth, Self::Venus, Self::Saturn];
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Meridian => "Pacto Meridiano",
-            Self::Vesper => "Diretório Vésper",
-            Self::Rings => "Comuna dos Anéis",
+            Self::Earth => "Coalizão Terrestre",
+            Self::Venus => "Diretório de Vênus",
+            Self::Saturn => "Frente Livre de Saturno",
         }
     }
 
     pub fn description(self) -> &'static str {
         match self {
-            Self::Meridian => {
-                "Terra e Luna. Cascos largos, escudo de proa espesso e muita defesa de ponto."
+            Self::Earth => {
+                "Terra e Lua. Cascos largos, escudo de proa espesso e muita defesa de ponto."
             }
-            Self::Vesper => {
+            Self::Venus => {
                 "Cidades aerostáticas de Vênus. Naves esguias, rápidas e com o melhor canhão."
             }
-            Self::Rings => {
+            Self::Saturn => {
                 "Luas e estaleiros de Saturno. Treliça e tanques à mostra, porões cheios de torpedos."
             }
         }
@@ -41,41 +41,41 @@ impl Faction {
 
     pub fn ship_names(self) -> &'static [&'static str] {
         match self {
-            Self::Meridian => &[
-                "Aurora Austral",
-                "Linha do Equador",
-                "Maré Alta",
-                "Farol da Barra",
-                "Vento Sul",
-                "Pedra do Sino",
-                "Meio-Dia",
-                "Serra Azul",
-                "Horizonte Largo",
-                "Boa Travessia",
+            Self::Earth => &[
+                "NCT Resoluta",
+                "NCT Intrépida",
+                "NCT Vigilante",
+                "NCT Soberana",
+                "NCT Constância",
+                "NCT Inabalável",
+                "NCT Defensora",
+                "NCT Perseverança",
+                "NCT Temerária",
+                "NCT Audaz",
             ],
-            Self::Vesper => &[
-                "Estrela da Tarde",
-                "Lâmina Âmbar",
-                "Nono Decreto",
-                "Alto Vento",
-                "Véu de Enxofre",
-                "Última Palavra",
-                "Chuva Seca",
-                "Segunda Vontade",
-                "Brilho Frio",
-                "Regra de Ouro",
+            Self::Venus => &[
+                "NDV Veredito",
+                "NDV Mandato",
+                "NDV Supremacia",
+                "NDV Disciplina",
+                "NDV Ultimato",
+                "NDV Vanguarda",
+                "NDV Hegemonia",
+                "NDV Retidão",
+                "NDV Sentença",
+                "NDV Primazia",
             ],
-            Self::Rings => &[
-                "Pão e Gelo",
-                "Dona da Poeira",
-                "Sem Patrão",
-                "Turno da Noite",
-                "Remendo Bom",
-                "Conta Paga",
-                "Café Requentado",
-                "Volta e Meia",
-                "Mão Suja",
-                "Ninguém Manda",
+            Self::Saturn => &[
+                "NFS Povo Livre",
+                "NFS Resistência",
+                "NFS Autonomia",
+                "NFS Solidariedade",
+                "NFS Levante",
+                "NFS Insurgente",
+                "NFS Barricada",
+                "NFS Independência",
+                "NFS Punho de Gelo",
+                "NFS Dignidade",
             ],
         }
     }
@@ -83,30 +83,30 @@ impl Faction {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ShipClass {
-    Aurora,
-    Equinox,
-    Penumbra,
-    Twilight,
-    Eclipse,
-    Solstice,
-    Apogee,
-    Zenith,
-    Needle,
-    Dagger,
-    Stiletto,
-    Sabre,
-    Lance,
-    Halberd,
-    Scimitar,
-    Greatsword,
-    Spark,
-    Gravel,
-    Prospector,
-    Hammer,
-    Swarm,
-    Windlass,
-    Monsoon,
-    Hive,
+    Bering,
+    Gibraltar,
+    Magellan,
+    Bosporus,
+    Hormuz,
+    Adriatic,
+    Indian,
+    Atlantic,
+    Sif,
+    Akna,
+    Artemis,
+    Freyja,
+    Themis,
+    Danu,
+    Lakshmi,
+    Ishtar,
+    Pan,
+    Daphnis,
+    Prometheus,
+    Mimas,
+    Hyperion,
+    Enceladus,
+    Iapetus,
+    Titan,
     /// Unarmed ore carrier.
     Hauler,
     /// Armed depot; it turns but does not travel.
@@ -115,58 +115,58 @@ pub enum ShipClass {
 
 impl ShipClass {
     pub const ALL: [Self; 24] = [
-        Self::Aurora,
-        Self::Equinox,
-        Self::Penumbra,
-        Self::Twilight,
-        Self::Eclipse,
-        Self::Solstice,
-        Self::Apogee,
-        Self::Zenith,
-        Self::Needle,
-        Self::Dagger,
-        Self::Stiletto,
-        Self::Sabre,
-        Self::Lance,
-        Self::Halberd,
-        Self::Scimitar,
-        Self::Greatsword,
-        Self::Spark,
-        Self::Gravel,
-        Self::Prospector,
-        Self::Hammer,
-        Self::Swarm,
-        Self::Windlass,
-        Self::Monsoon,
-        Self::Hive,
+        Self::Bering,
+        Self::Gibraltar,
+        Self::Magellan,
+        Self::Bosporus,
+        Self::Hormuz,
+        Self::Adriatic,
+        Self::Indian,
+        Self::Atlantic,
+        Self::Sif,
+        Self::Akna,
+        Self::Artemis,
+        Self::Freyja,
+        Self::Themis,
+        Self::Danu,
+        Self::Lakshmi,
+        Self::Ishtar,
+        Self::Pan,
+        Self::Daphnis,
+        Self::Prometheus,
+        Self::Mimas,
+        Self::Hyperion,
+        Self::Enceladus,
+        Self::Iapetus,
+        Self::Titan,
     ];
 
     /// Combat classes plus the ones only missions use.
     pub const EVERY: [Self; 26] = [
-        Self::Aurora,
-        Self::Equinox,
-        Self::Penumbra,
-        Self::Twilight,
-        Self::Eclipse,
-        Self::Solstice,
-        Self::Apogee,
-        Self::Zenith,
-        Self::Needle,
-        Self::Dagger,
-        Self::Stiletto,
-        Self::Sabre,
-        Self::Lance,
-        Self::Halberd,
-        Self::Scimitar,
-        Self::Greatsword,
-        Self::Spark,
-        Self::Gravel,
-        Self::Prospector,
-        Self::Hammer,
-        Self::Swarm,
-        Self::Windlass,
-        Self::Monsoon,
-        Self::Hive,
+        Self::Bering,
+        Self::Gibraltar,
+        Self::Magellan,
+        Self::Bosporus,
+        Self::Hormuz,
+        Self::Adriatic,
+        Self::Indian,
+        Self::Atlantic,
+        Self::Sif,
+        Self::Akna,
+        Self::Artemis,
+        Self::Freyja,
+        Self::Themis,
+        Self::Danu,
+        Self::Lakshmi,
+        Self::Ishtar,
+        Self::Pan,
+        Self::Daphnis,
+        Self::Prometheus,
+        Self::Mimas,
+        Self::Hyperion,
+        Self::Enceladus,
+        Self::Iapetus,
+        Self::Titan,
         Self::Hauler,
         Self::Depot,
     ];
@@ -174,35 +174,35 @@ impl ShipClass {
     /// Classes of a faction, smallest first.
     pub fn of(faction: Faction) -> [Self; 8] {
         match faction {
-            Faction::Meridian => [
-                Self::Aurora,
-                Self::Equinox,
-                Self::Penumbra,
-                Self::Twilight,
-                Self::Eclipse,
-                Self::Solstice,
-                Self::Apogee,
-                Self::Zenith,
+            Faction::Earth => [
+                Self::Bering,
+                Self::Gibraltar,
+                Self::Magellan,
+                Self::Bosporus,
+                Self::Hormuz,
+                Self::Adriatic,
+                Self::Indian,
+                Self::Atlantic,
             ],
-            Faction::Vesper => [
-                Self::Needle,
-                Self::Dagger,
-                Self::Stiletto,
-                Self::Sabre,
-                Self::Lance,
-                Self::Halberd,
-                Self::Scimitar,
-                Self::Greatsword,
+            Faction::Venus => [
+                Self::Sif,
+                Self::Akna,
+                Self::Artemis,
+                Self::Freyja,
+                Self::Themis,
+                Self::Danu,
+                Self::Lakshmi,
+                Self::Ishtar,
             ],
-            Faction::Rings => [
-                Self::Spark,
-                Self::Gravel,
-                Self::Prospector,
-                Self::Hammer,
-                Self::Swarm,
-                Self::Windlass,
-                Self::Monsoon,
-                Self::Hive,
+            Faction::Saturn => [
+                Self::Pan,
+                Self::Daphnis,
+                Self::Prometheus,
+                Self::Mimas,
+                Self::Hyperion,
+                Self::Enceladus,
+                Self::Iapetus,
+                Self::Titan,
             ],
         }
     }
@@ -210,42 +210,42 @@ impl ShipClass {
     /// Backbone of a faction's fleet: light, second light or medium, heavy and capital.
     pub fn core(faction: Faction) -> [Self; 4] {
         match faction {
-            Faction::Meridian => [Self::Equinox, Self::Twilight, Self::Solstice, Self::Zenith],
-            Faction::Vesper => [
-                Self::Dagger,
-                Self::Stiletto,
-                Self::Halberd,
-                Self::Greatsword,
+            Faction::Earth => [
+                Self::Gibraltar,
+                Self::Bosporus,
+                Self::Adriatic,
+                Self::Atlantic,
             ],
-            Faction::Rings => [Self::Gravel, Self::Prospector, Self::Monsoon, Self::Hive],
+            Faction::Venus => [Self::Akna, Self::Artemis, Self::Danu, Self::Ishtar],
+            Faction::Saturn => [Self::Daphnis, Self::Prometheus, Self::Iapetus, Self::Titan],
         }
     }
 
     /// Size band, for fair match-ups: 0 light, 1 heavy, 2 capital.
     pub fn tier(self) -> u8 {
         match self {
-            Self::Aurora
-            | Self::Equinox
-            | Self::Needle
-            | Self::Dagger
-            | Self::Stiletto
-            | Self::Spark
-            | Self::Gravel
-            | Self::Prospector => 0,
-            Self::Penumbra
-            | Self::Twilight
-            | Self::Eclipse
-            | Self::Solstice
-            | Self::Sabre
-            | Self::Lance
-            | Self::Halberd
-            | Self::Scimitar
-            | Self::Hammer
-            | Self::Swarm
-            | Self::Windlass
-            | Self::Monsoon
+            Self::Bering
+            | Self::Gibraltar
+            | Self::Sif
+            | Self::Akna
+            | Self::Artemis
+            | Self::Pan
+            | Self::Daphnis
+            | Self::Prometheus => 0,
+            Self::Magellan
+            | Self::Bosporus
+            | Self::Hormuz
+            | Self::Adriatic
+            | Self::Freyja
+            | Self::Themis
+            | Self::Danu
+            | Self::Lakshmi
+            | Self::Mimas
+            | Self::Hyperion
+            | Self::Enceladus
+            | Self::Iapetus
             | Self::Hauler => 1,
-            Self::Apogee | Self::Zenith | Self::Greatsword | Self::Hive | Self::Depot => 2,
+            Self::Indian | Self::Atlantic | Self::Ishtar | Self::Titan | Self::Depot => 2,
         }
     }
 }
@@ -473,18 +473,18 @@ impl ShipSpec {
     pub fn names(&self) -> &'static [&'static str] {
         match self.class {
             ShipClass::Hauler => &[
-                "Boa Carga",
-                "Formiga",
-                "Frete Certo",
-                "Vagarosa",
-                "Dona Benta",
-                "Estrada Longa",
+                "NM Albatroz",
+                "NM Caravela",
+                "NM Atacama",
+                "NM Jangadeiro",
+                "NM Rio Branco",
+                "NM Patagônia",
             ],
             ShipClass::Depot => &[
-                "Entreposto Nove",
-                "Porto Seco",
-                "Doca Alta",
-                "Posto Avançado",
+                "Estação Telesto",
+                "Estação Calipso",
+                "Base Helena",
+                "Posto Atlas",
             ],
             _ => self.faction.ship_names(),
         }
@@ -632,40 +632,40 @@ fn turn_acceleration(length: f64, agility: f64) -> f64 {
 
 pub fn spec(class: ShipClass) -> ShipSpec {
     match class {
-        ShipClass::Equinox => equinox(),
-        ShipClass::Twilight => twilight(),
-        ShipClass::Zenith => zenith(),
-        ShipClass::Dagger => dagger(),
-        ShipClass::Greatsword => greatsword(),
-        ShipClass::Gravel => gravel(),
-        ShipClass::Hive => hive(),
-        ShipClass::Aurora => aurora(),
-        ShipClass::Penumbra => penumbra(),
-        ShipClass::Eclipse => eclipse(),
-        ShipClass::Apogee => apogee(),
-        ShipClass::Needle => needle(),
-        ShipClass::Sabre => sabre(),
-        ShipClass::Lance => lance(),
-        ShipClass::Scimitar => scimitar(),
-        ShipClass::Spark => spark(),
-        ShipClass::Hammer => hammer(),
-        ShipClass::Swarm => swarm(),
-        ShipClass::Windlass => windlass(),
+        ShipClass::Gibraltar => gibraltar(),
+        ShipClass::Bosporus => bosporus(),
+        ShipClass::Atlantic => atlantic(),
+        ShipClass::Akna => akna(),
+        ShipClass::Ishtar => ishtar(),
+        ShipClass::Daphnis => daphnis(),
+        ShipClass::Titan => titan(),
+        ShipClass::Bering => bering(),
+        ShipClass::Magellan => magellan(),
+        ShipClass::Hormuz => hormuz(),
+        ShipClass::Indian => indian(),
+        ShipClass::Sif => sif(),
+        ShipClass::Freyja => freyja(),
+        ShipClass::Themis => themis(),
+        ShipClass::Lakshmi => lakshmi(),
+        ShipClass::Pan => pan(),
+        ShipClass::Mimas => mimas(),
+        ShipClass::Hyperion => hyperion(),
+        ShipClass::Enceladus => enceladus(),
         ShipClass::Hauler => hauler(),
         ShipClass::Depot => depot(),
-        ShipClass::Solstice => solstice(),
-        ShipClass::Stiletto => stiletto(),
-        ShipClass::Halberd => halberd(),
-        ShipClass::Prospector => prospector(),
-        ShipClass::Monsoon => monsoon(),
+        ShipClass::Adriatic => adriatic(),
+        ShipClass::Artemis => artemis(),
+        ShipClass::Danu => danu(),
+        ShipClass::Prometheus => prometheus(),
+        ShipClass::Iapetus => iapetus(),
     }
 }
 
 use ModuleKind as K;
 use Role::{Engineer, Gunner, Pilot, Sensors};
 
-/// Meridian corvette: broad bow shield, four tanks clustered around the spine.
-fn equinox() -> ShipSpec {
+/// Earth corvette: broad bow shield, four tanks clustered around the spine.
+fn gibraltar() -> ShipSpec {
     let mut l = Layout::new();
     l.hull([0.0, 0.0, -28.5], [8.5, 8.5, 2.0], 110.0);
     l.hull([0.0, 0.0, -13.5], [5.5, 5.5, 13.0], 38.0);
@@ -706,10 +706,10 @@ fn equinox() -> ShipSpec {
     l.crew(quarters, &[Pilot, Engineer]);
     l.crew(engineering, &[Engineer, Engineer]);
     ShipSpec {
-        class: ShipClass::Equinox,
-        faction: Faction::Meridian,
-        name: "Equinócio",
-        role: "Corveta de escolta",
+        class: ShipClass::Gibraltar,
+        faction: Faction::Earth,
+        name: "Gibraltar",
+        role: "Corveta",
         length: 66.0,
         radius: 36.0,
         cruise_g: 4.0,
@@ -733,8 +733,8 @@ fn equinox() -> ShipSpec {
     }
 }
 
-/// Meridian cruiser: the same shield-and-cluster logic, scaled up with two turreted railguns.
-fn solstice() -> ShipSpec {
+/// Earth cruiser: the same shield-and-cluster logic, scaled up with two turreted railguns.
+fn adriatic() -> ShipSpec {
     let mut l = Layout::new();
     l.hull([0.0, 0.0, -68.0], [17.0, 17.0, 3.5], 190.0);
     l.hull([0.0, 0.0, -36.0], [11.0, 11.0, 28.5], 80.0);
@@ -787,9 +787,9 @@ fn solstice() -> ShipSpec {
     );
     l.crew(engineering, &[Engineer, Engineer, Engineer, Engineer]);
     ShipSpec {
-        class: ShipClass::Solstice,
-        faction: Faction::Meridian,
-        name: "Solstício",
+        class: ShipClass::Adriatic,
+        faction: Faction::Earth,
+        name: "Adriático",
         role: "Cruzador",
         length: 150.0,
         radius: 80.0,
@@ -814,8 +814,8 @@ fn solstice() -> ShipSpec {
     }
 }
 
-/// Vesper frigate: a faceted needle built around one long keel gun.
-fn stiletto() -> ShipSpec {
+/// Venus frigate: a faceted needle built around one long keel gun.
+fn artemis() -> ShipSpec {
     let mut l = Layout::new();
     l.hull([0.0, 0.0, -21.0], [2.6, 1.9, 9.0], 48.0);
     l.hull([0.0, 0.0, -3.0], [4.6, 3.3, 9.0], 36.0);
@@ -857,10 +857,10 @@ fn stiletto() -> ShipSpec {
     l.crew(bridge, &[Pilot, Gunner, Sensors, Gunner]);
     l.crew(engineering, &[Engineer, Engineer, Pilot]);
     ShipSpec {
-        class: ShipClass::Stiletto,
-        faction: Faction::Vesper,
-        name: "Estilete",
-        role: "Fragata de ataque",
+        class: ShipClass::Artemis,
+        faction: Faction::Venus,
+        name: "Ártemis",
+        role: "Corveta",
         length: 60.0,
         radius: 32.0,
         cruise_g: 5.0,
@@ -884,8 +884,8 @@ fn stiletto() -> ShipSpec {
     }
 }
 
-/// Vesper destroyer: the needle stretched, one keel gun and a dorsal turret.
-fn halberd() -> ShipSpec {
+/// Venus destroyer: the needle stretched, one keel gun and a dorsal turret.
+fn danu() -> ShipSpec {
     let mut l = Layout::new();
     l.hull([0.0, 0.0, -48.0], [5.6, 4.0, 20.0], 95.0);
     l.hull([0.0, 0.0, -8.0], [9.8, 7.0, 20.0], 108.0);
@@ -929,10 +929,10 @@ fn halberd() -> ShipSpec {
     l.crew(quarters, &[Gunner, Engineer, Gunner, Engineer]);
     l.crew(engineering, &[Engineer, Engineer, Engineer, Pilot]);
     ShipSpec {
-        class: ShipClass::Halberd,
-        faction: Faction::Vesper,
-        name: "Alabarda",
-        role: "Contratorpedeiro",
+        class: ShipClass::Danu,
+        faction: Faction::Venus,
+        name: "Danu",
+        role: "Cruzador leve",
         length: 138.0,
         radius: 74.0,
         cruise_g: 3.2,
@@ -956,8 +956,8 @@ fn halberd() -> ShipSpec {
     }
 }
 
-/// Rings raider: a converted ice tug with a truss spine and bolted-on armament.
-fn prospector() -> ShipSpec {
+/// Saturn raider: a converted ice tug with a truss spine and bolted-on armament.
+fn prometheus() -> ShipSpec {
     let mut l = Layout::new();
     l.hull([0.0, 0.5, -20.0], [5.0, 4.2, 7.5], 34.0);
     l.hull([0.0, 0.0, 0.0], [1.7, 1.7, 13.0], 20.0);
@@ -1008,10 +1008,10 @@ fn prospector() -> ShipSpec {
     l.crew(bridge, &[Pilot, Gunner, Sensors, Gunner]);
     l.crew(engineering, &[Engineer, Engineer, Pilot, Engineer]);
     ShipSpec {
-        class: ShipClass::Prospector,
-        faction: Faction::Rings,
-        name: "Garimpeiro",
-        role: "Rebocador armado",
+        class: ShipClass::Prometheus,
+        faction: Faction::Saturn,
+        name: "Prometeu",
+        role: "Corveta de ataque",
         length: 62.0,
         radius: 33.0,
         cruise_g: 4.2,
@@ -1035,8 +1035,8 @@ fn prospector() -> ShipSpec {
     }
 }
 
-/// Rings arsenal ship: an ore carrier whose container racks now hold torpedoes.
-fn monsoon() -> ShipSpec {
+/// Saturn arsenal ship: an ore carrier whose container racks now hold torpedoes.
+fn iapetus() -> ShipSpec {
     let mut l = Layout::new();
     l.hull([0.0, 1.0, -58.0], [10.0, 8.0, 14.0], 78.0);
     l.hull([0.0, 0.0, -5.0], [3.6, 3.6, 39.0], 45.0);
@@ -1095,10 +1095,10 @@ fn monsoon() -> ShipSpec {
     l.crew(quarters, &[Gunner, Engineer, Gunner, Engineer, Pilot]);
     l.crew(engineering, &[Engineer, Engineer, Engineer, Engineer]);
     ShipSpec {
-        class: ShipClass::Monsoon,
-        faction: Faction::Rings,
-        name: "Monção",
-        role: "Nave-arsenal",
+        class: ShipClass::Iapetus,
+        faction: Faction::Saturn,
+        name: "Jápeto",
+        role: "Cruzador lança-torpedos",
         length: 156.0,
         radius: 82.0,
         cruise_g: 2.4,
@@ -1122,8 +1122,8 @@ fn monsoon() -> ShipSpec {
     }
 }
 
-/// Meridian gunboat: two armoured booms around a gun deck, so either half can die alone.
-fn twilight() -> ShipSpec {
+/// Earth gunboat: two armoured booms around a gun deck, so either half can die alone.
+fn bosporus() -> ShipSpec {
     let mut l = Layout::new();
     l.hull([0.0, 0.0, -4.0], [6.0, 4.6, 24.0], 62.0);
     l.hull([13.5, 0.0, -4.0], [5.4, 6.0, 38.0], 78.0);
@@ -1158,10 +1158,10 @@ fn twilight() -> ShipSpec {
     l.crew(quarters, &[Gunner, Engineer, Sensors, Gunner]);
     l.crew(engineering, &[Engineer, Engineer, Engineer]);
     ShipSpec {
-        class: ShipClass::Twilight,
-        faction: Faction::Meridian,
-        name: "Crepúsculo",
-        role: "Canhoneira de casco duplo",
+        class: ShipClass::Bosporus,
+        faction: Faction::Earth,
+        name: "Bósforo",
+        role: "Canhoneira pesada",
         length: 94.0,
         radius: 52.0,
         cruise_g: 3.4,
@@ -1185,8 +1185,8 @@ fn twilight() -> ShipSpec {
     }
 }
 
-/// Meridian battleship: six tanks around the spine, four drives, four turrets.
-fn zenith() -> ShipSpec {
+/// Earth battleship: six tanks around the spine, four drives, four turrets.
+fn atlantic() -> ShipSpec {
     let mut l = Layout::new();
     l.hull([0.0, 0.0, -98.0], [24.0, 24.0, 5.0], 260.0);
     l.hull([0.0, 0.0, -52.0], [15.0, 15.0, 41.0], 120.0);
@@ -1251,9 +1251,9 @@ fn zenith() -> ShipSpec {
     );
     l.crew(engineering, &[Engineer; 8]);
     ShipSpec {
-        class: ShipClass::Zenith,
-        faction: Faction::Meridian,
-        name: "Zênite",
+        class: ShipClass::Atlantic,
+        faction: Faction::Earth,
+        name: "Atlântico",
         role: "Encouraçado",
         length: 216.0,
         radius: 116.0,
@@ -1278,8 +1278,8 @@ fn zenith() -> ShipSpec {
     }
 }
 
-/// Vesper interceptor: a delta blade with almost no armour and far too much engine.
-fn dagger() -> ShipSpec {
+/// Venus interceptor: a delta blade with almost no armour and far too much engine.
+fn akna() -> ShipSpec {
     let mut l = Layout::new();
     l.hull([0.0, 0.0, -7.0], [1.9, 1.5, 9.5], 34.0);
     l.hull([0.0, 0.0, 7.5], [4.4, 2.0, 5.5], 26.0);
@@ -1312,9 +1312,9 @@ fn dagger() -> ShipSpec {
     l.crew(bridge, &[Pilot, Gunner, Sensors]);
     l.crew(engineering, &[Engineer]);
     ShipSpec {
-        class: ShipClass::Dagger,
-        faction: Faction::Vesper,
-        name: "Punhal",
+        class: ShipClass::Akna,
+        faction: Faction::Venus,
+        name: "Akna",
         role: "Interceptador",
         length: 38.0,
         radius: 22.0,
@@ -1339,8 +1339,8 @@ fn dagger() -> ShipSpec {
     }
 }
 
-/// Vesper battlecruiser: three blades side by side, a keel gun in each outer one.
-fn greatsword() -> ShipSpec {
+/// Venus battlecruiser: three blades side by side, a keel gun in each outer one.
+fn ishtar() -> ShipSpec {
     let mut l = Layout::new();
     l.hull([0.0, 0.0, -44.0], [8.0, 5.6, 40.0], 120.0);
     l.hull([0.0, 0.0, 30.0], [14.0, 9.4, 38.0], 118.0);
@@ -1398,9 +1398,9 @@ fn greatsword() -> ShipSpec {
     );
     l.crew(engineering, &[Engineer; 6]);
     ShipSpec {
-        class: ShipClass::Greatsword,
-        faction: Faction::Vesper,
-        name: "Montante",
+        class: ShipClass::Ishtar,
+        faction: Faction::Venus,
+        name: "Ishtar",
         role: "Cruzador de batalha",
         length: 188.0,
         radius: 102.0,
@@ -1425,8 +1425,8 @@ fn greatsword() -> ShipSpec {
     }
 }
 
-/// Rings torpedo boat: an engine, a cabin and as many launchers as the frame would take.
-fn gravel() -> ShipSpec {
+/// Saturn torpedo boat: an engine, a cabin and as many launchers as the frame would take.
+fn daphnis() -> ShipSpec {
     let mut l = Layout::new();
     l.hull([0.0, 0.6, -13.0], [2.8, 2.4, 4.6], 28.0);
     l.hull([0.0, 0.0, -1.0], [1.0, 1.0, 8.0], 16.0);
@@ -1464,9 +1464,9 @@ fn gravel() -> ShipSpec {
     l.crew(bridge, &[Pilot, Gunner, Sensors]);
     l.crew(engineering, &[Engineer, Engineer]);
     ShipSpec {
-        class: ShipClass::Gravel,
-        faction: Faction::Rings,
-        name: "Cascalho",
+        class: ShipClass::Daphnis,
+        faction: Faction::Saturn,
+        name: "Dafne",
         role: "Lancha torpedeira",
         length: 41.0,
         radius: 23.0,
@@ -1491,8 +1491,8 @@ fn gravel() -> ShipSpec {
     }
 }
 
-/// Rings fortress: a mining station that learned to move, crew ring and all.
-fn hive() -> ShipSpec {
+/// Saturn fortress: a mining station that learned to move, crew ring and all.
+fn titan() -> ShipSpec {
     let mut l = Layout::new();
     l.hull([0.0, 0.0, -66.0], [12.0, 11.0, 16.0], 96.0);
     l.hull([0.0, 0.0, -4.0], [4.6, 4.6, 48.0], 60.0);
@@ -1560,10 +1560,10 @@ fn hive() -> ShipSpec {
     );
     l.crew(engineering, &[Engineer; 7]);
     ShipSpec {
-        class: ShipClass::Hive,
-        faction: Faction::Rings,
-        name: "Colmeia",
-        role: "Fortaleza móvel",
+        class: ShipClass::Titan,
+        faction: Faction::Saturn,
+        name: "Titã",
+        role: "Nave-fortaleza",
         length: 182.0,
         radius: 100.0,
         cruise_g: 1.7,
@@ -1612,9 +1612,9 @@ fn hauler() -> ShipSpec {
     l.crew(engineering, &[Engineer, Engineer]);
     ShipSpec {
         class: ShipClass::Hauler,
-        faction: Faction::Rings,
-        name: "Carreta",
-        role: "Cargueiro de minério",
+        faction: Faction::Saturn,
+        name: "Reia",
+        role: "Cargueiro",
         length: 124.0,
         radius: 66.0,
         cruise_g: 1.0,
@@ -1709,9 +1709,9 @@ fn depot() -> ShipSpec {
     l.crew(engineering, &[Engineer; 8]);
     ShipSpec {
         class: ShipClass::Depot,
-        faction: Faction::Rings,
-        name: "Entreposto",
-        role: "Estação armada",
+        faction: Faction::Saturn,
+        name: "Febe",
+        role: "Estação de abastecimento",
         length: 146.0,
         radius: 84.0,
         cruise_g: 0.02,
@@ -1735,8 +1735,8 @@ fn depot() -> ShipSpec {
     }
 }
 
-/// Meridian patrol craft: the corvette's shield on a hull two thirds the size.
-fn aurora() -> ShipSpec {
+/// Earth patrol craft: the corvette's shield on a hull two thirds the size.
+fn bering() -> ShipSpec {
     let mut l = Layout::new();
     l.hull([0.0, 0.0, -20.0], [6.4, 6.4, 1.6], 84.0);
     l.hull([0.0, 0.0, -8.6], [3.8, 3.8, 10.0], 30.0);
@@ -1773,10 +1773,10 @@ fn aurora() -> ShipSpec {
     l.crew(bridge, &[Pilot, Gunner, Sensors]);
     l.crew(engineering, &[Engineer, Engineer]);
     ShipSpec {
-        class: ShipClass::Aurora,
-        faction: Faction::Meridian,
-        name: "Aurora",
-        role: "Patrulha",
+        class: ShipClass::Bering,
+        faction: Faction::Earth,
+        name: "Bering",
+        role: "Nave de patrulha",
         length: 46.0,
         radius: 26.0,
         cruise_g: 5.0,
@@ -1800,8 +1800,8 @@ fn aurora() -> ShipSpec {
     }
 }
 
-/// Meridian torpedo frigate: a slim spine between two slabs of launch cells.
-fn penumbra() -> ShipSpec {
+/// Earth torpedo frigate: a slim spine between two slabs of launch cells.
+fn magellan() -> ShipSpec {
     let mut l = Layout::new();
     l.hull([0.0, 0.0, -10.0], [5.0, 5.0, 28.0], 58.0);
     l.hull([13.0, 0.0, -8.0], [5.0, 8.0, 17.0], 64.0);
@@ -1843,10 +1843,10 @@ fn penumbra() -> ShipSpec {
     l.crew(quarters, &[Pilot, Gunner, Engineer, Sensors]);
     l.crew(engineering, &[Engineer, Engineer, Engineer]);
     ShipSpec {
-        class: ShipClass::Penumbra,
-        faction: Faction::Meridian,
-        name: "Penumbra",
-        role: "Fragata de torpedos",
+        class: ShipClass::Magellan,
+        faction: Faction::Earth,
+        name: "Magalhães",
+        role: "Fragata lança-torpedos",
         length: 92.0,
         radius: 52.0,
         cruise_g: 3.2,
@@ -1870,8 +1870,8 @@ fn penumbra() -> ShipSpec {
     }
 }
 
-/// Meridian escort: a broad collar crowded with defence cannons around a plain hull.
-fn eclipse() -> ShipSpec {
+/// Earth escort: a broad collar crowded with defence cannons around a plain hull.
+fn hormuz() -> ShipSpec {
     let mut l = Layout::new();
     l.hull([0.0, 0.0, -30.0], [7.4, 7.4, 28.0], 70.0);
     l.hull([0.0, 0.0, -16.0], [19.0, 19.0, 4.6], 96.0);
@@ -1914,10 +1914,10 @@ fn eclipse() -> ShipSpec {
     l.crew(quarters, &[Gunner, Gunner, Engineer, Pilot, Gunner]);
     l.crew(engineering, &[Engineer, Engineer, Engineer, Engineer]);
     ShipSpec {
-        class: ShipClass::Eclipse,
-        faction: Faction::Meridian,
-        name: "Eclipse",
-        role: "Escolta antitorpedo",
+        class: ShipClass::Hormuz,
+        faction: Faction::Earth,
+        name: "Ormuz",
+        role: "Fragata de escolta",
         length: 116.0,
         radius: 64.0,
         cruise_g: 3.0,
@@ -1941,8 +1941,8 @@ fn eclipse() -> ShipSpec {
     }
 }
 
-/// Meridian artillery ship: three keel guns most of the hull long, and little else.
-fn apogee() -> ShipSpec {
+/// Earth artillery ship: three keel guns most of the hull long, and little else.
+fn indian() -> ShipSpec {
     let mut l = Layout::new();
     l.hull([0.0, 0.0, -44.0], [13.0, 6.4, 42.0], 150.0);
     l.hull([0.0, 0.0, 14.0], [15.0, 12.0, 17.0], 92.0);
@@ -1987,10 +1987,10 @@ fn apogee() -> ShipSpec {
     );
     l.crew(engineering, &[Engineer; 6]);
     ShipSpec {
-        class: ShipClass::Apogee,
-        faction: Faction::Meridian,
-        name: "Apogeu",
-        role: "Artilharia pesada",
+        class: ShipClass::Indian,
+        faction: Faction::Earth,
+        name: "Índico",
+        role: "Monitor de artilharia",
         length: 178.0,
         radius: 98.0,
         cruise_g: 2.0,
@@ -2014,8 +2014,8 @@ fn apogee() -> ShipSpec {
     }
 }
 
-/// Vesper scout: a crew of three, one gun and more thrust than sense.
-fn needle() -> ShipSpec {
+/// Venus scout: a crew of three, one gun and more thrust than sense.
+fn sif() -> ShipSpec {
     let mut l = Layout::new();
     l.hull([0.0, 0.0, -5.4], [1.5, 1.2, 7.2], 26.0);
     l.hull([0.0, 0.0, 5.4], [2.6, 1.7, 4.2], 20.0);
@@ -2041,10 +2041,10 @@ fn needle() -> ShipSpec {
     l.crew(bridge, &[Pilot, Gunner, Sensors]);
     l.crew(engineering, &[Engineer]);
     ShipSpec {
-        class: ShipClass::Needle,
-        faction: Faction::Vesper,
-        name: "Agulha",
-        role: "Batedor",
+        class: ShipClass::Sif,
+        faction: Faction::Venus,
+        name: "Sif",
+        role: "Nave de reconhecimento",
         length: 28.0,
         radius: 16.0,
         cruise_g: 8.0,
@@ -2068,8 +2068,8 @@ fn needle() -> ShipSpec {
     }
 }
 
-/// Vesper corvette, lopsided on purpose: the crew to port, the guns to starboard.
-fn sabre() -> ShipSpec {
+/// Venus corvette, lopsided on purpose: the crew to port, the guns to starboard.
+fn freyja() -> ShipSpec {
     let mut l = Layout::new();
     l.hull([0.0, 0.0, -20.0], [3.8, 2.8, 20.0], 60.0);
     l.hull([0.0, 0.0, 14.0], [7.6, 5.0, 15.0], 46.0);
@@ -2117,10 +2117,10 @@ fn sabre() -> ShipSpec {
     l.crew(quarters, &[Gunner, Engineer, Pilot]);
     l.crew(engineering, &[Engineer, Engineer]);
     ShipSpec {
-        class: ShipClass::Sabre,
-        faction: Faction::Vesper,
-        name: "Sabre",
-        role: "Corveta assimétrica",
+        class: ShipClass::Freyja,
+        faction: Faction::Venus,
+        name: "Freyja",
+        role: "Fragata",
         length: 84.0,
         radius: 48.0,
         cruise_g: 4.0,
@@ -2144,8 +2144,8 @@ fn sabre() -> ShipSpec {
     }
 }
 
-/// Vesper marksman: a hundred and twenty metres of barrel with a ship around it.
-fn lance() -> ShipSpec {
+/// Venus marksman: a hundred and twenty metres of barrel with a ship around it.
+fn themis() -> ShipSpec {
     let mut l = Layout::new();
     l.hull([0.0, 0.0, -30.0], [3.4, 2.6, 32.0], 76.0);
     l.hull([0.0, 0.0, 22.0], [6.4, 4.8, 22.0], 54.0);
@@ -2176,10 +2176,10 @@ fn lance() -> ShipSpec {
     l.crew(quarters, &[Sensors, Engineer, Pilot, Gunner]);
     l.crew(engineering, &[Engineer, Engineer]);
     ShipSpec {
-        class: ShipClass::Lance,
-        faction: Faction::Vesper,
-        name: "Lança",
-        role: "Atirador de longa distância",
+        class: ShipClass::Themis,
+        faction: Faction::Venus,
+        name: "Têmis",
+        role: "Destróier de longo alcance",
         length: 124.0,
         radius: 72.0,
         cruise_g: 3.6,
@@ -2203,8 +2203,8 @@ fn lance() -> ShipSpec {
     }
 }
 
-/// Vesper cruiser: four gun blades in a cross around a short core.
-fn scimitar() -> ShipSpec {
+/// Venus cruiser: four gun blades in a cross around a short core.
+fn lakshmi() -> ShipSpec {
     let mut l = Layout::new();
     l.hull([0.0, 0.0, -26.0], [6.6, 4.8, 34.0], 92.0);
     l.hull([0.0, 0.0, 28.0], [12.0, 8.4, 26.0], 70.0);
@@ -2260,10 +2260,10 @@ fn scimitar() -> ShipSpec {
     l.crew(quarters, &[Gunner, Engineer, Gunner, Engineer, Gunner]);
     l.crew(engineering, &[Engineer; 5]);
     ShipSpec {
-        class: ShipClass::Scimitar,
-        faction: Faction::Vesper,
-        name: "Cimitarra",
-        role: "Cruzador em X",
+        class: ShipClass::Lakshmi,
+        faction: Faction::Venus,
+        name: "Lakshmi",
+        role: "Cruzador pesado",
         length: 158.0,
         radius: 86.0,
         cruise_g: 2.9,
@@ -2287,8 +2287,8 @@ fn scimitar() -> ShipSpec {
     }
 }
 
-/// Rings gunboat: a tug cab with a cannon mount wherever there was room.
-fn spark() -> ShipSpec {
+/// Saturn gunboat: a tug cab with a cannon mount wherever there was room.
+fn pan() -> ShipSpec {
     let mut l = Layout::new();
     l.hull([0.0, 0.4, -10.4], [2.6, 2.2, 4.0], 30.0);
     l.hull([0.0, 0.0, -0.6], [1.1, 1.1, 6.6], 16.0);
@@ -2323,10 +2323,10 @@ fn spark() -> ShipSpec {
     l.crew(bridge, &[Pilot, Gunner, Sensors]);
     l.crew(engineering, &[Engineer]);
     ShipSpec {
-        class: ShipClass::Spark,
-        faction: Faction::Rings,
-        name: "Faísca",
-        role: "Canhoneira",
+        class: ShipClass::Pan,
+        faction: Faction::Saturn,
+        name: "Pan",
+        role: "Canhoneira leve",
         length: 35.0,
         radius: 20.0,
         cruise_g: 6.0,
@@ -2350,8 +2350,8 @@ fn spark() -> ShipSpec {
     }
 }
 
-/// Rings brawler: the bow is a slab of mining shield meant to face the enemy.
-fn hammer() -> ShipSpec {
+/// Saturn brawler: the bow is a slab of mining shield meant to face the enemy.
+fn mimas() -> ShipSpec {
     let mut l = Layout::new();
     l.hull([0.0, 0.0, -27.0], [12.0, 11.0, 9.0], 300.0);
     l.hull([0.0, 0.0, -4.0], [3.0, 3.0, 15.0], 40.0);
@@ -2404,10 +2404,10 @@ fn hammer() -> ShipSpec {
     l.crew(quarters, &[Gunner, Engineer, Pilot]);
     l.crew(engineering, &[Engineer, Engineer, Engineer]);
     ShipSpec {
-        class: ShipClass::Hammer,
-        faction: Faction::Rings,
-        name: "Marreta",
-        role: "Aríete blindado",
+        class: ShipClass::Mimas,
+        faction: Faction::Saturn,
+        name: "Mimas",
+        role: "Fragata de assalto",
         length: 80.0,
         radius: 46.0,
         cruise_g: 3.4,
@@ -2431,8 +2431,8 @@ fn hammer() -> ShipSpec {
     }
 }
 
-/// Rings missile barge: four racks, twelve tubes and a crew that sleeps between them.
-fn swarm() -> ShipSpec {
+/// Saturn missile barge: four racks, twelve tubes and a crew that sleeps between them.
+fn hyperion() -> ShipSpec {
     let mut l = Layout::new();
     l.hull([0.0, 0.6, -36.0], [6.4, 5.4, 9.0], 44.0);
     l.hull([0.0, 0.0, -2.0], [2.8, 2.8, 26.0], 30.0);
@@ -2472,10 +2472,10 @@ fn swarm() -> ShipSpec {
     l.crew(quarters, &[Gunner, Engineer, Pilot, Gunner]);
     l.crew(engineering, &[Engineer, Engineer, Engineer]);
     ShipSpec {
-        class: ShipClass::Swarm,
-        faction: Faction::Rings,
-        name: "Enxame",
-        role: "Barcaça de torpedos",
+        class: ShipClass::Hyperion,
+        faction: Faction::Saturn,
+        name: "Hipérion",
+        role: "Nave lança-torpedos",
         length: 98.0,
         radius: 54.0,
         cruise_g: 3.0,
@@ -2499,8 +2499,8 @@ fn swarm() -> ShipSpec {
     }
 }
 
-/// Rings cruiser: a yard ship that kept its cranes and added guns between them.
-fn windlass() -> ShipSpec {
+/// Saturn cruiser: a yard ship that kept its cranes and added guns between them.
+fn enceladus() -> ShipSpec {
     let mut l = Layout::new();
     l.hull([0.0, 1.0, -56.0], [9.0, 7.4, 12.0], 88.0);
     l.hull([0.0, 0.0, -4.0], [4.4, 4.4, 42.0], 56.0);
@@ -2559,10 +2559,10 @@ fn windlass() -> ShipSpec {
     l.crew(quarters, &[Gunner, Engineer, Gunner, Engineer, Sensors]);
     l.crew(engineering, &[Engineer; 5]);
     ShipSpec {
-        class: ShipClass::Windlass,
-        faction: Faction::Rings,
-        name: "Cabrestante",
-        role: "Cruzador de estaleiro",
+        class: ShipClass::Enceladus,
+        faction: Faction::Saturn,
+        name: "Encélado",
+        role: "Cruzador auxiliar",
         length: 150.0,
         radius: 82.0,
         cruise_g: 2.6,

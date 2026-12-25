@@ -4,7 +4,7 @@
 use super::super::meshes::{Paint, regular};
 use super::{
     Colors, Dice, Flag, LAMP_COLD, LAMP_GREEN, LAMP_RED, LAMP_WARM, Section, blade, facing_out,
-    greebles, keel_gun, nav_lamp, on_surface, oval, rings, scaled, side_flags, v, windows,
+    greebles, keel_gun, nav_lamp, on_surface, oval, saturn, scaled, side_flags, v, windows,
 };
 use crate::sim::spec::{ModuleKind, ShipSpec};
 use bevy::prelude::*;
@@ -36,7 +36,7 @@ fn arm(s: &mut Section, from: Vec3, to: Vec3, half: Vec2, paint: Paint) {
     });
 }
 
-/// Meridian pressure section: stretched octagon, collars, ports on the beam and equipment
+/// Earth pressure section: stretched octagon, collars, ports on the beam and equipment
 /// bays above and below.
 fn deck(s: &mut Section, (center, half): (Vec3, Vec3), k: f32, paint: &Colors, dice: &mut Dice) {
     s.at(Transform::from_translation(center), |s| {
@@ -189,7 +189,7 @@ fn muzzle(s: &mut Section, at: Vec3, k: f32, paint: &Colors) {
     );
 }
 
-pub(super) fn aurora(
+pub(super) fn bering(
     ship: &ShipSpec,
     paint: &Colors,
     [bow, middle, stern]: &mut [Section; 3],
@@ -230,7 +230,7 @@ pub(super) fn aurora(
     side_flags(neck.1.x + 0.24, 0.9, -5.6, 2.0).into()
 }
 
-pub(super) fn penumbra(
+pub(super) fn magellan(
     ship: &ShipSpec,
     paint: &Colors,
     [bow, middle, stern]: &mut [Section; 3],
@@ -302,7 +302,7 @@ pub(super) fn penumbra(
     side_flags(18.35, 0.0, 6.6, 3.4).into()
 }
 
-pub(super) fn eclipse(
+pub(super) fn hormuz(
     ship: &ShipSpec,
     paint: &Colors,
     [bow, middle, stern]: &mut [Section; 3],
@@ -354,7 +354,7 @@ pub(super) fn eclipse(
     side_flags(aft.1.x + 0.3, -4.4, 22.0, 5.0).into()
 }
 
-pub(super) fn apogee(
+pub(super) fn indian(
     ship: &ShipSpec,
     paint: &Colors,
     [bow, middle, stern]: &mut [Section; 3],
@@ -423,7 +423,7 @@ pub(super) fn apogee(
     side_flags(citadel.1.x + 0.35, -3.6, 21.0, 6.0).into()
 }
 
-/// Vesper hull: a run of blade stations, ivory above and wine below.
+/// Venus hull: a run of blade stations, ivory above and wine below.
 fn blades(s: &mut Section, stations: &[(f32, f32, f32)], band: usize, paint: &Colors) {
     let hull: Vec<_> = stations.iter().map(|&(z, w, h)| blade(z, w, h)).collect();
     s.hull.loft(&hull, |segment, side| match side {
@@ -466,7 +466,7 @@ fn gallery(s: &mut Section, at: Vec3, side: f32, count: usize, size: f32, dice: 
     });
 }
 
-pub(super) fn needle(
+pub(super) fn sif(
     ship: &ShipSpec,
     paint: &Colors,
     [bow, middle, stern]: &mut [Section; 3],
@@ -536,7 +536,7 @@ pub(super) fn needle(
     side_flags(2.62, 0.45, 5.6, 1.1).into()
 }
 
-pub(super) fn sabre(
+pub(super) fn freyja(
     ship: &ShipSpec,
     paint: &Colors,
     [bow, middle, stern]: &mut [Section; 3],
@@ -641,7 +641,7 @@ pub(super) fn sabre(
     vec![starboard, port]
 }
 
-pub(super) fn lance(
+pub(super) fn themis(
     ship: &ShipSpec,
     paint: &Colors,
     [bow, middle, stern]: &mut [Section; 3],
@@ -737,7 +737,7 @@ fn facing_side(at: Vec3, side: f32, lean: f32) -> Transform {
     Transform::from_translation(at + normal * 0.5).with_rotation(turn)
 }
 
-pub(super) fn scimitar(
+pub(super) fn lakshmi(
     ship: &ShipSpec,
     paint: &Colors,
     [bow, middle, stern]: &mut [Section; 3],
@@ -851,9 +851,9 @@ pub(super) fn scimitar(
         .into()
 }
 
-/// Rings brawler: the common frame behind overlapping slabs cut from a mining shield.
-pub(super) fn hammer(ship: &ShipSpec, paint: &Colors, sections: &mut [Section; 3]) -> Vec<Flag> {
-    let flags = rings(ship, paint, sections);
+/// Saturn brawler: the common frame behind overlapping slabs cut from a mining shield.
+pub(super) fn mimas(ship: &ShipSpec, paint: &Colors, sections: &mut [Section; 3]) -> Vec<Flag> {
+    let flags = saturn(ship, paint, sections);
     let mut dice = Dice(139, 0);
     let (center, half) = volume(ship, 0);
     let front = center.z - half.z;
@@ -932,9 +932,9 @@ fn crane(s: &mut Section, base: Vec3, out: Vec3, elbow: Vec3, tip: Vec3, paint: 
     }
 }
 
-/// Rings yard ship: the common frame plus the two cranes it was built around.
-pub(super) fn windlass(ship: &ShipSpec, paint: &Colors, sections: &mut [Section; 3]) -> Vec<Flag> {
-    let flags = rings(ship, paint, sections);
+/// Saturn yard ship: the common frame plus the two cranes it was built around.
+pub(super) fn enceladus(ship: &ShipSpec, paint: &Colors, sections: &mut [Section; 3]) -> Vec<Flag> {
+    let flags = saturn(ship, paint, sections);
     crane(
         &mut sections[1],
         v(13.0, 8.0, -20.0),

@@ -4,40 +4,40 @@ Os números vivem no código. Esta página explica as regras e aponta onde cada 
 
 ## Classes
 
-Oito por nação, da menor para a maior.
+Oito por nação, da menor para a maior. As classes da Coalizão levam nomes de estreitos, mares e oceanos; as do Diretório, de montes e regiões de Vênus; as da Frente, de luas de Saturno. O prefixo do nome diz de quem é a nave: NCT, NDV, NFS, e NM para cargueiros.
 
-| Pacto Meridiano | Porte | Papel |
+| Coalizão Terrestre | Porte | Papel |
 | --- | --- | --- |
-| Aurora, 46 m | leve | patrulha com escudo de proa |
-| Equinócio, 66 m | leve | corveta de uso geral |
-| Penumbra, 92 m | pesada | 8 tubos em dois blocos laterais |
-| Crepúsculo, 94 m | pesada | canhoneira de casco duplo |
-| Eclipse, 116 m | pesada | escolta: 14 canhões de defesa e muitas iscas |
-| Solstício, 150 m | pesada | cruzador |
-| Apogeu, 178 m | capital | 3 railguns fixas na proa |
-| Zênite, 216 m | capital | couraçado |
+| Bering, 46 m | leve | patrulha com escudo de proa |
+| Gibraltar, 66 m | leve | corveta de uso geral |
+| Magalhães, 92 m | pesada | 8 tubos em dois blocos laterais |
+| Bósforo, 94 m | pesada | canhoneira de casco duplo |
+| Ormuz, 116 m | pesada | escolta: 14 canhões de defesa e muitas iscas |
+| Adriático, 150 m | pesada | cruzador |
+| Índico, 178 m | capital | 3 railguns fixas na proa |
+| Atlântico, 216 m | capital | encouraçado |
 
-| Diretório Vésper | Porte | Papel |
+| Diretório de Vênus | Porte | Papel |
 | --- | --- | --- |
-| Agulha, 28 m | leve | batedor: a mais rápida e a mais frágil |
-| Punhal, 38 m | leve | interceptador |
-| Estilete, 60 m | leve | corveta |
-| Sabre, 84 m | pesada | casco assimétrico, uma railgun fixa e uma em torre |
-| Lança, 124 m | pesada | atiradora: uma railgun que recarrega em 2,8 s |
-| Alabarda, 138 m | pesada | cruzador |
-| Cimitarra, 158 m | pesada | três torres e quatro lâminas armadas |
-| Montante, 188 m | capital | cruzador de batalha |
+| Sif, 28 m | leve | batedor: a mais rápida e a mais frágil |
+| Akna, 38 m | leve | interceptador |
+| Ártemis, 60 m | leve | corveta |
+| Freyja, 84 m | pesada | casco assimétrico, uma railgun fixa e uma em torre |
+| Têmis, 124 m | pesada | atiradora: uma railgun que recarrega em 2,8 s |
+| Danu, 138 m | pesada | cruzador |
+| Lakshmi, 158 m | pesada | três torres e quatro lâminas armadas |
+| Ishtar, 188 m | capital | cruzador de batalha |
 
-| Comuna dos Anéis | Porte | Papel |
+| Frente Livre de Saturno | Porte | Papel |
 | --- | --- | --- |
-| Faísca, 35 m | leve | canhoneira de defesa de ponto |
-| Cascalho, 41 m | leve | lancha de torpedos |
-| Garimpeiro, 62 m | leve | mineradora armada |
-| Marreta, 80 m | pesada | proa com a blindagem mais grossa do jogo |
-| Enxame, 98 m | pesada | 12 tubos e 60 torpedos |
-| Cabrestante, 150 m | pesada | navio de estaleiro com três torres |
-| Monção, 156 m | pesada | cruzador de torpedos |
-| Colmeia, 182 m | capital | nave-mãe |
+| Pan, 35 m | leve | canhoneira de defesa de ponto |
+| Dafne, 41 m | leve | lancha de torpedos |
+| Prometeu, 62 m | leve | mineradora armada |
+| Mimas, 80 m | pesada | proa com a blindagem mais grossa do jogo |
+| Hipérion, 98 m | pesada | 12 tubos e 60 torpedos |
+| Encélado, 150 m | pesada | navio de estaleiro com três torres |
+| Jápeto, 156 m | pesada | cruzador de torpedos |
+| Titã, 182 m | capital | nave-mãe |
 
 Operações e campanha usam a linha principal de cada nação (`ShipClass::core`) nos papéis fixos. As outras classes aparecem nas patrulhas, nos portos e na batalha personalizada.
 
@@ -128,7 +128,7 @@ Reator, motor e railgun geram calor, e só os radiadores o jogam fora. Abertos, 
 | Munição | 16 a 180 | 1.200 a 3.800 por torre | 2 a 60 |
 | Uso | qualquer distância; quanto mais longe, mais fácil de desviar | torpedos, e naves a até 4,2 km | salvas |
 
-- As naves leves, a Lança e o Apogeu têm railguns fixas na proa, e a nave se vira para atirar. As outras têm torres.
+- As naves leves, a Têmis e o Índico têm railguns fixas na proa, e a nave se vira para atirar. As outras têm torres.
 - O torpedo usa navegação proporcional, serpenteia na aproximação final e aguenta 3 acertos de canhão; o quarto o destrói.
 - Iscas têm 42% de chance de desviar cada torpedo a menos de 12 km.
 
@@ -163,30 +163,30 @@ Referência da defesa de ponto, em torpedos que passam por salva (média de 8 si
 
 | Classe | 2 | 4 | 8 | 16 |
 | --- | --- | --- | --- | --- |
-| Aurora | 0 | 0,9 | 4,8 | 12,1 |
-| Equinócio | 0 | 0,4 | 2,8 | 9,6 |
-| Penumbra | 0 | 0,1 | 1,4 | 8,8 |
-| Crepúsculo | 0 | 0,4 | 1,2 | 7,4 |
-| Eclipse | 0 | 0 | 0 | 1,8 |
-| Solstício | 0 | 0 | 1,2 | 7,8 |
-| Apogeu | 0 | 0 | 1,2 | 8 |
-| Zênite | 0 | 0 | 0,6 | 5 |
-| Agulha | 1,4 | 3 | 7,4 | 15,1 |
-| Punhal | 1 | 2,8 | 6,8 | 14,6 |
-| Estilete | 0 | 0,9 | 4,4 | 11,9 |
-| Sabre | 0 | 0,2 | 2,6 | 9,6 |
-| Lança | 0,4 | 2 | 5,6 | 12,5 |
-| Alabarda | 0 | 0,1 | 1,2 | 9,4 |
-| Cimitarra | 0 | 0,1 | 1,8 | 8 |
-| Montante | 0 | 0 | 0,5 | 5,6 |
-| Faísca | 0 | 0,8 | 3,9 | 12 |
-| Cascalho | 1,2 | 2,6 | 6,9 | 15,1 |
-| Garimpeiro | 0 | 0,8 | 4,9 | 12,2 |
-| Marreta | 0 | 0,4 | 2 | 7,4 |
-| Enxame | 0 | 0,5 | 3,4 | 11 |
-| Cabrestante | 0 | 0 | 1,6 | 5,2 |
-| Monção | 0 | 0 | 1,1 | 8 |
-| Colmeia | 0 | 0,1 | 1,8 | 8,8 |
+| Bering | 0 | 0,9 | 4,8 | 12,1 |
+| Gibraltar | 0 | 0,4 | 2,8 | 9,6 |
+| Magalhães | 0 | 0,1 | 1,4 | 8,8 |
+| Bósforo | 0 | 0,4 | 1,2 | 7,4 |
+| Ormuz | 0 | 0 | 0 | 1,8 |
+| Adriático | 0 | 0 | 1,2 | 7,8 |
+| Índico | 0 | 0 | 1,2 | 8 |
+| Atlântico | 0 | 0 | 0,6 | 5 |
+| Sif | 1,4 | 3 | 7,4 | 15,1 |
+| Akna | 1 | 2,8 | 6,8 | 14,6 |
+| Ártemis | 0 | 0,9 | 4,4 | 11,9 |
+| Freyja | 0 | 0,2 | 2,6 | 9,6 |
+| Têmis | 0,4 | 2 | 5,6 | 12,5 |
+| Danu | 0 | 0,1 | 1,2 | 9,4 |
+| Lakshmi | 0 | 0,1 | 1,8 | 8 |
+| Ishtar | 0 | 0 | 0,5 | 5,6 |
+| Pan | 0 | 0,8 | 3,9 | 12 |
+| Dafne | 1,2 | 2,6 | 6,9 | 15,1 |
+| Prometeu | 0 | 0,8 | 4,9 | 12,2 |
+| Mimas | 0 | 0,4 | 2 | 7,4 |
+| Hipérion | 0 | 0,5 | 3,4 | 11 |
+| Encélado | 0 | 0 | 1,6 | 5,2 |
+| Jápeto | 0 | 0 | 1,1 | 8 |
+| Titã | 0 | 0,1 | 1,8 | 8,8 |
 
 Para medir de novo:
 
@@ -199,4 +199,4 @@ cargo test --lib campaign_report -- --ignored --nocapture     # campanhas inteir
 
 Nos relatórios, quem joga é o piloto automático. Em 2026-12-25 ele vencia as operações entre 0% e 100% das vezes, conforme a nave, e não terminou nenhuma de 30 campanhas, chegando em geral aos setores 2 e 3. Uma pessoa deve ir melhor, porque ele não planeja a rota nem as compras e foge do bloqueio quando perde as armas.
 
-Nos duelos entre classes do mesmo porte, a maioria vence entre 40% e 65%. Aurora (70%) ganha fácil de naves leves por causa do escudo, e Agulha, Alabarda e Montante (perto de 30%) sofrem de perto: elas dependem de distância e manobra, que o piloto automático explora pouco. Uma batalha dura em média 106 s, e 0,4 nave explode em cada uma.
+Nos duelos entre classes do mesmo porte, a maioria vence entre 40% e 65%. Bering (70%) ganha fácil de naves leves por causa do escudo, e Sif, Danu e Ishtar (perto de 30%) sofrem de perto: elas dependem de distância e manobra, que o piloto automático explora pouco. Uma batalha dura em média 106 s, e 0,4 nave explode em cada uma.

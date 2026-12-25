@@ -845,7 +845,7 @@ mod tests {
 
     #[test]
     fn looking_around_does_not_turn_the_ship() {
-        let mut session = Session::new(ShipClass::Equinox);
+        let mut session = Session::new(ShipClass::Gibraltar);
         let before = session.me().forward();
         session.look_along(Vec3::X);
         session.hold(&[], 4.0);
@@ -855,7 +855,7 @@ mod tests {
 
     #[test]
     fn w_adds_speed_along_the_view_and_leaves_the_drift_alone() {
-        let mut session = Session::new(ShipClass::Equinox);
+        let mut session = Session::new(ShipClass::Gibraltar);
         let start = session.me().vel;
         session.look_along(Vec3::X);
         session.hold(&[KeyCode::KeyW], 15.0);
@@ -869,7 +869,7 @@ mod tests {
 
     #[test]
     fn assisted_w_goes_where_the_camera_looks_and_coasts_on_release() {
-        let mut session = Session::new(ShipClass::Equinox);
+        let mut session = Session::new(ShipClass::Gibraltar);
         session.0.resource_mut::<Settings>().flight_assist = true;
         session.look_along(Vec3::X);
         session.hold(&[KeyCode::KeyW], 25.0);
@@ -884,7 +884,7 @@ mod tests {
 
     #[test]
     fn free_look_keeps_the_course_and_gives_the_view_back() {
-        let mut session = Session::new(ShipClass::Equinox);
+        let mut session = Session::new(ShipClass::Gibraltar);
         let start = session.me().vel;
         session.look_along(Vec3::X);
         session.hold(&[KeyCode::KeyW], 6.0);
@@ -904,7 +904,7 @@ mod tests {
 
     #[test]
     fn a_double_press_keeps_the_drive_on_until_told_otherwise() {
-        let mut session = Session::new(ShipClass::Equinox);
+        let mut session = Session::new(ShipClass::Gibraltar);
         session.look_along(Vec3::X);
         session.hold(&[KeyCode::KeyW], 0.1);
         session.hold(&[], 0.05);
@@ -921,7 +921,7 @@ mod tests {
 
     #[test]
     fn x_brings_the_ship_to_rest() {
-        for class in [ShipClass::Dagger, ShipClass::Solstice] {
+        for class in [ShipClass::Akna, ShipClass::Adriatic] {
             let mut session = Session::new(class);
             assert!(session.me().vel.length() > 50.0);
             session.hold(&[KeyCode::KeyX], 0.1);
@@ -936,7 +936,7 @@ mod tests {
 
     #[test]
     fn e_flies_to_the_point_in_sight_and_parks() {
-        let mut session = Session::new(ShipClass::Stiletto);
+        let mut session = Session::new(ShipClass::Artemis);
         session.look_along(Vec3::Y);
         let goal = session.me().pos + DVec3::Y * 4_000.0;
         session.hold(&[KeyCode::KeyE], 0.1);
@@ -948,7 +948,7 @@ mod tests {
 
     #[test]
     fn s_flips_and_burns_backwards() {
-        let mut session = Session::new(ShipClass::Equinox);
+        let mut session = Session::new(ShipClass::Gibraltar);
         let ahead = session.me().forward();
         let start = session.me().vel;
         session.hold(&[KeyCode::KeyS], 0.6);
@@ -964,7 +964,7 @@ mod tests {
 
     #[test]
     fn shift_rests_at_the_cruise_mark_until_pressed_again() {
-        let mut session = Session::new(ShipClass::Equinox);
+        let mut session = Session::new(ShipClass::Gibraltar);
         let throttle = |session: &Session| session.0.resource::<Helm>().throttle;
         session.hold(&[KeyCode::ShiftLeft], 5.0);
         assert!((throttle(&session) - 1.0).abs() < 1e-9);
@@ -976,7 +976,7 @@ mod tests {
 
     #[test]
     fn a_fixed_gun_turns_the_ship_to_shoot() {
-        let mut session = Session::new(ShipClass::Stiletto);
+        let mut session = Session::new(ShipClass::Artemis);
         session.look_along(Vec3::X);
         session
             .0

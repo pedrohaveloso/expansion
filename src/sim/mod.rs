@@ -573,7 +573,7 @@ mod tests {
     #[test]
     fn same_seed_same_battle() {
         let play = || {
-            let sides: [&[ShipClass]; 2] = [&[ShipClass::Equinox], &[ShipClass::Prospector]];
+            let sides: [&[ShipClass]; 2] = [&[ShipClass::Gibraltar], &[ShipClass::Prometheus]];
             let mut battle = Battle::skirmish(9, &sides, 24_000.0, 0.7);
             run(&mut battle, 60.0);
             (
@@ -588,7 +588,7 @@ mod tests {
     #[test]
     fn slugs_do_not_tunnel_through_ships() {
         let mut battle = Battle::new(1);
-        let class = ShipClass::Equinox;
+        let class = ShipClass::Gibraltar;
         let target = battle.add_ship(class, "Alvo".into(), 1, DVec3::ZERO, None);
         battle.rounds.push(Round {
             id: 0,
@@ -613,7 +613,7 @@ mod tests {
 
     #[test]
     fn verdict_follows_the_last_effective_ship() {
-        let sides: [&[ShipClass]; 2] = [&[ShipClass::Equinox], &[ShipClass::Stiletto]];
+        let sides: [&[ShipClass]; 2] = [&[ShipClass::Gibraltar], &[ShipClass::Artemis]];
         let mut battle = Battle::skirmish(1, &sides, 20_000.0, 0.5);
         assert_eq!(battle.verdict(), Verdict::Ongoing);
         battle.ships[1].destroyed = true;
@@ -624,7 +624,7 @@ mod tests {
 
     #[test]
     fn nobody_fires_a_heavy_weapon_while_the_lock_holds() {
-        let sides: [&[ShipClass]; 2] = [&[ShipClass::Halberd; 3], &[ShipClass::Twilight; 3]];
+        let sides: [&[ShipClass]; 2] = [&[ShipClass::Danu; 3], &[ShipClass::Bosporus; 3]];
         let mut battle = Battle::skirmish(2, &sides, 7_000.0, 0.95);
         let fired = |battle: &Battle| {
             battle
@@ -645,9 +645,9 @@ mod tests {
     #[test]
     fn three_sides_fight_until_one_is_left() {
         let sides: [&[ShipClass]; 3] = [
-            &[ShipClass::Equinox],
-            &[ShipClass::Stiletto],
-            &[ShipClass::Prospector],
+            &[ShipClass::Gibraltar],
+            &[ShipClass::Artemis],
+            &[ShipClass::Prometheus],
         ];
         let mut battle = Battle::skirmish(4, &sides, 20_000.0, 0.5);
         for (a, b) in [(0, 1), (1, 2), (2, 0)] {
@@ -666,7 +666,7 @@ mod tests {
     #[test]
     fn captains_do_not_open_every_battle_alike() {
         let opening = |seed| {
-            let sides: [&[ShipClass]; 2] = [&[ShipClass::Equinox], &[ShipClass::Equinox]];
+            let sides: [&[ShipClass]; 2] = [&[ShipClass::Gibraltar], &[ShipClass::Gibraltar]];
             let mut battle = Battle::skirmish(seed, &sides, 24_000.0, 0.7);
             for _ in 0..1500 {
                 battle.step();

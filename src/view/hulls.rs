@@ -101,21 +101,21 @@ struct Colors {
 
 fn colors(faction: Faction) -> Colors {
     match faction {
-        Faction::Meridian => Colors {
+        Faction::Earth => Colors {
             main: [0.66, 0.69, 0.73],
             second: [0.07, 0.13, 0.27],
             accent: [0.72, 0.46, 0.09],
             dark: [0.16, 0.18, 0.21],
             metal: [0.42, 0.44, 0.47],
         },
-        Faction::Vesper => Colors {
+        Faction::Venus => Colors {
             main: [0.74, 0.66, 0.53],
             second: [0.26, 0.05, 0.07],
             accent: [0.80, 0.37, 0.06],
             dark: [0.10, 0.09, 0.10],
             metal: [0.46, 0.40, 0.33],
         },
-        Faction::Rings => Colors {
+        Faction::Saturn => Colors {
             main: [0.52, 0.34, 0.13],
             second: [0.09, 0.30, 0.29],
             accent: [0.62, 0.58, 0.50],
@@ -145,31 +145,31 @@ pub fn assemble(class: ShipClass) -> ShipModel {
     let paint = colors(ship.faction);
     let mut sections = [Section::new(), Section::new(), Section::new()];
     let flags = match class {
-        ShipClass::Equinox | ShipClass::Solstice | ShipClass::Zenith => {
-            meridian(&ship, &paint, &mut sections)
+        ShipClass::Gibraltar | ShipClass::Adriatic | ShipClass::Atlantic => {
+            earth(&ship, &paint, &mut sections)
         }
-        ShipClass::Twilight => twilight(&paint, &mut sections),
-        ShipClass::Dagger => dagger(&ship, &paint, &mut sections),
-        ShipClass::Stiletto | ShipClass::Halberd => vesper(&ship, &paint, &mut sections),
-        ShipClass::Greatsword => greatsword(&ship, &paint, &mut sections),
-        ShipClass::Aurora => yards::aurora(&ship, &paint, &mut sections),
-        ShipClass::Penumbra => yards::penumbra(&ship, &paint, &mut sections),
-        ShipClass::Eclipse => yards::eclipse(&ship, &paint, &mut sections),
-        ShipClass::Apogee => yards::apogee(&ship, &paint, &mut sections),
-        ShipClass::Needle => yards::needle(&ship, &paint, &mut sections),
-        ShipClass::Sabre => yards::sabre(&ship, &paint, &mut sections),
-        ShipClass::Lance => yards::lance(&ship, &paint, &mut sections),
-        ShipClass::Scimitar => yards::scimitar(&ship, &paint, &mut sections),
-        ShipClass::Hammer => yards::hammer(&ship, &paint, &mut sections),
-        ShipClass::Windlass => yards::windlass(&ship, &paint, &mut sections),
-        ShipClass::Gravel
-        | ShipClass::Prospector
-        | ShipClass::Monsoon
-        | ShipClass::Hive
-        | ShipClass::Spark
-        | ShipClass::Swarm
+        ShipClass::Bosporus => bosporus(&paint, &mut sections),
+        ShipClass::Akna => akna(&ship, &paint, &mut sections),
+        ShipClass::Artemis | ShipClass::Danu => venus(&ship, &paint, &mut sections),
+        ShipClass::Ishtar => ishtar(&ship, &paint, &mut sections),
+        ShipClass::Bering => yards::bering(&ship, &paint, &mut sections),
+        ShipClass::Magellan => yards::magellan(&ship, &paint, &mut sections),
+        ShipClass::Hormuz => yards::hormuz(&ship, &paint, &mut sections),
+        ShipClass::Indian => yards::indian(&ship, &paint, &mut sections),
+        ShipClass::Sif => yards::sif(&ship, &paint, &mut sections),
+        ShipClass::Freyja => yards::freyja(&ship, &paint, &mut sections),
+        ShipClass::Themis => yards::themis(&ship, &paint, &mut sections),
+        ShipClass::Lakshmi => yards::lakshmi(&ship, &paint, &mut sections),
+        ShipClass::Mimas => yards::mimas(&ship, &paint, &mut sections),
+        ShipClass::Enceladus => yards::enceladus(&ship, &paint, &mut sections),
+        ShipClass::Daphnis
+        | ShipClass::Prometheus
+        | ShipClass::Iapetus
+        | ShipClass::Titan
+        | ShipClass::Pan
+        | ShipClass::Hyperion
         | ShipClass::Hauler
-        | ShipClass::Depot => rings(&ship, &paint, &mut sections),
+        | ShipClass::Depot => saturn(&ship, &paint, &mut sections),
     };
     let mut nozzles = Vec::new();
     for module in ship.modules_of(ModuleKind::Drive) {
@@ -533,9 +533,9 @@ fn side_flags(x: f32, y: f32, z: f32, width: f32) -> [Flag; 2] {
     })
 }
 
-/// Meridian yards build outward from a spine: a spaced bow shield, an octagonal crew
+/// Earth yards build outward from a spine: a spaced bow shield, an octagonal crew
 /// section, four long tanks in a frame, and the reactor drum.
-fn meridian(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 3]) -> Vec<Flag> {
+fn earth(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 3]) -> Vec<Flag> {
     let hull: Vec<_> = ship.hull.iter().map(|volume| volume.shape).collect();
     let (shield, neck, cluster, drum) = (hull[0], hull[1], hull[2], hull[3]);
     let ends = |shape: crate::sim::math::Box3| {
@@ -811,9 +811,9 @@ fn blade(z: f32, w: f32, h: f32) -> Ring {
     Ring { z, points }
 }
 
-/// Vesper yards shape hulls like blades, a habit from building in a thick atmosphere:
+/// Venus yards shape hulls like blades, a habit from building in a thick atmosphere:
 /// chined facets, layered shoulder plates and a split keel gun.
-fn vesper(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 3]) -> Vec<Flag> {
+fn venus(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 3]) -> Vec<Flag> {
     let k =
         ship.modules[0].shape.half.x as f32 / 2.8 * if ship.length > 100.0 { 1.187 } else { 1.0 };
     let mut dice = Dice(ship.class as u32 + 31, 0);
@@ -968,11 +968,11 @@ fn vesper(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 
         .into()
 }
 
-/// Rings crews never throw anything away: lattice spine, spherical tanks in cages,
+/// Saturn crews never throw anything away: lattice spine, spherical tanks in cages,
 /// mismatched panels, cargo racks turned into launchers.
-fn rings(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 3]) -> Vec<Flag> {
+fn saturn(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 3]) -> Vec<Flag> {
     // The brawler's cabin hides behind an oversized slab, so it cannot set the scale.
-    let k = if ship.class == ShipClass::Hammer {
+    let k = if ship.class == ShipClass::Mimas {
         1.5
     } else {
         ship.hull[0].shape.half.x as f32 / 5.0
@@ -1359,9 +1359,9 @@ fn oval(z: f32, x: f32, y: f32) -> Ring {
     ring
 }
 
-/// Meridian gunboat: twin booms, each complete with shield, tank and drive, joined by a
+/// Earth gunboat: twin booms, each complete with shield, tank and drive, joined by a
 /// low gun deck.
-fn twilight(paint: &Colors, [bow, middle, stern]: &mut [Section; 3]) -> Vec<Flag> {
+fn bosporus(paint: &Colors, [bow, middle, stern]: &mut [Section; 3]) -> Vec<Flag> {
     let mut dice = Dice(17, 0);
     let (x, y) = (5.4f32, 6.0f32);
     for side in [1.0f32, -1.0] {
@@ -1530,8 +1530,8 @@ fn twilight(paint: &Colors, [bow, middle, stern]: &mut [Section; 3]) -> Vec<Flag
     side_flags(13.5 + x + 0.18, 0.0, -9.0, 5.4).into()
 }
 
-/// Vesper interceptor: a blade with swept strakes and the gun slung underneath.
-fn dagger(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 3]) -> Vec<Flag> {
+/// Venus interceptor: a blade with swept strakes and the gun slung underneath.
+fn akna(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 3]) -> Vec<Flag> {
     let mut dice = Dice(41, 0);
     let skin = |segment: usize, side: usize| match side {
         _ if segment == 1 => paint.accent,
@@ -1627,12 +1627,8 @@ fn dagger(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 
         .into()
 }
 
-/// Vesper battlecruiser: a long centre blade with an armed outrigger on each side.
-fn greatsword(
-    ship: &ShipSpec,
-    paint: &Colors,
-    [bow, middle, stern]: &mut [Section; 3],
-) -> Vec<Flag> {
+/// Venus battlecruiser: a long centre blade with an armed outrigger on each side.
+fn ishtar(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 3]) -> Vec<Flag> {
     let mut dice = Dice(59, 0);
     let skin = |segment: usize, side: usize| match side {
         _ if segment % 3 == 1 => paint.accent,
@@ -1774,7 +1770,7 @@ fn greatsword(
         .into()
 }
 
-/// Crew ring of a Rings station: four long galleries joined at the corners, with spokes
+/// Crew ring of a Saturn station: four long galleries joined at the corners, with spokes
 /// running back to the spine. `volumes` are its hit boxes; empty means there is no ring.
 fn habitat(
     ship: &ShipSpec,

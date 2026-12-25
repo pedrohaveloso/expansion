@@ -294,7 +294,7 @@ fn ambush(s: &mut Setting) {
             300.0,
             angle.cos() * 4_500.0 - 3_000.0,
         );
-        s.ship(C::Gravel, 1, place, -place, 40.0);
+        s.ship(C::Daphnis, 1, place, -place, 40.0);
     }
     s.battle.scatter_rocks(38, 9_500.0);
 }
@@ -376,7 +376,7 @@ mod tests {
 
     #[test]
     fn endless_mode_sends_a_first_wave() {
-        let mut battle = endless(C::Equinox, 0.5, 3);
+        let mut battle = endless(C::Gibraltar, 0.5, 3);
         for _ in 0..(20.0 / DT) as usize {
             battle.step();
         }
@@ -393,7 +393,7 @@ mod tests {
     fn operations_report() {
         std::thread::scope(|scope| {
             for operation in &OPERATIONS {
-                for player in [C::Equinox, C::Stiletto, C::Prospector, C::Solstice] {
+                for player in [C::Gibraltar, C::Artemis, C::Prometheus, C::Adriatic] {
                     scope.spawn(move || {
                         let (mut wins, mut time) = (0, 0.0);
                         for seed in 0..10 {

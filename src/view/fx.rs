@@ -698,9 +698,9 @@ fn thruster_jets(ship: &Ship) -> Vec<Jet> {
 
 fn tracer_color(faction: Faction) -> Vec3 {
     match faction {
-        Faction::Meridian => Vec3::new(1.0, 0.74, 0.30),
-        Faction::Vesper => Vec3::new(1.0, 0.36, 0.26),
-        Faction::Rings => Vec3::new(0.52, 1.0, 0.42),
+        Faction::Earth => Vec3::new(1.0, 0.74, 0.30),
+        Faction::Venus => Vec3::new(1.0, 0.36, 0.26),
+        Faction::Saturn => Vec3::new(0.52, 1.0, 0.42),
     }
 }
 
@@ -952,7 +952,7 @@ mod tests {
 
     #[test]
     fn a_resting_ship_vents_nothing() {
-        assert!(thruster_jets(&ship(ShipClass::Halberd)).is_empty());
+        assert!(thruster_jets(&ship(ShipClass::Danu)).is_empty());
     }
 
     #[test]
@@ -988,7 +988,7 @@ mod tests {
 
     #[test]
     fn broken_thrusters_stay_silent() {
-        let mut ship = ship(ShipClass::Equinox);
+        let mut ship = ship(ShipClass::Gibraltar);
         ship.torque = DVec3::Y;
         for module in &mut ship.modules {
             if module.kind == ModuleKind::Thrusters {

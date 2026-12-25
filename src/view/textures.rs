@@ -50,7 +50,7 @@ struct Plating {
 
 fn plating(faction: Faction) -> Plating {
     match faction {
-        Faction::Meridian => Plating {
+        Faction::Earth => Plating {
             seed: 11,
             smallest: 88,
             largest: 380,
@@ -60,7 +60,7 @@ fn plating(faction: Faction) -> Plating {
             grime: 0.22,
             roughness: 0.52,
         },
-        Faction::Vesper => Plating {
+        Faction::Venus => Plating {
             seed: 47,
             smallest: 56,
             largest: 420,
@@ -70,7 +70,7 @@ fn plating(faction: Faction) -> Plating {
             grime: 0.14,
             roughness: 0.36,
         },
-        Faction::Rings => Plating {
+        Faction::Saturn => Plating {
             seed: 83,
             smallest: 60,
             largest: 300,
@@ -496,16 +496,16 @@ pub fn flag(faction: Faction) -> Image {
         // Centre-origin coordinates with +y up; the flag spans ±1.5 by ±1.
         let (x, y) = ((u - 0.5) * 3.0, (0.5 - v) * 2.0);
         let color = match faction {
-            Faction::Meridian => meridian_flag(x, y),
-            Faction::Vesper => vesper_flag(x, y),
-            Faction::Rings => rings_flag(x, y),
+            Faction::Earth => earth_flag(x, y),
+            Faction::Venus => venus_flag(x, y),
+            Faction::Saturn => saturn_flag(x, y),
         };
         [color[0], color[1], color[2], 1.0]
     })
 }
 
 /// A globe reduced to its meridians, crossed by a rising terminator, over deep blue.
-fn meridian_flag(x: f32, y: f32) -> [f32; 3] {
+fn earth_flag(x: f32, y: f32) -> [f32; 3] {
     let (field, gold, pale) = (rgb(0x12264A), rgb(0xD9A441), rgb(0xE9EDF2));
     if (y + 0.82).abs() < 0.035 {
         return gold;
@@ -529,7 +529,7 @@ fn meridian_flag(x: f32, y: f32) -> [f32; 3] {
 }
 
 /// The evening star over three cloud decks.
-fn vesper_flag(x: f32, y: f32) -> [f32; 3] {
+fn venus_flag(x: f32, y: f32) -> [f32; 3] {
     let (field, ivory, wine) = (rgb(0xD98A2B), rgb(0xF6EBD3), rgb(0x5A1626));
     let deck = |level: f32, swell: f32| y < level + swell * (x * 2.4 + level * 9.0).sin();
     if deck(-0.78, 0.035) {
@@ -554,7 +554,7 @@ fn vesper_flag(x: f32, y: f32) -> [f32; 3] {
 }
 
 /// Broken rings seen at an angle, with a pickaxe-shaped gap; teal over black.
-fn rings_flag(x: f32, y: f32) -> [f32; 3] {
+fn saturn_flag(x: f32, y: f32) -> [f32; 3] {
     let (field, teal, sand) = (rgb(0x14181A), rgb(0x2FA39A), rgb(0xE3C48B));
     if x < -1.16 {
         return teal;

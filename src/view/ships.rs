@@ -445,9 +445,9 @@ fn spawn_ships(
                     ));
                 }
                 let color = match faction {
-                    Faction::Meridian => LinearRgba::rgb(0.22, 0.50, 1.0),
-                    Faction::Vesper => LinearRgba::rgb(0.75, 0.34, 1.0),
-                    Faction::Rings => LinearRgba::rgb(0.18, 0.85, 0.80),
+                    Faction::Earth => LinearRgba::rgb(0.22, 0.50, 1.0),
+                    Faction::Venus => LinearRgba::rgb(0.75, 0.34, 1.0),
+                    Faction::Saturn => LinearRgba::rgb(0.18, 0.85, 0.80),
                 };
                 let mut stern = Vec3::ZERO;
                 for (nozzle, (exit, _)) in entry.nozzles.iter().enumerate() {

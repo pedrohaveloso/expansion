@@ -391,7 +391,7 @@ mod tests {
     use std::sync::Arc;
 
     fn ship() -> Ship {
-        let spec = Arc::new(spec(ShipClass::Equinox));
+        let spec = Arc::new(spec(ShipClass::Gibraltar));
         Ship::new(ShipId(0), spec, "Alvo".into(), 0, DVec3::ZERO)
     }
 

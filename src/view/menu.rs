@@ -231,7 +231,7 @@ fn spawn_hangar(page: &mut ChildSpawnerCommands, f: &Fonts, palette: &Palette) {
             line.spawn(flag(palette, faction, 54.0));
             line.spawn((
                 Node {
-                    width: px(150),
+                    width: px(190),
                     padding: UiRect::left(px(6)),
                     ..default()
                 },

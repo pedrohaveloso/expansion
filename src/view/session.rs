@@ -425,7 +425,7 @@ mod tests {
 
     #[test]
     fn endings_name_the_cause_and_the_author() {
-        let sides: [&[ShipClass]; 2] = [&[ShipClass::Equinox], &[ShipClass::Dagger]];
+        let sides: [&[ShipClass]; 2] = [&[ShipClass::Gibraltar], &[ShipClass::Akna]];
         let mut battle = Battle::skirmish(1, &sides, 9000.0, 0.5);
         battle.ships[0].name = "Alfa".into();
         battle.ships[1].name = "Beta".into();

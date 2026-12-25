@@ -247,7 +247,7 @@ mod tests {
     #[test]
     fn slugs_stop_at_rocks() {
         let mut battle = Battle::new(1);
-        let target = battle.add_ship(ShipClass::Equinox, "Alvo".into(), 1, DVec3::ZERO, None);
+        let target = battle.add_ship(ShipClass::Gibraltar, "Alvo".into(), 1, DVec3::ZERO, None);
         battle.rocks.push(rock(DVec3::X * 2000.0, 300.0));
         battle.rounds.push(Round {
             id: 1,
@@ -296,7 +296,7 @@ mod tests {
     fn slow_contact_scrapes_and_fast_contact_kills() {
         for (speed, dies) in [(3.0, false), (90.0, false), (400.0, true)] {
             let mut battle = Battle::new(2);
-            battle.add_ship(ShipClass::Equinox, "Nave".into(), 0, DVec3::ZERO, None);
+            battle.add_ship(ShipClass::Gibraltar, "Nave".into(), 0, DVec3::ZERO, None);
             battle.rocks.push(rock(DVec3::X * 600.0, 300.0));
             battle.ships[0].vel = DVec3::X * speed;
             for _ in 0..(400.0 / speed * 60.0) as usize {
@@ -311,7 +311,7 @@ mod tests {
 
     #[test]
     fn rocks_leave_room_for_ships() {
-        let sides: [&[ShipClass]; 2] = [&[ShipClass::Zenith; 3], &[ShipClass::Hive; 3]];
+        let sides: [&[ShipClass]; 2] = [&[ShipClass::Atlantic; 3], &[ShipClass::Titan; 3]];
         let mut battle = Battle::skirmish(5, &sides, 12_000.0, 0.5);
         battle.scatter_rocks(26, 9_000.0);
         assert!(battle.rocks.len() > 15);
