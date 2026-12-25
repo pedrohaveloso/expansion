@@ -8,6 +8,7 @@ use super::noise::hash;
 use crate::sim::spec::{Faction, HullVolume, ModuleKind, ShipClass, ShipSpec, spec};
 use bevy::prelude::*;
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Skin {
@@ -87,7 +88,7 @@ pub struct ShipModel {
     pub flags: Vec<Flag>,
     /// Exit plane of each drive bell and its radius.
     pub nozzles: Vec<(Vec3, f32)>,
-    pub surface: Bvh,
+    pub surface: Arc<Bvh>,
 }
 
 struct Colors {
@@ -185,7 +186,7 @@ pub fn assemble(class: ShipClass) -> ShipModel {
     fittings(&ship, &paint, &mut sections);
     let [bow, middle, stern] = &sections;
     let solid = [bow, middle, stern].map(|section| [&section.hull, &section.machinery]);
-    let surface = Bvh::build(solid.into_iter().flatten());
+    let surface = Arc::new(Bvh::build(solid.into_iter().flatten()));
     ShipModel {
         sections,
         flags,

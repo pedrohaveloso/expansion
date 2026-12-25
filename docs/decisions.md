@@ -105,3 +105,7 @@ Antes a nave se separava em proa, meio e popa. Agora o corte segue células irre
 ## 2026-12-25: oito classes por nação
 
 O usuário pediu bem mais naves. Entraram 12, com desenhos próprios e um papel que as antigas não cobriam: batedor, escolta antitorpedo, atirador, aríete, barcaça de torpedos. Missões com papéis fixos continuam usando a linha principal de quatro classes, para não refazer o equilíbrio delas.
+
+## 2026-12-25: só as naves em uso ocupam a placa de vídeo
+
+Com 26 modelos carregados, o passeio automático esgotou os 2 GB da GTX 1050 e o jogo fechou. Os modelos passaram a ficar na memória principal, e a placa recebe apenas os da batalha ou o do menu. O wgpu também roda no modo econômico de memória. O pico medido no passeio caiu de cerca de 1,3 GB para 860 MB, sem contar os outros programas abertos.

@@ -79,7 +79,7 @@ No espaço da nave, a proa aponta para -Z, a popa para +Z e o dorso para +Y, em 
 
 ## Inicialização
 
-Texturas e sons são gerados antes do primeiro quadro. Os modelos das naves são calculados em metade dos núcleos, começando pela nave escolhida, e entram em uso à medida que ficam prontos. Uma batalha que precise de um modelo ainda inexistente espera por ele. `cargo test --lib startup_report -- --ignored --nocapture` mostra quanto custa cada etapa.
+Texturas e sons são gerados antes do primeiro quadro. Os modelos das naves são calculados em metade dos núcleos, começando pela nave escolhida, e entram em uso à medida que ficam prontos. Uma batalha que precise de um modelo ainda inexistente espera por ele. Todos ficam na memória principal, mas só as classes da batalha, ou a nave do menu, ocupam a placa de vídeo (`launch_hulls`): as 26 juntas não cabem com folga em 2 GB. `cargo test --lib startup_report -- --ignored --nocapture` mostra quanto custa cada etapa.
 
 ## Salvamento
 

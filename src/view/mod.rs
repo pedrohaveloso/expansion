@@ -29,6 +29,8 @@ mod wrecks;
 use crate::sim::spec::ShipClass;
 use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::prelude::*;
+use bevy::render::RenderPlugin;
+use bevy::render::settings::{MemoryHints, WgpuSettings};
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::window::{PresentMode, WindowMode, WindowResolution};
 use game::{Game, Screen, Setup, step_battle};
@@ -99,10 +101,22 @@ pub fn run(options: Options) -> AppExit {
     if options.tour {
         app.add_plugins(tour::TourPlugin);
     }
-    app.add_plugins(DefaultPlugins.set(WindowPlugin {
-        primary_window: Some(window),
+    // The default reserves video memory 256 MB at a time, too coarse for a 2 GB card.
+    let graphics = WgpuSettings {
+        memory_hints: MemoryHints::MemoryUsage,
         ..default()
-    }))
+    };
+    app.add_plugins(
+        DefaultPlugins
+            .set(WindowPlugin {
+                primary_window: Some(window),
+                ..default()
+            })
+            .set(RenderPlugin {
+                render_creation: graphics.into(),
+                ..default()
+            }),
+    )
     .add_plugins(FrameTimeDiagnosticsPlugin::default())
     .insert_resource(menu::AutoStart(options.demo.then(|| match options.mode {
         0 => game::Mode::Custom,

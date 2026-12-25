@@ -9,7 +9,7 @@ use crate::sim::ordnance::within_arc;
 use crate::sim::spec::{Faction, ModuleKind, ShipClass, spec};
 use bevy::asset::RenderAssetUsages;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
-use bevy::platform::collections::HashMap;
+use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
@@ -17,17 +17,20 @@ use std::sync::{Arc, Mutex};
 
 const MAX_SCARS: usize = 220;
 
-/// Meshes of one class, uploaded once.
+/// One class as the graphics card knows it.
 pub struct ClassMeshes {
     pub sections: [[Option<Handle<Mesh>>; 3]; 3],
     pub flags: Vec<(Transform, Vec2)>,
     pub nozzles: Vec<(Vec3, f32)>,
-    pub surface: Bvh,
+    pub surface: Arc<Bvh>,
     radiators: Vec<(usize, Handle<Mesh>)>,
 }
 
 #[derive(Resource)]
 pub struct Shipyard {
+    /// Every finished model, in main memory.
+    models: HashMap<ShipClass, ShipModel>,
+    /// The ones on the graphics card, which could not hold them all.
     pub classes: HashMap<ShipClass, ClassMeshes>,
     pdc_heads: [[Option<Handle<Mesh>>; 3]; 3],
     rail_heads: [[Option<Handle<Mesh>>; 3]; 3],
@@ -145,6 +148,7 @@ fn build_shipyard(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, setu
     let soot = Vec4::new(0.012, 0.011, 0.01, 0.94);
     scar.quad(Vec3::ZERO, Vec3::X, Vec3::Y, soot, 3);
     commands.insert_resource(Shipyard {
+        models: HashMap::default(),
         classes: HashMap::default(),
         pdc_heads,
         rail_heads,
@@ -175,21 +179,41 @@ fn build_shipyard(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, setu
     commands.insert_resource(Slipway(Mutex::new(receiver)));
 }
 
-/// Takes finished hulls into service, one per frame so none of them causes a hitch.
+/// Collects finished models and keeps on the graphics card only the classes in use: those of
+/// the battle, or the ship on the menu.
 fn launch_hulls(
     slipway: Res<Slipway>,
+    setup: Res<Setup>,
+    screen: Res<State<Screen>>,
+    game: Option<Res<Game>>,
     mut yard: ResMut<Shipyard>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
-    let finished = slipway
-        .0
-        .lock()
-        .ok()
-        .and_then(|queue| queue.try_recv().ok());
-    let Some((class, model)) = finished else {
-        return;
+    let Shipyard {
+        models, classes, ..
+    } = &mut *yard;
+    if let Ok(queue) = slipway.0.lock() {
+        models.extend(queue.try_iter());
+    }
+    let wanted: HashSet<ShipClass> = match game {
+        Some(game) if *screen.get() == Screen::Battle => {
+            game.battle.ships.iter().map(|s| s.spec.class).collect()
+        }
+        _ => std::iter::once(setup.player).collect(),
     };
-    let sections = model.sections.map(|section| upload(&mut meshes, &section));
+    // Ships still on screen hold their own handles, so nothing vanishes early.
+    classes.retain(|class, _| wanted.contains(class));
+    // One upload per frame, so none of them causes a hitch.
+    let next = wanted
+        .into_iter()
+        .filter(|class| !classes.contains_key(class))
+        .find_map(|class| Some((class, models.get(&class)?)));
+    if let Some((class, model)) = next {
+        classes.insert(class, load(&mut meshes, class, model));
+    }
+}
+
+fn load(meshes: &mut Assets<Mesh>, class: ShipClass, model: &ShipModel) -> ClassMeshes {
     let ship = spec(class);
     let radiators = ship
         .modules_of(ModuleKind::Radiator)
@@ -198,16 +222,16 @@ fn launch_hulls(
             (index, meshes.add(hulls::radiator(half).into_mesh()))
         })
         .collect();
-    yard.classes.insert(
-        class,
-        ClassMeshes {
-            sections,
-            flags: model.flags.iter().map(|f| (f.transform, f.size)).collect(),
-            nozzles: model.nozzles,
-            surface: model.surface,
-            radiators,
-        },
-    );
+    ClassMeshes {
+        sections: model
+            .sections
+            .each_ref()
+            .map(|section| upload(meshes, section)),
+        flags: model.flags.iter().map(|f| (f.transform, f.size)).collect(),
+        nozzles: model.nozzles.clone(),
+        surface: model.surface.clone(),
+        radiators,
+    }
 }
 
 /// Unit plume along +Z: radius 1 at the nozzle, swelling slightly, ending in a point.

@@ -11,7 +11,10 @@ use bevy::light::{
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::reflect::TypePath;
+use bevy::render::RenderApp;
+use bevy::render::mesh::allocator::MeshAllocatorSettings;
 use bevy::render::render_resource::AsBindGroup;
+use bevy::render::slab_allocator::SlabAllocatorSettings;
 use bevy::shader::ShaderRef;
 use std::f32::consts::FRAC_PI_2;
 
@@ -112,6 +115,18 @@ impl Plugin for WorldPlugin {
             .insert_resource(DirectionalLightShadowMap { size: 2048 })
             .add_systems(PreStartup, load_palette)
             .add_systems(Startup, (spawn_sun, spawn_stars));
+        // Buffers grow by copying themselves into a larger one. Smaller buffers keep both
+        // the slack and the copies within what a 2 GB card can spare.
+        if let Some(render) = app.get_sub_app_mut(RenderApp) {
+            render.insert_resource(MeshAllocatorSettings {
+                slab_allocator_settings: SlabAllocatorSettings {
+                    max_slab_size: 48 << 20,
+                    large_threshold: 24 << 20,
+                    ..default()
+                },
+                ..default()
+            });
+        }
     }
 }
 
