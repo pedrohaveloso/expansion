@@ -157,6 +157,14 @@ As regras ficam em `src/campaign.rs`, sem nada de tela.
 - Batalhas sobrevividas melhoram a pontaria em até 25%.
 - Fechar o jogo no meio de uma batalha conta como retirada às pressas.
 
+## Com mais gente
+
+- Operações: cada convidado entra ao lado da nave capitânia e traz mais um inimigo, a partir dos 25 s.
+- Sobrevivência: o orçamento de cada onda é multiplicado pelo número de pessoas.
+- Campanha: os convidados assumem as naves da esquadra, na ordem. Quem sobra recebe uma nave leve emprestada, que não fica com a campanha.
+- Em Rota de fuga, quem precisa escapar é a nave de quem criou a sala.
+- Partidas online não contam para os recordes de operações e de sobrevivência.
+
 ## Balanceamento
 
 Referência da defesa de ponto, em torpedos que passam por salva (média de 8 simulações com a nave parada, medida em 2026-12-25):

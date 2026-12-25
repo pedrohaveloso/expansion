@@ -16,7 +16,17 @@ cargo build --release
 cold-vector
 ```
 
-Para rodar sem instalar: `cargo run --release`. No Windows, o mesmo comando deve funcionar, mas ainda não foi testado.
+Para rodar sem instalar: `cargo run --release`.
+
+Para gerar a versão de Windows a partir do Linux:
+
+```bash
+cargo install cargo-xwin
+rustup target add x86_64-pc-windows-msvc
+./scripts/windows.sh    # cria dist/ColdVector.exe
+```
+
+O script baixa o SDK da Microsoft na primeira vez e, com isso, aceita a licença dele. Precisa de `clang`, `lld` e `llvm`. O `.exe` é um arquivo só, sem instalador. Como não é assinado, o Windows mostra um aviso na primeira execução.
 
 ## Modos
 
@@ -25,6 +35,20 @@ Para rodar sem instalar: `cargo run --release`. No Windows, o mesmo comando deve
 - **Operações:** oito missões com objetivos próprios, como escoltar um comboio, fugir de uma emboscada ou tomar um entreposto.
 - **Sobrevivência:** ondas cada vez maiores, com recorde salvo.
 - **Batalha personalizada:** 24 classes, oito por nação, até 16 naves, três nações em até três lados, distância, asteroides e local à escolha.
+
+## Jogar com amigos
+
+Até quatro pessoas na mesma batalha, no Linux ou no Windows, sem instalar mais nada nem mexer no roteador.
+
+1. Quem vai criar a partida abre **Jogar com amigos**, clica em **Criar sala** e manda o código.
+2. Os outros copiam o código e clicam em **Entrar com o código copiado**.
+3. Quem criou escolhe o modo e inicia. A batalha abre para todos.
+
+Na batalha personalizada, cada um escolhe a nave e o lado: dá para lutar uns contra os outros ou juntos. Em operações e sobrevivência todos ficam do mesmo lado. Na campanha, os convidados comandam naves da esquadra de quem criou a sala, e o progresso fica com essa pessoa.
+
+Todos precisam da mesma versão do jogo. Online não há pausa nem mudança na velocidade do tempo. Se alguém cair, o piloto automático assume a nave até a pessoa voltar. Se quem criou a sala sair, a partida acaba.
+
+A conexão é direta entre os computadores sempre que os roteadores permitem. Quando não permitem, ela passa, criptografada, por servidores públicos da iroh, com mais atraso. O topo da tela mostra qual das duas está em uso e o tempo de resposta.
 
 ## Controles
 
@@ -66,7 +90,7 @@ A deriva fica por sua conta: a velocidade que a nave já tinha continua valendo.
 
 Volume, velocidade do mouse, qualidade gráfica e tamanho da interface ficam em Configurações, também disponível na pausa.
 
-Configurações, recordes e campanha ficam em `~/.local/share/cold-vector`.
+Configurações, recordes e campanha ficam em `~/.local/share/cold-vector`, ou em `%APPDATA%\cold-vector` no Windows.
 
 ## Documentação
 

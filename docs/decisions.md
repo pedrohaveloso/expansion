@@ -114,6 +114,22 @@ Com 26 modelos carregados, o passeio automático esgotou os 2 GB da GTX 1050 e o
 
 Pedido do usuário depois de jogar. `W` volta a somar velocidade na direção da câmera, sem corrigir a deriva. Parar, viajar até um ponto e igualar velocidade continuam automáticos, porque são ordens diretas.
 
+## 2026-12-25: partidas online com um computador decidindo
+
+Pedido do usuário: jogar com amigos, sem instalar nada além do jogo e com pouco atraso. Um dos computadores decide a batalha e os outros acompanham com previsão e correção. Fazer cada um calcular tudo sozinho foi descartado, porque Linux e Windows podem arredondar senos e cossenos de forma diferente, e as batalhas se separariam aos poucos.
+
+## 2026-12-25: iroh para a conexão
+
+Oferece código de convite, conexão direta através de roteadores e um caminho por servidor quando ela falha, com criptografia, tudo dentro do executável. As alternativas pediam abrir portas ou instalar uma rede virtual. Em troca, entram muitas dependências, e o primeiro contato passa pelos servidores públicos do projeto, que não têm garantia de funcionamento. `tokio` veio junto porque a iroh precisa dele, e `postcard` porque gera mensagens menores que JSON.
+
+## 2026-12-25: o código da sala não mostra o endereço de casa
+
+O código leva a identidade da sala e o servidor de encontro, sem o IP. Só há IP no código quando não existe servidor disponível, e nesse caso ele só funciona na mesma rede.
+
+## 2026-12-25: até quatro pessoas
+
+É o que cabe com folga no envio de uma conexão doméstica e no limite de 16 naves.
+
 ## 2026-12-25: nomes novos para nações, classes e naves
 
 O usuário achou os nomes pouco militares e sem ligação com as nações. As nações passaram a se chamar Coalizão Terrestre, Diretório de Vênus e Frente Livre de Saturno. Cada uma tem um tema para as classes (estreitos e oceanos, relevo de Vênus, luas de Saturno) e um prefixo para as naves. As entradas anteriores deste arquivo usam os nomes antigos.

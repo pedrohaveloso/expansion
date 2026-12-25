@@ -5,6 +5,11 @@ src/
   main.rs        opções de linha de comando
   campaign.rs    regras da campanha e formato do salvamento
   store.rs       leitura e gravação de arquivos JSON
+  net/           partidas pela rede
+    link.rs      conexão, código da sala e envio de bytes, em thread própria
+    wire.rs      mensagens e versão do protocolo
+    host.rs      lado que decide: aplica os comandos dos convidados e manda o estado
+    guest.rs     lado que acompanha: relógio e correções
   sim/           simulação, sem renderização
     mod.rs       Battle: passo fixo, colisões de tiros, eventos
     mission.rs   objetivos, reforços, ondas e registro de feitos
@@ -15,11 +20,13 @@ src/
     damage.rs    trajeto de um projétil dentro da nave
     ordnance.rs  canhões, railguns, torpedos, iscas
     ai.rs        comandante automático e ordens
+    replica.rs   cópia de uma batalha decidida em outro computador
     navigation.rs  assistência de voo: rumo, parada e viagem até um ponto
     math.rs      interceptação, geometria, números aleatórios
   view/          tudo que aparece ou faz som
     game.rs      ponte entre a simulação e a tela, modos, início de batalha
     session.rs   pausa, tempo e relatório
+    online.rs    sala, convites e ligação entre a rede e a batalha
     menu.rs      páginas do menu
     campaign.rs  mapa, porto e sinais
     lessons.rs   lições e o instrutor
@@ -53,6 +60,21 @@ src/
 4. As posições são interpoladas entre os dois últimos passos e convertidas para `f32` em relação à nave do jogador.
 
 A simulação não conhece a tela. O mesmo `Battle` roda em testes sem janela.
+
+## Batalha pela rede
+
+Um computador cria a sala e roda a batalha de verdade. Os outros constroem a mesma batalha a partir da receita (`Start`: modo, escolhas, semente e, na campanha, o salvamento) e a transformam em cópia com `Battle::follow`.
+
+- **Relógio adiantado.** O convidado roda alguns passos à frente do anfitrião, o bastante para os comandos dele chegarem três passos antes de serem usados. O anfitrião informa essa folga em cada boletim, e o convidado acelera ou desacelera até 6% para mantê-la. Assim a própria nave responde na hora.
+- **Previsão.** A cópia usa a mesma física de voo (`Ship::coast`), sem sorteios e sem dano. Como as naves têm muita inércia, a posição prevista erra por pouco.
+- **Correção.** Vinte vezes por segundo chega um boletim (`Report`) com posição, giro e comandos de todas as naves, torpedos e iscas, mais a condição interna de um quinto das naves. `Battle::correct` refaz o voo desde aquele instante e puxa a cópia 30% em direção ao resultado; acima de 60 m, ela salta.
+- **Notícias.** O que não pode se perder (acertos, avarias, tiros de railgun, reforços, resultado) vai em ordem e com garantia (`News`).
+- **Tiros.** O disparo do convidado aparece na tela dele na hora. Quem decide se acertou é o anfitrião.
+- **Desconfiança.** Tudo que chega é validado: direções normalizadas, índices conferidos, tamanhos limitados.
+
+Duas pistas de envio em `link.rs`: `Steady`, em ordem e garantida, e `Swift`, em que só o mais novo importa. Mensagens grandes da pista rápida vão cada uma em um fluxo próprio, para um pacote perdido não segurar as outras.
+
+`net/guest.rs` tem testes com atraso e perda simulados, sem rede. `--host` e `--join` ensaiam com dois processos.
 
 ## Coordenadas
 

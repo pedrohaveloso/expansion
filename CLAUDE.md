@@ -27,6 +27,7 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt
 cargo deny check                        # licenças e avisos de segurança
 ./scripts/install.sh                    # instala em ~/.local/bin com atalho no menu
+./scripts/windows.sh                    # gera dist/ColdVector.exe (precisa de cargo-xwin)
 ```
 
 `cargo test` não recompila o binário: rode `cargo build` antes de conferir algo na tela.
@@ -48,11 +49,14 @@ cargo run -- --demo --mode 2 --rate 4 --shot /caminho/b.png 8 --burst 6
 | `--preset` | na personalizada: 0 duelo, 1 esquadras, 2 três nações |
 | `--distance` | metros entre os lados |
 | `--rate` | velocidade do tempo |
-| `--page` | página do menu, de 0 (início) a 6 (configurações) |
+| `--page` | página do menu, de 0 (início) a 7 (jogar com amigos) |
 | `--shot` | arquivo e segundos de espera |
 | `--burst` | número de capturas, com 2 s de intervalo |
 | `--doom` | explode a nave do jogador depois desse tempo de batalha, em segundos |
 | `--chart` | abre o mapa tático |
+| `--host` | abre uma sala e escreve o código no log; com `--demo`, inicia quando alguém entra |
+| `--guests` | com `--host --demo`, quantas pessoas esperar |
+| `--join` | entra na sala do código |
 
 Faça uma captura por vez: em paralelo, os modelos demoram a carregar e a imagem sai vazia.
 
@@ -61,7 +65,10 @@ O usuário pode estar usando o computador: não envie teclado nem mouse sintéti
 ## Código
 
 - `src/sim/` é a simulação: Rust puro, sem ECS, determinística por semente, passo fixo de 1/60 s, `f64`. Do Bevy usa só os tipos de matemática. Nada de renderização, tempo real ou entrada aqui.
+- `src/net/` são as partidas pela rede. Mudou uma mensagem, uma nave ou uma regra de combate? Aumente `PROTOCOL` em `net/wire.rs`: os dois lados montam a batalha por conta própria.
+- Um campo novo em `Ship` que muda durante a batalha precisa entrar em `Condition` ou `Motion` (`sim/replica.rs`), ou os convidados não o veem.
 - `src/campaign.rs` são as regras da campanha, também sem tela. Mudou o formato salvo ou os módulos de uma classe? Aumente `VERSION`.
+- Online, `Battle` do convidado é uma cópia (`is_replica`): não decida nada a partir dela, e lembre que nosso time pode não ser o 0.
 - `src/view/` lê a simulação e desenha. Só altera a batalha pelos `Controls` da nave do jogador, pelas ordens à esquadra e ao encerrar uma batalha.
 - Quem decide se um tiro mata é o lugar atingido (`pierce` em `damage.rs`). Não limite o dano por tiro para poupar o jogador.
 - Não existe barra de vida. Uma nave só perde capacidade quando um módulo quebra ou alguém se fere. Não introduza pontos de vida do casco.
