@@ -24,8 +24,15 @@ printf '#!/bin/sh\nexec "%s/llvm-ml" -m64 "$@"\n' "$llvm" >"$shims/ml64.exe"
 chmod +x "$shims/ml64.exe"
 export PATH="$shims:$llvm:$PATH"
 
+# The C runtime goes inside the .exe: a fresh Windows does not come with it.
+export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-static"
+
 cargo xwin build --release --target "$target" --manifest-path "$root/Cargo.toml"
 
 mkdir -p "$root/dist"
 install -m644 "$root/target/$target/release/cold-vector.exe" "$root/dist/ColdVector.exe"
+
+if "$llvm/llvm-readobj" --coff-imports "$root/dist/ColdVector.exe" | grep -qi 'vcruntime\|msvcp'; then
+  echo "Aviso: o .exe ainda depende de uma DLL que nem todo Windows tem." >&2
+fi
 echo "Pronto: $root/dist/ColdVector.exe"
