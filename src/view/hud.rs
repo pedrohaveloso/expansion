@@ -838,7 +838,7 @@ fn spawn_target(root: &mut ChildSpawnerCommands, f: &Fonts, telescope: &Telescop
 
 const HELP: [(&str, &str); 25] = [
     ("Mouse", "olhar em volta (a nave não gira)"),
-    ("W", "ir para onde você olha"),
+    ("W", "virar para onde você olha e acelerar"),
     ("W duas vezes", "manter o motor ligado nesse rumo"),
     ("S", "acelerar para trás"),
     ("X", "parar a nave"),

@@ -854,8 +854,23 @@ mod tests {
     }
 
     #[test]
-    fn w_goes_where_the_camera_looks_and_coasts_on_release() {
+    fn w_adds_speed_along_the_view_and_leaves_the_drift_alone() {
         let mut session = Session::new(ShipClass::Equinox);
+        let start = session.me().vel;
+        session.look_along(Vec3::X);
+        session.hold(&[KeyCode::KeyW], 15.0);
+        let gained = session.me().vel - start;
+        assert!(gained.normalize().dot(DVec3::X) > 0.98, "gained {gained}");
+        assert!(
+            session.me().vel.z < start.z * 0.8,
+            "the drift was cancelled"
+        );
+    }
+
+    #[test]
+    fn assisted_w_goes_where_the_camera_looks_and_coasts_on_release() {
+        let mut session = Session::new(ShipClass::Equinox);
+        session.0.resource_mut::<Settings>().flight_assist = true;
         session.look_along(Vec3::X);
         session.hold(&[KeyCode::KeyW], 25.0);
         let way = session.me().vel.normalize();
@@ -870,6 +885,7 @@ mod tests {
     #[test]
     fn free_look_keeps_the_course_and_gives_the_view_back() {
         let mut session = Session::new(ShipClass::Equinox);
+        let start = session.me().vel;
         session.look_along(Vec3::X);
         session.hold(&[KeyCode::KeyW], 6.0);
         {
@@ -878,7 +894,8 @@ mod tests {
             helm.look = Vec3::NEG_X;
         }
         session.hold(&[KeyCode::KeyW, KeyCode::KeyC], 6.0);
-        assert!(session.me().vel.normalize().dot(DVec3::X) > 0.9);
+        let gained = session.me().vel - start;
+        assert!(gained.normalize().dot(DVec3::X) > 0.9, "gained {gained}");
         assert!(
             session.me().forward().dot(DVec3::X) > 0.5,
             "turned with the view"

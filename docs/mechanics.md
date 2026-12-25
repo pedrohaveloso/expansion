@@ -60,11 +60,11 @@ Valores por classe: `src/sim/spec.rs`. Regras: `src/sim/ship.rs`.
 
 `src/sim/navigation.rs` transforma um pedido em rumo, potência e propulsores, dentro dos mesmos limites físicos de quem pilota na mão.
 
-- `W` leva a nave para onde a câmera olha e gasta parte do empuxo anulando a deriva. Com 100% de potência, a velocidade se estabiliza em 420 m/s; com 50%, em 210.
+- `W`, com a assistência ligada em Configurações, leva a nave para onde a câmera olha e gasta parte do empuxo anulando a deriva. Com 100% de potência, a velocidade se estabiliza em 420 m/s; com 50%, em 210.
 - `X` vira a popa para o movimento e queima até parar. A interface mostra a distância que falta.
 - `E` e o mapa mandam a nave a um ponto. Ela acelera, vira na hora certa, freia e chega parada, desviando de asteroides. A viagem termina a 120 m do destino.
 
-Parada e velocidade são medidas em relação ao campo de batalha. Com a assistência desligada, `W` é só motor para a frente.
+Parada e velocidade são medidas em relação ao campo de batalha. A assistência vem desligada: `W` é só motor para a frente, e a deriva continua. `X`, `E` e o mapa funcionam nos dois casos.
 
 ## Dano
 

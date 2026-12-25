@@ -48,7 +48,7 @@ impl Default for Settings {
             quality: Quality::High,
             interface: 100,
             show_keys: true,
-            flight_assist: true,
+            flight_assist: false,
         }
     }
 }

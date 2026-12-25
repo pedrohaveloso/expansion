@@ -31,7 +31,7 @@ Para rodar sem instalar: `cargo run --release`. No Windows, o mesmo comando deve
 | Tecla | Ação |
 | --- | --- |
 | Mouse | olha em volta; a nave não gira junto |
-| `W` (segurar) | vai para onde a câmera olha, corrigindo a deriva |
+| `W` (segurar) | vira a nave para onde a câmera olha e acelera |
 | `W` duas vezes | mantém o motor ligado nesse rumo; olhe para onde quiser |
 | `S` (segurar) | acelera no sentido contrário ao da câmera |
 | `X` | para a nave |
@@ -62,7 +62,7 @@ Para rodar sem instalar: `cargo run --release`. No Windows, o mesmo comando deve
 
 No mapa, clicar em um inimigo o seleciona, o botão direito gira a vista e a roda aproxima. O tempo para ao abrir; `Enter` solta.
 
-Quem prefere pilotar sem ajuda pode desligar a assistência de voo em Configurações: `W` passa a ser só motor para a frente e a deriva fica por sua conta.
+A deriva fica por sua conta: a velocidade que a nave já tinha continua valendo. Em Configurações dá para ligar a assistência de voo, que faz o `W` corrigir a deriva sozinho.
 
 Volume, velocidade do mouse, qualidade gráfica e tamanho da interface ficam em Configurações, também disponível na pausa.
 
