@@ -17,8 +17,12 @@ fn parse(mut args: impl Iterator<Item = String>) -> Options {
         match arg.as_str() {
             "--windowed" => options.windowed = true,
             "--demo" => options.demo = true,
+            "--tour" => options.tour = true,
             "--ship" => options.ship = number(),
             "--preset" => options.preset = number(),
+            "--page" => options.page = number(),
+            "--mode" => options.mode = number(),
+            "--rate" => options.rate = Some(number() as f64),
             "--distance" => options.distance = Some(number() as f64),
             "--burst" => options.burst = number() as u32,
             "--shot" => {

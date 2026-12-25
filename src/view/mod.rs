@@ -3,16 +3,24 @@
 
 mod audio;
 mod camera;
+mod campaign;
 mod fx;
 mod game;
 mod hitcam;
 mod hud;
 mod hulls;
+mod lessons;
 mod menu;
 mod meshes;
 mod noise;
+mod radar;
+mod records;
+mod rocks;
+mod session;
+mod settings;
 mod ships;
 mod textures;
+mod tour;
 mod ui;
 mod world;
 
@@ -39,6 +47,15 @@ pub struct Options {
     /// 0 duel, 1 fleets, 2 all three factions.
     pub preset: usize,
     pub distance: Option<f64>,
+    /// Menu page to open: 1 training, 2 campaign, 3 operations, 4 survival, 5 custom,
+    /// 6 settings.
+    pub page: usize,
+    /// With `--demo`: 0 custom, 1.. an operation, 20 survival, 30.. a lesson.
+    pub mode: usize,
+    /// Simulated seconds per second, for captures of late moments.
+    pub rate: Option<f64>,
+    /// Visit every screen automatically and quit.
+    pub tour: bool,
 }
 
 pub fn run(options: Options) -> AppExit {
@@ -68,33 +85,49 @@ pub fn run(options: Options) -> AppExit {
     if let Some(distance) = options.distance {
         setup.distance = distance;
     }
-    App::new()
-        .add_plugins(DefaultPlugins.set(WindowPlugin {
-            primary_window: Some(window),
-            ..default()
-        }))
-        .add_plugins(FrameTimeDiagnosticsPlugin::default())
-        .insert_resource(menu::AutoStart(options.demo))
-        .insert_resource(setup)
-        .insert_resource(options)
-        .init_state::<Screen>()
-        .add_systems(PreStartup, ui::load_fonts)
-        .add_systems(PostStartup, |mut next: ResMut<NextState<Screen>>| {
-            next.set(Screen::Menu);
-        })
-        .add_plugins((
-            world::WorldPlugin,
-            ships::ShipsPlugin,
-            fx::FxPlugin,
-            camera::CameraPlugin,
-            hud::HudPlugin,
-            hitcam::HitCamPlugin,
-            menu::MenuPlugin,
-            audio::SoundPlugin,
-        ))
-        .add_systems(Update, step_battle.run_if(in_state(Screen::Battle)))
-        .add_systems(Update, (pause_when_unfocused, take_shot))
-        .run()
+    let mut app = App::new();
+    if options.tour {
+        app.add_plugins(tour::TourPlugin);
+    }
+    app.add_plugins(DefaultPlugins.set(WindowPlugin {
+        primary_window: Some(window),
+        ..default()
+    }))
+    .add_plugins(FrameTimeDiagnosticsPlugin::default())
+    .insert_resource(menu::AutoStart(options.demo.then(|| match options.mode {
+        0 => game::Mode::Custom,
+        20 => game::Mode::Survival,
+        lesson @ 30.. => game::Mode::Lesson((lesson - 30) % lessons::LESSONS.len()),
+        number => game::Mode::Operation((number - 1) % crate::sim::scenario::OPERATIONS.len()),
+    })))
+    .insert_resource(setup)
+    .insert_resource(menu::Page::numbered(options.page))
+    .insert_resource(options)
+    .init_state::<Screen>()
+    .add_systems(PreStartup, ui::load_fonts)
+    .add_systems(PostStartup, |mut next: ResMut<NextState<Screen>>| {
+        next.set(Screen::Menu);
+    })
+    .add_plugins((
+        world::WorldPlugin,
+        settings::SettingsPlugin,
+        session::SessionPlugin,
+        radar::RadarPlugin,
+        records::RecordsPlugin,
+        lessons::LessonsPlugin,
+        campaign::CampaignPlugin,
+        ships::ShipsPlugin,
+        rocks::RocksPlugin,
+        fx::FxPlugin,
+        camera::CameraPlugin,
+        hud::HudPlugin,
+        hitcam::HitCamPlugin,
+        menu::MenuPlugin,
+        audio::SoundPlugin,
+    ))
+    .add_systems(Update, step_battle.run_if(in_state(Screen::Battle)))
+    .add_systems(Update, (pause_when_unfocused, take_shot, ui::paint_buttons))
+    .run()
 }
 
 fn pause_when_unfocused(
@@ -104,9 +137,10 @@ fn pause_when_unfocused(
 ) {
     if let Some(mut game) = game
         && !options.demo
-        && game.paused == window.focused
+        && !options.tour
+        && game.hold.away == window.focused
     {
-        game.paused = !window.focused;
+        game.hold.away = !window.focused;
     }
 }
 
@@ -143,4 +177,47 @@ fn take_shot(
         .get(&FrameTimeDiagnosticsPlugin::FPS)
         .and_then(bevy::diagnostic::Diagnostic::average);
     info!("average fps: {:.0}", fps.unwrap_or_default());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    /// Where startup time goes: `cargo test --lib startup_report -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "timing report, not a check"]
+    #[expect(clippy::print_stdout, reason = "the report is the point")]
+    fn startup_report() {
+        let clock = |name: &str, work: &mut dyn FnMut()| {
+            let start = Instant::now();
+            work();
+            println!("{name:24} {:.2} s", start.elapsed().as_secs_f32());
+        };
+        let faction = crate::sim::spec::Faction::Meridian;
+        clock("hull texture", &mut || {
+            drop(textures::hull_surface(faction));
+        });
+        clock("machinery texture", &mut || {
+            drop(textures::machinery_surface());
+        });
+        clock("rock texture", &mut || drop(textures::rock_surface()));
+        clock("planet", &mut || {
+            drop(textures::planet(textures::Planet::Saturn));
+        });
+        clock("flag", &mut || drop(textures::flag(faction)));
+        clock("icons", &mut || {
+            for icon in textures::Icon::ALL {
+                drop(textures::icon(icon));
+            }
+        });
+        clock("sprite atlas", &mut || drop(textures::sprite_atlas()));
+        clock("sounds", &mut || drop(audio::render_all()));
+        clock("every ship model", &mut || {
+            for class in ShipClass::EVERY {
+                drop(hulls::model(class));
+            }
+        });
+        clock("one rock shape", &mut || drop(rocks::rock_mesh(1)));
+    }
 }

@@ -1,17 +1,21 @@
 //! Main menu: pick a side, a ship and an opponent, with the ship on display behind.
 
-use super::camera::{MainCamera, grab};
-use super::game::{Game, MAX_SHIPS, Screen, Setup};
+use super::camera::MainCamera;
+use super::campaign::Journey;
+use super::game::{MAX_SHIPS, Mode, Plan, Screen, Setup, launch};
+use super::lessons::LESSONS;
+use super::records::Records;
+use super::settings::spawn_form;
 use super::ships::{Shipyard, spawn_display};
 use super::textures::Planet;
-use super::ui::{BAD, DIM, Fonts, LINE, PANEL, TEXT, WARN, set_text};
+use super::ui::{BAD, DIM, Fonts, GOOD, LINE, PANEL, TEXT, Tone, WARN, clickable, ink, set_text};
 use super::world::{GlowMaterial, Palette, PlanetRoot, faction_index, spawn_planet};
+use crate::campaign::{Phase, SECTORS};
+use crate::sim::scenario::OPERATIONS;
 use crate::sim::spec::{Faction, ShipClass, spec};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui_widgets::{Activate, Button, observe};
-use bevy::window::{CursorOptions, PrimaryWindow};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Component)]
 struct Display;
@@ -27,6 +31,8 @@ enum Choice {
     Planet(Planet),
     Distance(u8),
     Preset(Preset),
+    Rocks(u8),
+    Operation(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,9 +54,42 @@ enum Caption {
 const SKILLS: [(&str, f64); 3] = [("Recruta", 0.2), ("Regular", 0.5), ("Veterano", 0.9)];
 const DISTANCES: [(&str, f64); 3] = [("Curta", 7_000.0), ("Média", 16_000.0), ("Longa", 28_000.0)];
 
+const ROCKS: [(&str, usize); 3] = [("Nenhum", 0), ("Alguns", 14), ("Muitos", 34)];
+
+/// Menu page on screen.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Page {
+    #[default]
+    Home,
+    Training,
+    Campaign,
+    /// With the operation being looked at.
+    Operations(usize),
+    Survival,
+    Custom,
+    Settings,
+}
+
+impl Page {
+    pub fn numbered(number: usize) -> Self {
+        match number {
+            1 => Self::Training,
+            2 => Self::Campaign,
+            3 => Self::Operations(0),
+            4 => Self::Survival,
+            5 => Self::Custom,
+            6 => Self::Settings,
+            _ => Self::Home,
+        }
+    }
+}
+
+#[derive(Component)]
+struct MenuRoot;
+
 /// Skips the menu, for `--demo` runs.
 #[derive(Resource, Default)]
-pub struct AutoStart(pub bool);
+pub struct AutoStart(pub Option<Mode>);
 
 pub struct MenuPlugin;
 
@@ -58,11 +97,13 @@ impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Setup>()
             .init_resource::<AutoStart>()
-            .add_systems(OnEnter(Screen::Menu), spawn_menu)
+            .init_resource::<Page>()
             .add_systems(
                 Update,
                 (
+                    show_page,
                     show_ship,
+                    clear_stage,
                     show_planet,
                     paint_choices,
                     write_captions,
@@ -70,8 +111,7 @@ impl Plugin for MenuPlugin {
                     start_keys,
                 )
                     .run_if(in_state(Screen::Menu)),
-            )
-            .add_systems(Update, battle_keys.run_if(in_state(Screen::Battle)));
+            );
     }
 }
 
@@ -83,7 +123,9 @@ fn is_chosen(setup: &Setup, choice: Choice) -> bool {
         Choice::Skill(level) => near(setup.skill, SKILLS[usize::from(level)].1),
         Choice::Planet(planet) => setup.planet == planet,
         Choice::Distance(step) => near(setup.distance, DISTANCES[usize::from(step)].1),
-        Choice::Count(..) | Choice::Preset(_) => false,
+        Choice::Rocks(step) => setup.rocks == ROCKS[usize::from(step)].1,
+        // Painted by the page itself, which knows what is selected.
+        Choice::Operation(_) | Choice::Count(..) | Choice::Preset(_) => false,
     }
 }
 
@@ -100,6 +142,8 @@ fn apply(setup: &mut Setup, choice: Choice) {
         Choice::Skill(level) => setup.skill = SKILLS[usize::from(level)].1,
         Choice::Planet(planet) => setup.planet = planet,
         Choice::Distance(step) => setup.distance = DISTANCES[usize::from(step)].1,
+        Choice::Rocks(step) => setup.rocks = ROCKS[usize::from(step)].1,
+        Choice::Operation(_) => {}
         Choice::Preset(Preset::Duel) => setup.apply_duel(),
         Choice::Preset(Preset::Fleets) => setup.apply_fleet_battle(),
         Choice::Preset(Preset::ThreeWay) => setup.apply_three_way(),
@@ -120,7 +164,14 @@ fn option(choice: Choice, content: impl Bundle, node: Node) -> impl Bundle {
         BorderColor::all(LINE),
         BackgroundColor(PANEL),
         children![content],
-        observe(move |_: On<Activate>, mut setup: ResMut<Setup>| apply(&mut setup, choice)),
+        observe(
+            move |_: On<Activate>, mut setup: ResMut<Setup>, mut page: ResMut<Page>| {
+                apply(&mut setup, choice);
+                if let Choice::Operation(index) = choice {
+                    *page = Page::Operations(index);
+                }
+            },
+        ),
     )
 }
 
@@ -267,10 +318,327 @@ fn spawn_fleets(page: &mut ChildSpawnerCommands, f: &Fonts, palette: &Palette) {
     }
 }
 
-fn spawn_menu(mut commands: Commands, fonts: Res<Fonts>, palette: Res<Palette>) {
-    let f = &*fonts;
+fn spawn_home(page: &mut ChildSpawnerCommands, f: &Fonts, journey: &Journey, records: &Records) {
+    page.spawn(f.bold("COLD VECTOR", 58.0, TEXT));
+    page.spawn(f.text("Comando de naves de guerra em gravidade nenhuma", 16.0, DIM));
+    let trained = records.lessons.len();
+    let campaign = match &journey.0 {
+        Some(campaign) if matches!(campaign.phase, Phase::Won | Phase::Lost) => {
+            "A última viagem terminou".into()
+        }
+        Some(campaign) => format!("Continuar no setor {} de {SECTORS}", campaign.sector),
+        None => "Leve uma esquadra ferida de volta para casa".into(),
+    };
+    let survival = match records.best_wave {
+        0 => "Ondas sem fim entre as rochas".into(),
+        wave => format!("Seu recorde é a onda {wave}"),
+    };
+    let entries: [(Page, &str, String); 6] = [
+        (
+            Page::Training,
+            "Instrução",
+            format!("{trained} de {} lições concluídas", LESSONS.len()),
+        ),
+        (Page::Campaign, "Campanha", campaign),
+        (
+            Page::Operations(0),
+            "Operações",
+            format!(
+                "{} de {} vencidas",
+                records.operations.len(),
+                OPERATIONS.len()
+            ),
+        ),
+        (Page::Survival, "Sobrevivência", survival),
+        (
+            Page::Custom,
+            "Batalha personalizada",
+            "Monte as frotas que quiser".into(),
+        ),
+        (
+            Page::Settings,
+            "Configurações",
+            "Som, imagem e controles".into(),
+        ),
+    ];
+    for (index, (target, title, about)) in entries.into_iter().enumerate() {
+        // Newcomers are pointed at the training first.
+        let first = usize::from(trained > 0);
+        let tone = if index == first {
+            Tone::Primary
+        } else {
+            Tone::Plain
+        };
+        page.spawn((
+            clickable(
+                tone,
+                Node {
+                    width: px(430),
+                    padding: UiRect::axes(px(20), px(11)),
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::FlexStart,
+                    row_gap: px(2),
+                    ..default()
+                },
+            ),
+            children![
+                f.bold(title, 19.0, ink(tone)),
+                f.text(
+                    &about,
+                    13.0,
+                    if tone == Tone::Primary {
+                        ink(tone)
+                    } else {
+                        DIM
+                    }
+                ),
+            ],
+            // `clickable` centres its content; this list reads better from the left.
+            goto(target),
+        ));
+    }
+    page.spawn((
+        clickable(Tone::Danger, small(150.0)),
+        children![f.bold("Sair", 15.0, ink(Tone::Danger))],
+        observe(|_: On<Activate>, mut exit: MessageWriter<AppExit>| {
+            exit.write(AppExit::Success);
+        }),
+    ));
+}
+
+fn goto(target: Page) -> impl Bundle {
+    observe(move |_: On<Activate>, mut page: ResMut<Page>| *page = target)
+}
+
+pub fn small(width: f32) -> Node {
+    Node {
+        width: px(width),
+        height: px(40),
+        ..default()
+    }
+}
+
+/// Heading of every inner page, with the way back.
+pub fn page_title(page: &mut ChildSpawnerCommands, f: &Fonts, title: &str) {
+    page.spawn(row(18.0)).with_children(|line| {
+        line.spawn((
+            clickable(Tone::Plain, small(110.0)),
+            children![f.bold("Voltar", 14.0, TEXT)],
+            goto(Page::Home),
+        ));
+        line.spawn(f.bold(title, 34.0, TEXT));
+    });
+}
+
+fn start_button(line: &mut ChildSpawnerCommands, f: &Fonts, label: &str, mode: Mode) {
+    line.spawn((
+        clickable(
+            Tone::Primary,
+            Node {
+                padding: UiRect::axes(px(28), px(12)),
+                ..default()
+            },
+        ),
+        children![f.bold(label, 17.0, ink(Tone::Primary))],
+        observe(
+            move |_: On<Activate>,
+                  commands: Commands,
+                  setup: Res<Setup>,
+                  next: ResMut<NextState<Screen>>| {
+                if mode != Mode::Custom || setup.problem().is_none() {
+                    launch(commands, &Plan::new(mode, &setup), false, next);
+                }
+            },
+        ),
+    ));
+}
+
+fn spawn_ship_notes(page: &mut ChildSpawnerCommands, f: &Fonts) {
+    page.spawn((f.text("", 13.0, DIM), Caption::Description));
+    page.spawn((f.bold("", 17.0, TEXT), Caption::Ship));
+    page.spawn((f.text("", 13.0, TEXT), Caption::Statistics));
+}
+
+fn skill_group(line: &mut ChildSpawnerCommands, f: &Fonts) {
+    let skills = [0u8, 1, 2].map(|i| (SKILLS[usize::from(i)].0, Choice::Skill(i)));
+    group(line, f, "Tripulações inimigas", &skills);
+}
+
+fn place_group(line: &mut ChildSpawnerCommands, f: &Fonts) {
+    group(
+        line,
+        f,
+        "Local",
+        &[
+            ("Saturno", Choice::Planet(Planet::Saturn)),
+            ("Vênus", Choice::Planet(Planet::Venus)),
+            ("Lua", Choice::Planet(Planet::Moon)),
+        ],
+    );
+}
+
+fn spawn_operations(
+    page: &mut ChildSpawnerCommands,
+    f: &Fonts,
+    palette: &Palette,
+    records: &Records,
+    chosen: usize,
+) {
+    page_title(page, f, "Operações");
+    page.spawn(Node {
+        flex_wrap: FlexWrap::Wrap,
+        column_gap: px(8),
+        row_gap: px(8),
+        width: px(860),
+        ..default()
+    })
+    .with_children(|grid| {
+        for (index, operation) in OPERATIONS.iter().enumerate() {
+            let best = records.operations.get(operation.title);
+            let note = best.map_or("Ainda não vencida".to_string(), |time| {
+                format!("Vencida em {time:.0} s")
+            });
+            grid.spawn((option(
+                Choice::Operation(index),
+                (
+                    Node {
+                        flex_direction: FlexDirection::Column,
+                        row_gap: px(3),
+                        ..default()
+                    },
+                    children![
+                        f.bold(operation.title, 15.0, TEXT),
+                        f.text(&note, 12.0, if best.is_some() { GOOD } else { DIM }),
+                    ],
+                ),
+                Node {
+                    width: px(206),
+                    padding: UiRect::vertical(px(10)),
+                    ..default()
+                },
+            ),));
+        }
+    });
+    page.spawn(f.paragraph(OPERATIONS[chosen].briefing, 16.0, TEXT));
+    spawn_hangar(page, f, palette);
+    spawn_ship_notes(page, f);
+    page.spawn(row(30.0)).with_children(|line| {
+        skill_group(line, f);
+        place_group(line, f);
+    });
+    start_button(page, f, "Iniciar operação (Enter)", Mode::Operation(chosen));
+}
+
+fn spawn_survival(
+    page: &mut ChildSpawnerCommands,
+    f: &Fonts,
+    palette: &Palette,
+    records: &Records,
+) {
+    page_title(page, f, "Sobrevivência");
+    page.spawn(f.text(
+        "Uma nave, ondas cada vez maiores. Entre elas chega reabastecimento parcial, e o que quebrou continua quebrado.",
+        16.0,
+        TEXT,
+    ));
+    if records.best_wave > 0 {
+        page.spawn(f.bold(&format!("Recorde: onda {}", records.best_wave), 16.0, WARN));
+    }
+    spawn_hangar(page, f, palette);
+    spawn_ship_notes(page, f);
+    page.spawn(row(30.0)).with_children(|line| {
+        skill_group(line, f);
+        place_group(line, f);
+    });
+    start_button(page, f, "Começar (Enter)", Mode::Survival);
+}
+
+fn spawn_training(page: &mut ChildSpawnerCommands, f: &Fonts, records: &Records) {
+    page_title(page, f, "Instrução");
+    page.spawn(f.text(
+        "Lições curtas, na ordem que preferir. Cada passo espera você fazer.",
+        16.0,
+        TEXT,
+    ));
+    let fresh = (0..LESSONS.len()).find(|index| !records.lessons.contains(index));
+    for (index, lesson) in LESSONS.iter().enumerate() {
+        let done = records.lessons.contains(&index);
+        let tone = if fresh == Some(index) {
+            Tone::Primary
+        } else {
+            Tone::Plain
+        };
+        let title = format!(
+            "{}. {}{}",
+            index + 1,
+            lesson.title,
+            if done { " (concluída)" } else { "" }
+        );
+        page.spawn((
+            clickable(
+                tone,
+                Node {
+                    width: px(620),
+                    padding: UiRect::axes(px(20), px(12)),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(3),
+                    ..default()
+                },
+            ),
+            children![
+                f.bold(&title, 17.0, ink(tone)),
+                f.text(
+                    lesson.about,
+                    13.0,
+                    if tone == Tone::Primary {
+                        ink(tone)
+                    } else {
+                        DIM
+                    }
+                ),
+            ],
+            observe(
+                move |_: On<Activate>,
+                      commands: Commands,
+                      setup: Res<Setup>,
+                      next: ResMut<NextState<Screen>>| {
+                    launch(
+                        commands,
+                        &Plan::new(Mode::Lesson(index), &setup),
+                        false,
+                        next,
+                    );
+                },
+            ),
+        ));
+    }
+}
+
+fn spawn_settings(page: &mut ChildSpawnerCommands, f: &Fonts) {
+    page_title(page, f, "Configurações");
+    spawn_form(page, f);
+}
+
+/// Rebuilds the page whenever something about it changes.
+fn show_page(
+    mut commands: Commands,
+    page: Res<Page>,
+    f: Res<Fonts>,
+    palette: Res<Palette>,
+    journey: Res<Journey>,
+    records: Res<Records>,
+    roots: Query<Entity, With<MenuRoot>>,
+) {
+    if !page.is_changed() && !roots.is_empty() {
+        return;
+    }
+    for root in &roots {
+        commands.entity(root).despawn();
+    }
+    let f = &*f;
     commands
         .spawn((
+            MenuRoot,
             DespawnOnExit(Screen::Menu),
             Pickable::IGNORE,
             Node {
@@ -278,112 +646,77 @@ fn spawn_menu(mut commands: Commands, fonts: Res<Fonts>, palette: Res<Palette>) 
                 height: percent(100),
                 padding: UiRect::axes(px(52), px(30)),
                 flex_direction: FlexDirection::Column,
+                align_items: AlignItems::FlexStart,
                 row_gap: px(10),
                 ..default()
             },
         ))
-        .with_children(|page| {
-            page.spawn(f.bold("COLD VECTOR", 44.0, TEXT));
-            spawn_hangar(page, f, &palette);
-            page.spawn((f.text("", 13.0, DIM), Caption::Description));
-            page.spawn((f.bold("", 17.0, TEXT), Caption::Ship));
-            page.spawn((f.text("", 13.0, TEXT), Caption::Statistics));
-            group(
-                page,
-                f,
-                "Batalha pronta",
-                &[
-                    ("Duelo", Choice::Preset(Preset::Duel)),
-                    ("Esquadras", Choice::Preset(Preset::Fleets)),
-                    ("Três nações", Choice::Preset(Preset::ThreeWay)),
-                ],
-            );
-            spawn_fleets(page, f, &palette);
-            page.spawn(row(30.0)).with_children(|line| {
-                let skills = [0u8, 1, 2].map(|i| (SKILLS[usize::from(i)].0, Choice::Skill(i)));
-                group(line, f, "Tripulações", &skills);
-                let steps = [0u8, 1, 2].map(|i| (DISTANCES[usize::from(i)].0, Choice::Distance(i)));
-                group(line, f, "Distância inicial", &steps);
-                group(
-                    line,
-                    f,
-                    "Local",
-                    &[
-                        ("Saturno", Choice::Planet(Planet::Saturn)),
-                        ("Vênus", Choice::Planet(Planet::Venus)),
-                        ("Lua", Choice::Planet(Planet::Moon)),
-                    ],
-                );
-            });
-            page.spawn(row(18.0)).with_children(|line| {
-                line.spawn((
-                    Button,
-                    Hovered::default(),
-                    Node {
-                        padding: UiRect::axes(px(32), px(12)),
-                        ..default()
-                    },
-                    BackgroundColor(WARN),
-                    children![f.bold(
-                        "Iniciar batalha (Enter)",
-                        17.0,
-                        Color::srgb(0.06, 0.05, 0.03)
-                    )],
-                    observe(
-                        |_: On<Activate>,
-                         commands: Commands,
-                         setup: Res<Setup>,
-                         next: ResMut<NextState<Screen>>| {
-                            start(commands, &setup, false, next);
-                        },
-                    ),
-                ));
-                line.spawn((f.text("", 14.0, TEXT), Caption::Total));
-            });
+        .with_children(|root| match *page {
+            Page::Home => spawn_home(root, f, &journey, &records),
+            Page::Training => spawn_training(root, f, &records),
+            Page::Campaign => super::campaign::spawn_page(root, f, &journey),
+            Page::Operations(chosen) => spawn_operations(root, f, &palette, &records, chosen),
+            Page::Survival => spawn_survival(root, f, &palette, &records),
+            Page::Custom => spawn_custom(root, f, &palette),
+            Page::Settings => spawn_settings(root, f),
         });
 }
 
-fn start(mut commands: Commands, setup: &Setup, demo: bool, mut next: ResMut<NextState<Screen>>) {
-    if setup.problem().is_some() {
-        return;
-    }
-    let seed = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(1, |now| now.as_nanos() as u64);
-    commands.insert_resource(Game::new(setup, seed, demo));
-    next.set(Screen::Battle);
+fn spawn_custom(page: &mut ChildSpawnerCommands, f: &Fonts, palette: &Palette) {
+    page_title(page, f, "Batalha personalizada");
+    spawn_hangar(page, f, palette);
+    spawn_ship_notes(page, f);
+    group(
+        page,
+        f,
+        "Batalha pronta",
+        &[
+            ("Duelo", Choice::Preset(Preset::Duel)),
+            ("Esquadras", Choice::Preset(Preset::Fleets)),
+            ("Três nações", Choice::Preset(Preset::ThreeWay)),
+        ],
+    );
+    spawn_fleets(page, f, palette);
+    page.spawn(row(26.0)).with_children(|line| {
+        skill_group(line, f);
+        let steps = [0u8, 1, 2].map(|i| (DISTANCES[usize::from(i)].0, Choice::Distance(i)));
+        group(line, f, "Distância inicial", &steps);
+        let rocks = [0u8, 1, 2].map(|i| (ROCKS[usize::from(i)].0, Choice::Rocks(i)));
+        group(line, f, "Asteroides", &rocks);
+        place_group(line, f);
+    });
+    page.spawn(row(18.0)).with_children(|line| {
+        start_button(line, f, "Iniciar batalha (Enter)", Mode::Custom);
+        line.spawn((f.text("", 14.0, TEXT), Caption::Total));
+    });
 }
 
 fn start_keys(
     keys: Res<ButtonInput<KeyCode>>,
     commands: Commands,
     setup: Res<Setup>,
+    mut page: ResMut<Page>,
     mut auto: ResMut<AutoStart>,
     next: ResMut<NextState<Screen>>,
 ) {
-    let demo = std::mem::take(&mut auto.0);
-    if demo || keys.just_pressed(KeyCode::Enter) {
-        start(commands, &setup, demo, next);
+    if let Some(mode) = auto.0.take() {
+        launch(commands, &Plan::new(mode, &setup), true, next);
+        return;
     }
-}
-
-fn battle_keys(
-    keys: Res<ButtonInput<KeyCode>>,
-    mut commands: Commands,
-    setup: Res<Setup>,
-    game: Res<Game>,
-    mut next: ResMut<NextState<Screen>>,
-    mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
-) {
-    if keys.just_pressed(KeyCode::Escape) {
-        grab(&mut cursor, false);
-        commands.remove_resource::<Game>();
-        next.set(Screen::Menu);
+    if keys.just_pressed(KeyCode::Escape) && *page != Page::Home {
+        *page = Page::Home;
+        return;
     }
-    let over = game.verdict.is_some() || game.me().destroyed;
-    if over && keys.just_pressed(KeyCode::Enter) {
-        start(commands, &setup, false, next);
+    if !keys.just_pressed(KeyCode::Enter) {
+        return;
     }
+    let mode = match *page {
+        Page::Custom if setup.problem().is_none() => Mode::Custom,
+        Page::Operations(index) => Mode::Operation(index),
+        Page::Survival => Mode::Survival,
+        Page::Home | Page::Training | Page::Campaign | Page::Settings | Page::Custom => return,
+    };
+    launch(commands, &Plan::new(mode, &setup), false, next);
 }
 
 fn show_ship(
@@ -398,6 +731,10 @@ fn show_ship(
     if *shown == Some(class) && !displays.is_empty() {
         return;
     }
+    if !yard.classes.contains_key(&class) {
+        // Still being modelled; keep the previous ship on display.
+        return;
+    }
     *shown = Some(class);
     for display in &displays {
         commands.entity(display).despawn();
@@ -406,6 +743,22 @@ fn show_ship(
     commands
         .entity(root)
         .insert((Display, DespawnOnExit(Screen::Menu)));
+}
+
+/// The squadron cards need the room the ship normally takes.
+fn clear_stage(
+    page: Res<Page>,
+    journey: Res<Journey>,
+    mut displays: Query<&mut Visibility, With<Display>>,
+) {
+    let crowded = *page == Page::Campaign && journey.0.is_some();
+    for mut visibility in &mut displays {
+        visibility.set_if_neq(if crowded {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        });
+    }
 }
 
 fn show_planet(
@@ -435,10 +788,13 @@ fn show_planet(
 
 fn paint_choices(
     setup: Res<Setup>,
+    page: Res<Page>,
     mut options: Query<(&Choice, &Hovered, &mut BorderColor, &mut BackgroundColor)>,
 ) {
     for (choice, hovered, mut border, mut fill) in &mut options {
-        let (line, back) = if is_chosen(&setup, *choice) {
+        let open =
+            matches!((*page, choice), (Page::Operations(a), Choice::Operation(b)) if a == *b);
+        let (line, back) = if open || is_chosen(&setup, *choice) {
             (WARN, Color::srgba(0.30, 0.21, 0.06, 0.85))
         } else if hovered.get() {
             (TEXT, Color::srgba(0.08, 0.12, 0.17, 0.85))
