@@ -11,8 +11,9 @@ use bevy::asset::RenderAssetUsages;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex};
 
 const MAX_SCARS: usize = 220;
 
@@ -38,12 +39,6 @@ pub struct Shipyard {
 
 #[derive(Component)]
 pub struct ShipView(pub ShipId);
-
-#[derive(Component)]
-struct SectionView {
-    ship: ShipId,
-    index: usize,
-}
 
 #[derive(Component)]
 struct PdcView {
@@ -77,9 +72,23 @@ struct DriveLight(ShipId);
 #[derive(Component)]
 struct TorpedoView(u64);
 
-/// Seconds since a ship was lost, for the breakup animation.
+/// Seconds since each lost ship came apart.
 #[derive(Resource, Default)]
-struct Wrecks(HashMap<ShipId, f32>);
+pub struct Wrecks(HashMap<ShipId, f32>);
+
+impl Wrecks {
+    pub fn age(&self, ship: ShipId) -> f32 {
+        self.0.get(&ship).copied().unwrap_or_default()
+    }
+}
+
+/// Anything that disappears when the hull it sits on breaks up.
+#[derive(Component)]
+struct Whole(ShipId);
+
+/// Windows and lamps, dark on a dead ship.
+#[derive(Component)]
+struct Lit(ShipId);
 
 /// Damage marks per ship, oldest first.
 #[derive(Resource, Default)]
@@ -109,7 +118,7 @@ impl Plugin for ShipsPlugin {
                     update_radiators,
                     update_plumes,
                     sync_torpedoes,
-                    break_up,
+                    mourn,
                 )
                     .after(step_battle)
                     .run_if(in_state(Screen::Battle)),
@@ -124,7 +133,7 @@ fn upload(meshes: &mut Assets<Mesh>, section: &hulls::Section) -> [Option<Handle
     })
 }
 
-/// Hulls being modelled on another thread, in the order they are likely to be needed.
+/// Hulls being modelled on other threads, in the order they are likely to be needed.
 #[derive(Resource)]
 struct Slipway(Mutex<Receiver<(ShipClass, ShipModel)>>);
 
@@ -145,17 +154,24 @@ fn build_shipyard(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, setu
         scar: meshes.add(scar.into_mesh(RenderAssetUsages::RENDER_WORLD)),
     });
 
-    let (sender, receiver) = channel();
+    // The ship on screen first; the rest is shared out, leaving cores for the game itself.
     let first = setup.player;
-    std::thread::spawn(move || {
-        let rest = ShipClass::EVERY.into_iter().filter(|class| *class != first);
-        for class in std::iter::once(first).chain(rest) {
-            if sender.send((class, hulls::model(class))).is_err() {
-                // The game was closed.
-                return;
+    let rest = ShipClass::EVERY.into_iter().filter(|class| *class != first);
+    let queue: Arc<[ShipClass]> = std::iter::once(first).chain(rest).collect();
+    let next = Arc::new(AtomicUsize::new(0));
+    let (sender, receiver) = channel();
+    let hands = std::thread::available_parallelism().map_or(1, |cores| cores.get().div_ceil(2));
+    for _ in 0..hands {
+        let (queue, next, sender) = (queue.clone(), next.clone(), sender.clone());
+        std::thread::spawn(move || {
+            while let Some(class) = queue.get(next.fetch_add(1, Ordering::Relaxed)) {
+                if sender.send((*class, hulls::model(*class))).is_err() {
+                    // The game was closed.
+                    return;
+                }
             }
-        }
-    });
+        });
+    }
     commands.insert_resource(Slipway(Mutex::new(receiver)));
 }
 
@@ -348,19 +364,23 @@ fn spawn_ships(
                 DespawnOnExit(Screen::Battle),
             ))
             .with_children(|root| {
-                for (part, section) in entry.sections.iter().enumerate() {
-                    root.spawn((
-                        SectionView {
-                            ship: id,
-                            index: part,
-                        },
-                        Transform::default(),
-                        Visibility::default(),
-                    ))
-                    .with_children(|parent| spawn_parts(parent, section, &skins));
+                for section in &entry.sections {
+                    root.spawn((Whole(id), Transform::default(), Visibility::default()))
+                        .with_children(|parent| {
+                            let [shell, machinery, lamps] = section;
+                            spawn_parts(parent, &[shell.clone(), machinery.clone(), None], &skins);
+                            if let Some(mesh) = lamps {
+                                parent.spawn((
+                                    Lit(id),
+                                    Mesh3d(mesh.clone()),
+                                    MeshMaterial3d(skins[2].clone()),
+                                ));
+                            }
+                        });
                 }
                 for (transform, size) in &entry.flags {
                     root.spawn((
+                        Whole(id),
                         Mesh3d(yard.flag.clone()),
                         MeshMaterial3d(palette.flag_materials[index].clone()),
                         transform.with_scale(size.extend(1.0)),
@@ -618,30 +638,25 @@ fn sync_torpedoes(
 }
 
 /// Splits a dead ship along its section joints.
-fn break_up(
+/// Ages the wrecks, hides what broke, and puts out the lights of dead ships.
+fn mourn(
     game: Res<Game>,
     mut wrecks: ResMut<Wrecks>,
-    mut sections: Query<(&SectionView, &mut Transform)>,
+    mut wholes: Query<(&Whole, &mut Visibility), Without<Lit>>,
+    mut lights: Query<(&Lit, &mut Visibility), Without<Whole>>,
 ) {
-    if game.paused {
-        return;
-    }
     for ship in game.battle.ships.iter().filter(|ship| ship.destroyed) {
         *wrecks.0.entry(ship.id).or_default() += game.frame_time;
     }
-    for (section, mut transform) in &mut sections {
-        let Some(age) = wrecks.0.get(&section.ship) else {
-            continue;
-        };
-        let size = game.battle.ship(section.ship).spec.length as f32;
-        let along = section.index as f32 - 1.0;
-        let drift = Vec3::new(0.012 * along, 0.03 - 0.045 * along.abs(), 0.05 * along);
-        let pivot = Vec3::Z * along * size * 0.33;
-        let axis = Vec3::new(1.0, 0.4 * along, 0.3).normalize();
-        let turn = Quat::from_axis_angle(axis, age * (0.05 + 0.11 * along));
-        // Rotate about the section's own middle, not the ship's.
-        transform.rotation = turn;
-        transform.translation = pivot - turn * pivot + drift * size * *age;
+    for (whole, mut visibility) in &mut wholes {
+        if game.battle.ship(whole.0).destroyed {
+            visibility.set_if_neq(Visibility::Hidden);
+        }
+    }
+    for (lit, mut visibility) in &mut lights {
+        if !game.battle.ship(lit.0).is_effective() {
+            visibility.set_if_neq(Visibility::Hidden);
+        }
     }
 }
 
@@ -667,6 +682,7 @@ pub fn add_scar(
                 .with_scale(Vec3::splat(radius)),
             NotShadowCaster,
             NotShadowReceiver,
+            Whole(ship.0),
             ChildOf(ship.1),
         ))
         .id();

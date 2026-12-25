@@ -70,6 +70,9 @@ impl Material for GlowMaterial {
 pub struct Palette {
     pub hull: [Handle<StandardMaterial>; 3],
     pub machinery: Handle<StandardMaterial>,
+    /// Same surfaces torn open: scorched, and visible from both sides.
+    pub wreck_hull: [Handle<StandardMaterial>; 3],
+    pub wreck_machinery: Handle<StandardMaterial>,
     pub glow: Handle<StandardMaterial>,
     /// Cold radiator; ships in battle get their own copy that glows with heat.
     pub radiator: Handle<StandardMaterial>,
@@ -155,6 +158,17 @@ fn load_palette(
     let hull = hulls.map(|maps| surface(maps, 0.45));
     let machinery = surface(machinery, 0.5);
     let rock = surface(rock, 0.2);
+    let torn = |materials: &mut Assets<StandardMaterial>, whole: &Handle<StandardMaterial>| {
+        let whole = materials.get(whole).cloned().unwrap_or_default();
+        materials.add(StandardMaterial {
+            base_color: Color::srgb(1.0, 0.97, 0.94),
+            cull_mode: None,
+            double_sided: true,
+            ..whole
+        })
+    };
+    let wreck_hull = hull.clone().map(|whole| torn(&mut materials, &whole));
+    let wreck_machinery = torn(&mut materials, &machinery);
     let icons = Icon::ALL.map(|icon| images.add(textures::icon(icon)));
     let flags = flags.map(|image| images.add(image.unwrap_or_default()));
     let flag_materials = flags.clone().map(|texture| {
@@ -207,6 +221,8 @@ fn load_palette(
     commands.insert_resource(Palette {
         hull,
         machinery,
+        wreck_hull,
+        wreck_machinery,
         glow,
         radiator,
         flags,

@@ -9,7 +9,7 @@ use super::world::{BEACON_LAYER, Palette, SpriteBatch};
 use crate::sim::damage::{Impact, Outcome, Weapon};
 use crate::sim::ship::{Core, Ship};
 use crate::sim::spec::{Faction, ModuleKind};
-use crate::sim::{Event, ShipId};
+use crate::sim::{Event, Loss, ShipId};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
@@ -54,6 +54,15 @@ struct Leak {
     left: f32,
 }
 
+/// Explosion waiting its turn inside a wreck.
+struct Fuse {
+    ship: ShipId,
+    /// From the ship's middle, world axes.
+    place: DVec3,
+    delay: f32,
+    size: f32,
+}
+
 struct Flash {
     pos: DVec3,
     vel: DVec3,
@@ -67,6 +76,7 @@ pub struct Fx {
     trails: Vec<Trail>,
     leaks: Vec<Leak>,
     flashes: Vec<Flash>,
+    fuses: Vec<Fuse>,
     dice: i32,
 }
 
@@ -133,12 +143,12 @@ impl Fx {
         for _ in 0..26 {
             // Vacuum: gas keeps expanding at constant speed and simply thins out.
             let push = self.direction() * f64::from(size * (1.5 + 5.0 * self.roll()));
-            let life = 0.8 + 1.4 * self.roll();
-            let hot = Vec3::new(1.0, 0.55, 0.26) * (0.35 + 0.8 * self.roll());
+            let life = 0.5 + 0.9 * self.roll();
+            let hot = Vec3::new(1.0, 0.62, 0.36) * (0.35 + 0.8 * self.roll());
             self.puff(
                 pos,
                 vel + push,
-                [size * 0.4, size * 2.2],
+                [size * 0.4, size * 1.5],
                 life,
                 hot,
                 Look::Smoke,
@@ -327,15 +337,28 @@ fn react(
                     });
                 }
             }
-            Event::ShipDestroyed { ship, .. } => {
+            Event::ShipDestroyed { ship, cause } => {
                 let lost = game.battle.ship(*ship);
                 let size = lost.spec.length as f32;
-                fx.explosion(lost.pos, lost.vel, size * 1.1);
-                for _ in 0..7 {
-                    let offset = fx.direction() * f64::from(size * 0.35);
-                    fx.explosion(lost.pos + offset, lost.vel + offset * 0.4, size * 0.3);
+                let heart = lost.part_position(Some(cause.part()));
+                let at = game.on_screen(heart, lost.vel);
+                let force = if *cause == Loss::Collision { 0.35 } else { 1.0 };
+                fx.explosion(at, lost.vel, size * force);
+                // Whatever else was under pressure goes over the next seconds.
+                for _ in 0..(size / 9.0).clamp(5.0, 18.0) as usize {
+                    let along = f64::from(fx.roll() - 0.5) * lost.spec.length * 0.8;
+                    let spread = fx.direction() * lost.spec.length * 0.05;
+                    let place = lost.forward() * along + spread;
+                    let delay = 0.15 + 3.2 * fx.roll().powi(2);
+                    let blast = size * (0.05 + 0.16 * fx.roll());
+                    fx.fuses.push(Fuse {
+                        ship: *ship,
+                        place,
+                        delay,
+                        size: blast,
+                    });
                 }
-                shake.add(1.2);
+                shake.add(1.6 * force);
             }
             Event::CoreEjected { ship } => {
                 let lost = game.battle.ship(*ship);
@@ -522,6 +545,19 @@ fn simulate(game: Res<Game>, mut fx: ResMut<Fx>) {
         f.pos += f.vel * step;
         f.age < 0.5
     });
+
+    let mut due = Vec::new();
+    fx.fuses.retain_mut(|fuse| {
+        fuse.delay -= dt;
+        if fuse.delay <= 0.0 {
+            due.push((fuse.ship, fuse.place, fuse.size));
+        }
+        fuse.delay > 0.0
+    });
+    for (ship, place, size) in due {
+        let ship = game.battle.ship(ship);
+        fx.explosion(game.position(ship) + place, ship.vel, size);
+    }
 
     let leaks = std::mem::take(&mut fx.leaks);
     for mut leak in leaks {

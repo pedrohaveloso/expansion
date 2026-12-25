@@ -23,6 +23,40 @@ pub struct Builder {
     frame: Affine3A,
 }
 
+/// Vertex taken out of a mesh, so surfaces can be cut and moved.
+#[derive(Debug, Clone, Copy)]
+pub struct Corner {
+    pub position: Vec3,
+    normal: Vec3,
+    tangent: Vec4,
+    pub uv: Vec2,
+    pub color: Vec3,
+}
+
+impl Corner {
+    pub fn halfway(&self, other: &Self) -> Self {
+        Self {
+            position: self.position.midpoint(other.position),
+            normal: (self.normal + other.normal).normalize_or(self.normal),
+            tangent: self.tangent,
+            uv: self.uv.midpoint(other.uv),
+            color: self.color.midpoint(other.color),
+        }
+    }
+
+    /// Exact identity, for welding vertices that were cut out separately.
+    pub fn key(&self) -> [u32; 6] {
+        let ([x, y, z], [a, b, c]) = (self.position.to_array(), self.normal.to_array());
+        [x, y, z, a, b, c].map(f32::to_bits)
+    }
+
+    /// The same vertex pushed off its surface.
+    pub fn raised(mut self, by: f32) -> Self {
+        self.position += self.normal * by;
+        self
+    }
+}
+
 /// Cross-section of a loft, counter-clockwise seen from the stern (+Z).
 #[derive(Debug, Clone)]
 pub struct Ring {
@@ -338,6 +372,27 @@ impl Builder {
                 }
             }
         }
+    }
+
+    /// One vertex with everything it carries.
+    pub fn corner(&self, index: u32) -> Corner {
+        let at = index as usize;
+        Corner {
+            position: self.positions[at],
+            normal: self.normals[at],
+            tangent: self.tangents[at],
+            uv: self.uvs[at],
+            color: self.colors[at],
+        }
+    }
+
+    pub fn push_corner(&mut self, corner: Corner) -> u32 {
+        self.positions.push(corner.position);
+        self.normals.push(corner.normal);
+        self.tangents.push(corner.tangent);
+        self.uvs.push(corner.uv);
+        self.colors.push(corner.color);
+        (self.positions.len() - 1) as u32
     }
 
     pub fn triangle(&self, index: usize) -> [Vec3; 3] {
