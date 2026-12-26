@@ -1,0 +1,5 @@
+# The version every build uses, so a new compiler or Clippy arrives when chosen, not by surprise.
+[toolchain]
+channel = "1.100.0"
+components = ["clippy", "rustfmt"]
+targets = ["x86_64-pc-windows-msvc"]
