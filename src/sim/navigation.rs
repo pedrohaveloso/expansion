@@ -105,6 +105,67 @@ pub fn follow(ship: &Ship, course: DVec3, power: f64) -> Maneuver {
     seek_velocity(ship, course * (along + gain), power)
 }
 
+/// Drive along `course` with the thrusters working off whatever pulls to the side. Speed
+/// already gained that way is kept, so there is still a ship with inertia underneath.
+pub fn steady(ship: &Ship, course: DVec3, power: f64) -> Maneuver {
+    let lined_up = ship.forward().dot(course) > 0.95;
+    let mut push = trim(ship, course);
+    if !lined_up {
+        // The thrusters answer at once; the drive waits for the nose.
+        push = (push + course).clamp_length_max(1.0);
+    }
+    Maneuver {
+        heading: Some(course),
+        throttle: if lined_up { power } else { 0.0 },
+        push,
+    }
+}
+
+/// Hands off the controls: keeps the speed along the nose and lets the rest die out.
+pub fn settle(ship: &Ship) -> Maneuver {
+    Maneuver {
+        push: trim(ship, ship.forward()),
+        ..Maneuver::IDLE
+    }
+}
+
+/// Thruster push against any motion across `course`.
+fn trim(ship: &Ship, course: DVec3) -> DVec3 {
+    let drift = ship.vel - course * ship.vel.dot(course);
+    (-drift / (ship.spec.strafe_g * G).max(0.1)).clamp_length_max(1.0)
+}
+
+/// Dorsal direction that lets the most turrets see along `sight`: guns on one side are
+/// turned to it, and guns on both sides share it from the beam.
+pub fn bank(ship: &Ship, heading: DVec3, sight: DVec3) -> Option<DVec3> {
+    let decks: f64 = ship
+        .spec
+        .railguns
+        .iter()
+        .filter(|mount| mount.is_turret())
+        .map(|mount| mount.position.y.signum())
+        .sum();
+    if !ship.spec.has_turrets() {
+        return None;
+    }
+    let across = (sight - heading * sight.dot(heading)).try_normalize()?;
+    // Dead ahead every deck sees the target; there is nothing to gain from rolling.
+    if sight.angle_between(heading) < 0.12 {
+        return None;
+    }
+    Some(if decks.abs() < 0.5 {
+        let up = heading.cross(across);
+        // Of the two ways to lie flat, the one closer to how the ship lies now.
+        if up.dot(ship.rot * DVec3::Y) < 0.0 {
+            -up
+        } else {
+            up
+        }
+    } else {
+        across * decks.signum()
+    })
+}
+
 /// Flies to `goal` and stops there, going around rocks. `None` once it has arrived.
 pub fn travel(battle: &Battle, ship: &Ship, goal: DVec3) -> Option<Maneuver> {
     let speed = ship.vel.length();
@@ -137,7 +198,7 @@ pub fn travel(battle: &Battle, ship: &Ship, goal: DVec3) -> Option<Maneuver> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::field::Rock;
+    use super::super::field::{Rock, Terrain};
     use super::super::spec::ShipClass;
     use super::super::{DT, ShipId};
     use super::*;
@@ -238,6 +299,7 @@ mod tests {
                 center: DVec3::X * 4_000.0,
                 radius: 700.0,
                 seed: 1,
+                terrain: Terrain::Stone,
             });
             let goal = DVec3::X * 8_000.0;
             let mut time = 0.0;

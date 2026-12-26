@@ -151,16 +151,16 @@ pub const LESSONS: [Lesson; 5] = [
         ],
     },
     Lesson {
-        title: "Torpedos",
+        title: "Mísseis",
         about: "Defesa de ponto, iscas e salvas.",
         build: torpedoes,
         steps: &[
             Step {
-                text: "Aquela lancha vai lançar torpedos. Seus canhões atiram neles sozinhos: derrube dois.",
+                text: "Aquela lancha vai lançar mísseis. Seus canhões atiram neles sozinhos: derrube dois.",
                 done: |a| a.game.battle.tallies[0].torpedoes_stopped >= a.start.stopped + 2,
             },
             Step {
-                text: "Quando houver um torpedo perto, aperte V para soltar iscas.",
+                text: "Quando houver um míssil perto, aperte V para soltar iscas.",
                 done: |a| a.game.me().decoys < a.start.decoys,
             },
             Step {
@@ -168,7 +168,7 @@ pub const LESSONS: [Lesson; 5] = [
                 done: |a| a.game.me().controls.pdc_aim.is_some(),
             },
             Step {
-                text: "Sua vez. Segure G para lançar uma salva: um torpedo sozinho raramente passa.",
+                text: "Sua vez. Segure G para lançar uma salva: um míssil sozinho raramente passa.",
                 done: |a| a.game.battle.tallies[0].torpedoes_fired >= a.start.launched + 2,
             },
             Step {

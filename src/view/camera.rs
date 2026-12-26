@@ -3,12 +3,12 @@
 use super::chart::Chart;
 use super::game::{Game, Screen, step_battle};
 use super::online::Online;
-use super::settings::Settings;
+use super::settings::{Flight, Settings};
 use super::world::{BEACON_LAYER, Backdrop};
 use crate::sim::ai::Order;
 use crate::sim::math::lead_direction;
 use crate::sim::navigation::{self, Maneuver};
-use crate::sim::ordnance::{PDC_SPEED, rail_solution};
+use crate::sim::ordnance::rail_solution;
 use crate::sim::ship::{Controls, PdcMode, RepairFocus, Ship};
 use crate::sim::spec::ModuleKind;
 use crate::sim::{Event, ShipId};
@@ -404,10 +404,10 @@ fn command(
     let pressing = keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::KeyS);
     let mut plan = if pressing || helm.cruise {
         let course = helm.course.as_dvec3();
-        if settings.flight_assist {
-            navigation::follow(me, course, helm.throttle)
-        } else {
-            raw_burn(me, course, helm.throttle)
+        match settings.flight {
+            Flight::Steady => navigation::steady(me, course, helm.throttle),
+            Flight::Assisted => navigation::follow(me, course, helm.throttle),
+            Flight::Raw => raw_burn(me, course, helm.throttle),
         }
     } else {
         match (helm.assist, target) {
@@ -420,6 +420,7 @@ fn command(
             }
             (Assist::Match, Some(id)) => match_velocity(me, game.battle.ship(id)),
             (Assist::Track, Some(_)) => point_at(rail_aim),
+            (Assist::None, _) if settings.flight == Flight::Steady => navigation::settle(me),
             (Assist::None | Assist::Track | Assist::Match, _) => Maneuver::IDLE,
         }
     };
@@ -448,9 +449,15 @@ fn command(
     let strafe = me.rot.inverse() * push;
     let pdc_aim = (firing && helm.trigger == Trigger::Pdc).then(|| assisted_pdc_aim(game, look));
 
+    // The hull rolls to give its turrets a line of fire; the view does not follow.
+    let engaging = helm.trigger == Trigger::Railgun || tracking;
+    let roll = solution
+        .filter(|_| engaging)
+        .and_then(|(dir, _)| navigation::bank(me, helm.heading.as_dvec3(), dir));
+
     let controls = &mut game.battle.ships[game.player.0].controls;
     controls.heading = helm.heading.as_dvec3();
-    controls.up = helm.up.as_dvec3();
+    controls.up = roll.unwrap_or(helm.up.as_dvec3());
     controls.throttle = plan.throttle;
     controls.strafe = strafe;
     controls.target = target;
@@ -616,6 +623,7 @@ fn ship_in_sight(game: &Game, look: DVec3) -> Option<ShipId> {
 /// Manual cannon fire snaps to the lead of a torpedo or ship close to the reticle.
 fn assisted_pdc_aim(game: &Game, look: DVec3) -> DVec3 {
     let me = game.me();
+    let speed = me.spec.arms.cannon.spec().speed;
     let torpedoes = game
         .battle
         .torpedoes
@@ -630,7 +638,7 @@ fn assisted_pdc_aim(game: &Game, look: DVec3) -> DVec3 {
         .map(|s| (s.pos, s.vel, s.acc));
     let mut best = (0.045, look);
     for (pos, vel, acc) in torpedoes.chain(ships) {
-        let Some((dir, flight)) = lead_direction(pos - me.pos, vel - me.vel, acc, PDC_SPEED) else {
+        let Some((dir, flight)) = lead_direction(pos - me.pos, vel - me.vel, acc, speed) else {
             continue;
         };
         let sight = (pos - me.pos).normalize_or(dir);
@@ -863,6 +871,7 @@ mod tests {
     #[test]
     fn w_adds_speed_along_the_view_and_leaves_the_drift_alone() {
         let mut session = Session::new(ShipClass::Gibraltar);
+        session.0.resource_mut::<Settings>().flight = Flight::Raw;
         let start = session.me().vel;
         session.look_along(Vec3::X);
         session.hold(&[KeyCode::KeyW], 15.0);
@@ -877,7 +886,7 @@ mod tests {
     #[test]
     fn assisted_w_goes_where_the_camera_looks_and_coasts_on_release() {
         let mut session = Session::new(ShipClass::Gibraltar);
-        session.0.resource_mut::<Settings>().flight_assist = true;
+        session.0.resource_mut::<Settings>().flight = Flight::Assisted;
         session.look_along(Vec3::X);
         session.hold(&[KeyCode::KeyW], 25.0);
         let way = session.me().vel.normalize();
@@ -887,6 +896,28 @@ mod tests {
         let coasting = session.me().vel;
         session.hold(&[], 3.0);
         assert!((session.me().vel - coasting).length() < 1e-6);
+    }
+
+    #[test]
+    fn steady_flight_sheds_the_drift_and_keeps_the_speed_ahead() {
+        let mut session = Session::new(ShipClass::Gibraltar);
+        session.look_along(Vec3::X);
+        session.hold(&[KeyCode::KeyW], 1.0);
+        assert!(
+            session.me().vel.x > 2.0,
+            "no answer before the turn is done"
+        );
+        session.hold(&[KeyCode::KeyW], 14.0);
+        let way = session.me().vel.normalize();
+        assert!(way.dot(DVec3::X) > 0.99, "going {way}");
+        let speed = session.me().vel.length();
+        session.hold(&[], 6.0);
+        assert!((session.me().vel.length() - speed).abs() < 2.0, "it braked");
+        // A sidestep stops by itself once the key is up.
+        session.hold(&[KeyCode::Space], 2.0);
+        assert!(session.me().vel.y.abs() > 20.0);
+        session.hold(&[], 8.0);
+        assert!(session.me().vel.y.abs() < 3.0);
     }
 
     #[test]

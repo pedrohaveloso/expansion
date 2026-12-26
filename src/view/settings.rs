@@ -18,9 +18,30 @@ pub enum Quality {
     High,
 }
 
+/// How much of the drift the ship handles on its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Flight {
+    /// Thrusters wear the sideways drift down; speed along the nose stays.
+    #[default]
+    Steady,
+    /// The drive itself turns to cancel drift, and the speed settles on its own.
+    Assisted,
+    /// Nothing but the engine.
+    Raw,
+}
+
+impl Flight {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Steady => "Estabilizada",
+            Self::Assisted => "Assistida",
+            Self::Raw => "Inércia pura",
+        }
+    }
+}
+
 #[derive(Resource, Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
-#[expect(clippy::struct_excessive_bools, reason = "independent preferences")]
 pub struct Settings {
     /// Volumes in tenths.
     pub effects: u8,
@@ -33,8 +54,7 @@ pub struct Settings {
     /// Interface size, percent.
     pub interface: u8,
     pub show_keys: bool,
-    /// The flight computer cancels drift while accelerating.
-    pub flight_assist: bool,
+    pub flight: Flight,
 }
 
 impl Default for Settings {
@@ -48,7 +68,7 @@ impl Default for Settings {
             quality: Quality::High,
             interface: 100,
             show_keys: true,
-            flight_assist: false,
+            flight: Flight::Steady,
         }
     }
 }
@@ -75,7 +95,13 @@ impl Settings {
             Entry::InvertY => self.invert_y = !self.invert_y,
             Entry::Fullscreen => self.fullscreen = !self.fullscreen,
             Entry::Keys => self.show_keys = !self.show_keys,
-            Entry::Assist => self.flight_assist = !self.flight_assist,
+            Entry::Flight => {
+                self.flight = match (self.flight, step > 0) {
+                    (Flight::Steady, true) | (Flight::Raw, false) => Flight::Assisted,
+                    (Flight::Assisted | Flight::Raw, true) => Flight::Raw,
+                    (Flight::Assisted | Flight::Steady, false) => Flight::Steady,
+                }
+            }
             Entry::Quality => {
                 self.quality = match (self.quality, step > 0) {
                     (Quality::Low, true) | (Quality::High, false) => Quality::Medium,
@@ -96,7 +122,7 @@ impl Settings {
             Entry::InvertY => yes(self.invert_y),
             Entry::Fullscreen => yes(self.fullscreen),
             Entry::Keys => yes(self.show_keys),
-            Entry::Assist => yes(self.flight_assist),
+            Entry::Flight => self.flight.name().to_string(),
             Entry::Quality => match self.quality {
                 Quality::Low => "Baixa",
                 Quality::Medium => "Média",
@@ -117,12 +143,12 @@ enum Entry {
     Quality,
     Interface,
     Keys,
-    Assist,
+    Flight,
 }
 
 impl Entry {
     const ALL: [(Self, &'static str); 9] = [
-        (Self::Assist, "Assistência de voo"),
+        (Self::Flight, "Pilotagem"),
         (Self::Effects, "Volume dos efeitos"),
         (Self::Music, "Volume da música"),
         (Self::Sensitivity, "Velocidade do mouse"),
