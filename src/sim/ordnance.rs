@@ -62,6 +62,15 @@ impl Torpedo {
     pub fn is_burning(&self) -> bool {
         self.acc.length_squared() > 1.0
     }
+
+    /// Whether it is somewhere and every ship it mentions is one of the `ships` present.
+    pub fn is_sound(&self, ships: usize) -> bool {
+        let known = match self.seek {
+            Seek::Ship(target) => target.0 < ships,
+            Seek::Decoy(_) | Seek::Lost => true,
+        };
+        known && self.owner.0 < ships && self.pos.is_finite() && self.vel.is_finite()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

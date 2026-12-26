@@ -1529,6 +1529,18 @@ mod tests {
         }
     }
 
+    #[test]
+    fn campaigns_from_nowhere_are_refused() {
+        let sound = start(Mode::Campaign, Some(Campaign::ready_to_fight()));
+        assert!(visit().sit(sound.clone(), false).is_some());
+        let mut nowhere = sound;
+        if let Some(campaign) = &mut nowhere.campaign {
+            campaign.sector = 0;
+            campaign.battles = 600;
+        }
+        assert!(visit().sit(nowhere, false).is_none());
+    }
+
     /// Runs the room until `done`, or gives up.
     fn serve(room: &mut Room, done: impl Fn(&Room) -> bool) {
         let start = Instant::now();

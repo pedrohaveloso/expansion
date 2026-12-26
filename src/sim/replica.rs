@@ -418,7 +418,10 @@ impl Battle {
                     gun.cooldown = (gun.cooldown - DT * lead as f64).max(0.0);
                 }
             }
-            self.tallies[id.0] = condition.tally.clone();
+            // The deeds may involve a ship whose arrival is still on its way here.
+            if condition.tally.fits(count) {
+                self.tallies[id.0] = condition.tally.clone();
+            }
         }
         for (index, motion) in report.ships.iter().enumerate().take(count) {
             if !motion.is_sound() {
@@ -458,7 +461,7 @@ impl Battle {
     fn correct_torpedoes(&mut self, report: &Report, lead: u64) {
         let known = std::mem::take(&mut self.torpedoes);
         let mut current = report.torpedoes.clone();
-        current.retain(|torpedo| torpedo.pos.is_finite() && torpedo.vel.is_finite());
+        current.retain(|torpedo| torpedo.is_sound(self.ships.len()));
         for torpedo in &mut current {
             for _ in 0..lead {
                 self.fly_torpedo(torpedo);

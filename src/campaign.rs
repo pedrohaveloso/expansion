@@ -620,6 +620,8 @@ impl Campaign {
                 && record.rounds.len() == layout.pdcs.len()
         };
         self.version == VERSION
+            && (1..=SECTORS).contains(&self.sector)
+            && self.squadron.len() <= MAX_SQUADRON
             && self.squadron.iter().all(sound)
             && self.at.is_none_or(|at| at < self.nodes.len())
             && self.signal.is_none_or(|signal| signal < SIGNALS.len())
@@ -1252,6 +1254,23 @@ mod tests {
         let back: Campaign = serde_json::from_str(&text).expect("read");
         assert_eq!(back, campaign);
         assert!(back.is_usable());
+    }
+
+    #[test]
+    fn impossible_campaigns_are_refused() {
+        let sound = Campaign::ready_to_fight();
+        assert!(sound.is_usable());
+        for sector in [0, SECTORS + 1] {
+            let campaign = Campaign {
+                sector,
+                ..sound.clone()
+            };
+            assert!(!campaign.is_usable(), "sector {sector}");
+        }
+        let mut crowd = sound.clone();
+        let ship = crowd.squadron[0].clone();
+        crowd.squadron.resize(MAX_SQUADRON + 1, ship);
+        assert!(!crowd.is_usable());
     }
 
     /// Leaves a save with some history, to look at the screens without playing:

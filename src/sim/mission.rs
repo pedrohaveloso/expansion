@@ -53,6 +53,16 @@ pub struct Tally {
     pub fate: Option<(Fate, Option<(ShipId, Weapon)>)>,
 }
 
+impl Tally {
+    /// Whether it only mentions the `ships` present, each of them lost at most once.
+    pub fn fits(&self, ships: usize) -> bool {
+        let killer = self.fate.and_then(|(_, by)| by);
+        self.kills.len() <= ships
+            && self.kills.iter().all(|kill| kill.0 < ships)
+            && killer.is_none_or(|(killer, _)| killer.0 < ships)
+    }
+}
+
 /// Ships that arrive while the battle is on.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reinforcement {

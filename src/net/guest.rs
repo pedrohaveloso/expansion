@@ -105,6 +105,10 @@ mod tests {
     use super::super::wire::{decode, encode};
     use super::*;
     use crate::sim::ai::Pilot;
+    use crate::sim::arms::Missile;
+    use crate::sim::damage::Weapon;
+    use crate::sim::mission::{Fate, Tally};
+    use crate::sim::ordnance::{Seek, Torpedo};
     use crate::sim::replica::{MAX_ROSTER, Newcomer};
     use crate::sim::spec::ShipClass;
     use bevy::math::DVec3;
@@ -362,6 +366,88 @@ mod tests {
         let (original, mut copy) = (build(), build());
         let guest = Guest::new(1, ShipId(1), &mut copy);
         (original, copy, guest)
+    }
+
+    /// Hands over a report with the condition of every ship, as it crosses the wire.
+    fn deliver(original: &Battle, copy: &mut Battle, guest: &mut Guest) {
+        let bulletin = Bulletin {
+            battle: 1,
+            margin: i32::MIN,
+            report: original.report(0, 1),
+        };
+        let bytes = encode(&bulletin).expect("bulletin");
+        guest.receive(&decode(&bytes).expect("bulletin"), copy, 0.05);
+    }
+
+    fn torpedo(owner: ShipId, seek: Seek) -> Torpedo {
+        let model = Missile::Mistral;
+        Torpedo {
+            id: 1,
+            model,
+            owner,
+            team: 0,
+            seek,
+            pos: DVec3::X * 3_000.0,
+            prev_pos: DVec3::X * 3_000.0,
+            vel: DVec3::X,
+            acc: DVec3::ZERO,
+            nose: DVec3::X,
+            age: 0.0,
+            delta_v: model.spec().delta_v,
+            integrity: 1.0,
+        }
+    }
+
+    #[test]
+    fn torpedoes_of_missing_ships_are_ignored() {
+        let (here, gone) = (ShipId(0), ShipId(2));
+        for (owner, seek, kept) in [
+            (here, Seek::Ship(ShipId(1)), 1),
+            (here, Seek::Lost, 1),
+            (here, Seek::Ship(gone), 0),
+            (gone, Seek::Ship(ShipId(1)), 0),
+        ] {
+            let (mut original, mut copy, mut guest) = duel();
+            original.torpedoes.push(torpedo(owner, seek));
+            deliver(&original, &mut copy, &mut guest);
+            copy.step();
+            assert_eq!(copy.torpedoes.len(), kept, "{owner:?} {seek:?}");
+        }
+    }
+
+    #[test]
+    fn deeds_against_missing_ships_wait_until_they_arrive() {
+        let gone = ShipId(2);
+        let killed = Tally {
+            kills: vec![gone],
+            ..Tally::default()
+        };
+        let lost = Tally {
+            fate: Some((Fate::Collision, Some((gone, Weapon::Slug)))),
+            ..Tally::default()
+        };
+        for tally in [killed, lost] {
+            let (mut original, mut copy, mut guest) = duel();
+            original.tallies[1] = tally.clone();
+            deliver(&original, &mut copy, &mut guest);
+            assert_eq!(copy.tallies[1], Tally::default());
+
+            let ship = original.add_ship(ShipClass::Akna, "Tarde".into(), 0, DVec3::Y, None);
+            let news = News::Joined(Newcomer::of(original.ship(ship)));
+            Guest::hear(&mut copy, vec![news], original.ticks);
+            original.step();
+            original.tallies[1] = tally.clone();
+            deliver(&original, &mut copy, &mut guest);
+            assert_eq!(copy.tallies[1], tally);
+        }
+    }
+
+    #[test]
+    fn nobody_is_lost_twice() {
+        let (mut original, mut copy, mut guest) = duel();
+        original.tallies[1].kills = vec![ShipId(0); 3];
+        deliver(&original, &mut copy, &mut guest);
+        assert_eq!(copy.tallies[1], Tally::default());
     }
 
     #[test]
