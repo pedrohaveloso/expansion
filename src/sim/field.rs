@@ -127,6 +127,10 @@ const FATAL_SPEED: f64 = 260.0;
 const HARMLESS_SPEED: f64 = 6.0;
 
 impl Rock {
+    pub fn is_sound(&self) -> bool {
+        self.center.is_finite() && self.radius.is_finite()
+    }
+
     /// Fraction of the way from `from` to `to` at which the segment enters the rock.
     pub fn crossing(&self, from: DVec3, to: DVec3) -> Option<f64> {
         self.crossing_with(from, to, 0.0)

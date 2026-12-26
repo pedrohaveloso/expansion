@@ -22,6 +22,10 @@ const UNHEARD_SHOT: u64 = 90;
 /// Corrections older than this are replayed only in part, steps.
 const LONGEST_REPLAY: u64 = 90;
 
+/// Ships a copy accepts in one battle, wrecks included. Waves add at most seven at a time, so
+/// no real battle comes close.
+pub const MAX_ROSTER: usize = 400;
+
 /// `Controls` as they travel: compact, and checked on arrival.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Console {
@@ -309,6 +313,10 @@ impl Newcomer {
             pos: ship.pos,
         }
     }
+
+    pub fn is_sound(&self) -> bool {
+        self.pos.is_finite()
+    }
 }
 
 /// Orders given to the own ship, by step, so corrections can be brought up to date.
@@ -471,6 +479,9 @@ impl Battle {
     pub fn hear(&mut self, news: News, tick: u64) -> Option<Event> {
         match news {
             News::Joined(newcomer) => {
+                if !newcomer.is_sound() || self.ships.len() >= MAX_ROSTER {
+                    return None;
+                }
                 self.add_ship(
                     newcomer.class,
                     newcomer.name,

@@ -17,7 +17,8 @@ use crate::net::wire::{
     decode, encode,
 };
 use crate::sim::ai::{Order, Pilot};
-use crate::sim::replica::Newcomer;
+use crate::sim::field::Rock;
+use crate::sim::replica::{MAX_ROSTER, Newcomer};
 use crate::sim::scenario::OPERATIONS;
 use crate::sim::spec::{ShipClass, spec};
 use crate::sim::{Battle, Event, ShipId};
@@ -695,7 +696,8 @@ impl Visit {
             && (1_000.0..200_000.0).contains(&setup.distance)
             && setup.rocks <= 200
             && start.rocks.len() <= 200
-            && start.joined.len() <= 200;
+            && start.rocks.iter().all(Rock::is_sound)
+            && start.joined.iter().all(Newcomer::is_sound);
         if !sound || !sane {
             return None;
         }
@@ -706,6 +708,9 @@ impl Visit {
             seed: start.seed,
         };
         let (mut battle, _) = plan.battle();
+        if battle.ships.len() + start.joined.len() > MAX_ROSTER {
+            return None;
+        }
         battle.rocks = start.rocks;
         for newcomer in start.joined {
             battle.add_ship(
@@ -1477,7 +1482,52 @@ fn spawn_visit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::math::DVec3;
     use std::time::Duration;
+
+    fn visit() -> Visit {
+        Visit {
+            link: Link::join("", Reach::Local),
+            connected: true,
+            retrying: false,
+            lobby: None,
+            table: None,
+            told: None,
+            side: 0,
+            ready: false,
+            fresh: false,
+            settled: 0,
+            line: None,
+        }
+    }
+
+    fn start(mode: Mode, campaign: Option<Campaign>) -> Start {
+        let plan = Plan {
+            campaign,
+            ..Plan::new(mode, &Setup::default())
+        };
+        let (mut battle, _) = plan.battle();
+        battle.add_ship(ShipClass::Akna, "Reforço".into(), 1, DVec3::Y, None);
+        invitation(1, &plan, &battle, ShipId(0))
+    }
+
+    #[test]
+    fn only_battles_that_make_sense_are_joined() {
+        let sound = start(Mode::Custom, None);
+        assert!(!sound.rocks.is_empty() && sound.joined.len() == 1);
+        assert!(visit().sit(sound.clone(), false).is_some());
+
+        let mut rocks = sound.clone();
+        rocks.rocks[0].radius = f64::NAN;
+        let mut newcomer = sound.clone();
+        newcomer.joined[0].pos = DVec3::INFINITY;
+        let mut crowd = sound;
+        let ship = crowd.joined[0].clone();
+        crowd.joined.resize(MAX_ROSTER, ship);
+        for (broken, start) in [("rocks", rocks), ("newcomer", newcomer), ("crowd", crowd)] {
+            assert!(visit().sit(start, false).is_none(), "{broken}");
+        }
+    }
 
     /// Runs the room until `done`, or gives up.
     fn serve(room: &mut Room, done: impl Fn(&Room) -> bool) {

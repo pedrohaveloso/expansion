@@ -105,6 +105,7 @@ mod tests {
     use super::super::wire::{decode, encode};
     use super::*;
     use crate::sim::ai::Pilot;
+    use crate::sim::replica::{MAX_ROSTER, Newcomer};
     use crate::sim::spec::ShipClass;
     use bevy::math::DVec3;
     use std::collections::VecDeque;
@@ -352,5 +353,29 @@ mod tests {
         let ship = &table.original.ships[1];
         assert!(ship.pos.is_finite() && ship.rot.is_finite());
         assert!(ship.controls.throttle <= 2.0 && ship.controls.target.is_none());
+    }
+
+    /// A battle, its copy and somebody following it from the second ship.
+    fn duel() -> (Battle, Battle, Guest) {
+        let sides: [&[ShipClass]; 2] = [&[ShipClass::Gibraltar], &[ShipClass::Akna]];
+        let build = || Battle::skirmish(11, &sides, 9_000.0, 0.7);
+        let (original, mut copy) = (build(), build());
+        let guest = Guest::new(1, ShipId(1), &mut copy);
+        (original, copy, guest)
+    }
+
+    #[test]
+    fn a_crowd_of_newcomers_stops_at_the_limit() {
+        let (original, mut copy, _) = duel();
+        let newcomer = Newcomer::of(original.ship(ShipId(0)));
+        let nowhere = Newcomer {
+            pos: DVec3::NAN,
+            ..newcomer.clone()
+        };
+        Guest::hear(&mut copy, vec![News::Joined(nowhere)], 0);
+        assert_eq!(copy.ships.len(), 2);
+        Guest::hear(&mut copy, vec![News::Joined(newcomer); MAX_ROSTER], 0);
+        assert_eq!(copy.ships.len(), MAX_ROSTER);
+        assert_eq!(copy.tallies.len(), MAX_ROSTER);
     }
 }
