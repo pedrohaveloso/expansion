@@ -329,3 +329,17 @@ Os capitães automáticos passaram a decidir todos sobre o mesmo instante. Antes
 ## 2026-12-26: nenhuma peça solta
 
 Um teste novo monta cada nave e procura partes que não tocam em nada. Encontrou 152, em 46 naves. Quatro cascos partidos em dois foram corrigidos à mão, e as peças pequenas ganharam suportes calculados. Procurar durante o jogo atrasaria o carregamento, por isso os suportes ficam prontos em um arquivo.
+
+## 2026-12-26: carregar atrás de uma tela
+
+O Bevy não desenha nada até terminar os sistemas de abertura, e a pintura das texturas deixava a janela preta por cerca de seis segundos. Agora ela roda fora da linha principal, e `splash.rs` toma o lugar do `Main` até o resultado chegar. A pintura espera o primeiro quadro sair, porque ocupa todos os núcleos e, começando junto, segurava esse quadro por quase quatro segundos.
+
+A tela seguinte só some quando os modelos estão prontos, a placa de vídeo terminou de preparar os materiais e seis quadros seguidos saíram rápidos. Em um computador que nunca chega a esse ritmo, ela sai após seis segundos com os modelos prontos. O relógio da batalha fica parado até lá.
+
+## 2026-12-26: assistir depois de perder a nave
+
+Completa "som só dentro do casco": quem perdeu a nave ouve o casco da nave que acompanha. A câmera livre não está dentro de nenhum, então só capta o que acontece perto dela. As duas vistas são locais e não mandam nada pela rede, por isso funcionam do mesmo jeito com amigos.
+
+## 2026-12-26: `Esc` fecha antes de abrir
+
+`Esc` abria o menu por cima do mapa e do quadro de avarias. Ele passou a fechar primeiro o que estiver aberto, um de cada vez, e só então chega ao menu.

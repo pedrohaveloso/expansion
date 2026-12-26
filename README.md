@@ -87,7 +87,17 @@ A conexão é direta entre os computadores sempre que os roteadores permitem. Qu
 | `Q` ou `Enter` | pausa tática; dá para olhar e dar ordens |
 | `,` `.` | tempo mais lento, mais rápido |
 | `P` | piloto automático |
-| `F1` `Esc` | lista de teclas, menu de pausa |
+| `F1` | lista de teclas |
+| `Esc` | fecha o mapa, o quadro ou a lista que estiver aberta; sem nada aberto, menu de pausa |
+
+Se a sua nave for destruída, a batalha continua e você assiste:
+
+| Tecla | Ação |
+| --- | --- |
+| `Tab` | acompanhar outra nave aliada, com o som de dentro dela |
+| `C` | câmera livre; de novo, volta para a nave |
+| `W` `A` `S` `D` `Espaço` `Ctrl` | voar com a câmera livre; `Shift` acelera e a roda muda a velocidade |
+| `Enter` | encerrar a batalha |
 
 No mapa, clicar em um inimigo o seleciona ou, com `5` na mão, manda a esquadrilha até ele. O botão direito gira a vista e a roda aproxima. O tempo para ao abrir, e `Q` o solta.
 

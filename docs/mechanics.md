@@ -120,6 +120,10 @@ As railguns e os mísseis de todos ficam travados por 12 s, e reforços chegam c
 
 Quando a nave explode, o casco é cortado em 9 a 26 pedaços irregulares, com conveses, vigas e máquinas à mostra. Os pedaços partem do módulo que falhou: uma explosão de reator espalha a popa, e um paiol na proa arranca a frente. Isso é só visual e não muda a simulação.
 
+## Depois de perder a nave
+
+A batalha continua, e quem ficou sem nave assiste. Pode acompanhar qualquer nave aliada que ainda lute, com o som de dentro dela, ou voar com a câmera livre, que só ouve o que acontece por perto. Não há como dar ordens nem influir no resultado.
+
 ## Tripulação
 
 Cada pessoa tem função e posto: piloto, artilheiro, engenheiro e operador de sensores. Artilheiros afetam recarga e precisão, engenheiros consertam e apagam fogo. Se os pilotos morrem, outro tripulante assume depois de 7 s.

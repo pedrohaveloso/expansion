@@ -37,9 +37,12 @@ src/
   view/          tudo que aparece ou faz som
     game.rs      ponte entre a simulação e a tela, modos, início de batalha
     session.rs   pausa, tempo e relatório
+    splash.rs    primeira tela, enquanto as texturas são pintadas em outras linhas de execução
+    loading.rs   carregamento da abertura e de cada batalha
     update.rs    tela que cobre o menu durante uma atualização
     online.rs    sala, convites e ligação entre a rede e a batalha
     menu.rs      páginas do menu
+    muster.rs    frotas da batalha personalizada
     tree.rs      árvore de tecnologia, carreira e nave em exibição
     munitions.rs página de munição
     portraits.rs imagens das naves, embutidas, e das armas, desenhadas na abertura
@@ -171,7 +174,11 @@ A imagem dos menus e da barra de armas sai do mesmo modelo.
 
 ## Inicialização
 
-Texturas, música e imagens das armas são geradas antes do primeiro quadro. Os modelos das naves são feitos sob demanda em metade dos núcleos (`Slipway`), porque são 131. Na árvore, parar o cursor sobre uma nave já começa o modelo dela, e uma imagem fica no lugar até ele chegar. Uma batalha que precise de um modelo ainda inexistente espera por ele. Os últimos 14 ficam na memória principal, e só as classes da batalha, ou a nave do menu, ocupam a placa de vídeo. `cargo test --lib startup_report -- --ignored --nocapture` mostra quanto custa cada etapa.
+`splash.rs` põe o agendamento `Boot` no lugar do `Main`. Ele só desenha a primeira tela e, depois que ela aparece, manda pintar as texturas e as imagens fora da linha principal. Quando os `Drafts` chegam, o `Main` começa, e só aí rodam os sistemas de `PreStartup` e `Startup`. Um trabalho novo e demorado na abertura deve entrar em `Drafts::paint`. O que roda em `First`, `PreUpdate`, `PostUpdate` ou `Last` já é chamado durante a primeira tela, antes de existirem `Style` e `Palette`.
+
+`loading.rs` cobre a tela enquanto faltam modelos e enquanto a placa de vídeo prepara materiais (`Unready`). Na batalha, ele segura o relógio por `hold.loading`, e o convidado de uma partida pela rede só avisa que está pronto depois disso.
+
+Os modelos das naves são feitos sob demanda em metade dos núcleos (`Slipway`), porque são 131. Na árvore, parar o cursor sobre uma nave já começa o modelo dela, e uma imagem fica no lugar até ele chegar. Uma batalha que precise de um modelo ainda inexistente espera por ele. Os últimos 14 ficam na memória principal, e só as classes da batalha, ou a nave do menu, ocupam a placa de vídeo. `cargo test --lib startup_report -- --ignored --nocapture` mostra quanto custa cada etapa.
 
 ## Salvamento
 
