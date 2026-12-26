@@ -2,6 +2,7 @@
 //! except for the controls of the player's ship.
 
 mod audio;
+mod blocks;
 mod camera;
 mod campaign;
 mod chart;
@@ -15,14 +16,18 @@ mod menu;
 mod meshes;
 mod noise;
 mod online;
+mod portraits;
 mod radar;
+mod reach;
 mod records;
 mod rocks;
 mod session;
 mod settings;
 mod ships;
+mod sky;
 mod textures;
 mod tour;
+mod tree;
 mod ui;
 mod update;
 mod world;
@@ -53,14 +58,14 @@ pub struct Options {
     /// Frames to save, two seconds apart, numbered when there is more than one.
     pub burst: u32,
     /// Index into `ShipClass::ALL`.
-    pub ship: usize,
+    pub ship: Option<usize>,
     /// 0 duel, 1 fleets, 2 all three factions.
     pub preset: usize,
     pub distance: Option<f64>,
     /// Menu page to open: 1 training, 2 campaign, 3 operations, 4 survival, 5 custom,
-    /// 6 settings.
+    /// 6 settings, 7 playing with friends, 8 career, 9 technology tree.
     pub page: usize,
-    /// With `--demo`: 0 custom, 1.. an operation, 20 survival, 30.. a lesson.
+    /// With `--demo`: 0 custom, 1.. an operation, 20 survival, 21 career, 30.. a lesson.
     pub mode: usize,
     /// Simulated seconds per second, for captures of late moments.
     pub rate: Option<f64>,
@@ -68,6 +73,8 @@ pub struct Options {
     pub tour: bool,
     /// Blow up the player's ship after this many seconds, to look at the wreck.
     pub doom: Option<f64>,
+    /// Index into `Place::ALL`.
+    pub place: usize,
     /// Open the tactical chart as soon as the battle starts.
     pub chart: bool,
     /// Open a room at once; with `--demo`, start when `guests` people arrive.
@@ -83,6 +90,7 @@ impl Options {
         match self.mode {
             0 => game::Mode::Custom,
             20 => game::Mode::Survival,
+            21 => game::Mode::Career,
             lesson @ 30.. => game::Mode::Lesson((lesson - 30) % lessons::LESSONS.len()),
             number => game::Mode::Operation((number - 1) % crate::sim::scenario::OPERATIONS.len()),
         }
@@ -105,7 +113,9 @@ pub fn run(options: Options) -> AppExit {
     };
     let classes = ShipClass::ALL;
     let mut setup = Setup {
-        player: classes[options.ship % classes.len()],
+        player: options
+            .ship
+            .map_or_else(tree::last_ship, |ship| classes[ship % classes.len()]),
         ..default()
     };
     match options.preset {
@@ -116,6 +126,8 @@ pub fn run(options: Options) -> AppExit {
     if let Some(distance) = options.distance {
         setup.distance = distance;
     }
+    let places = crate::sim::field::Place::ALL;
+    setup.place = places[options.place % places.len()];
     let mut app = App::new();
     if options.tour {
         app.add_plugins(tour::TourPlugin);
@@ -149,7 +161,7 @@ pub fn run(options: Options) -> AppExit {
         next.set(Screen::Menu);
     })
     .add_plugins((
-        world::WorldPlugin,
+        (world::WorldPlugin, sky::SkyPlugin),
         settings::SettingsPlugin,
         session::SessionPlugin,
         radar::RadarPlugin,
@@ -160,9 +172,9 @@ pub fn run(options: Options) -> AppExit {
         rocks::RocksPlugin,
         fx::FxPlugin,
         (camera::CameraPlugin, chart::ChartPlugin),
-        hud::HudPlugin,
+        (hud::HudPlugin, reach::ReachPlugin),
         hitcam::HitCamPlugin,
-        (menu::MenuPlugin, online::OnlinePlugin),
+        (menu::MenuPlugin, online::OnlinePlugin, tree::TreePlugin),
         (audio::SoundPlugin, update::UpdatePlugin),
     ))
     .add_systems(Update, step_battle.run_if(in_state(Screen::Battle)))

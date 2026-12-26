@@ -1,6 +1,7 @@
 //! Expansion: ship combat with Newtonian flight and module-level damage.
 
 mod campaign;
+mod career;
 pub mod net;
 pub mod sim;
 mod store;

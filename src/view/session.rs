@@ -212,7 +212,13 @@ fn abandon(_: On<Activate>, mut game: ResMut<Game>, mut next: ResMut<NextState<S
     }
 }
 
-fn open_report(mut commands: Commands, time: Res<Time>, fonts: Res<Fonts>, mut game: ResMut<Game>) {
+fn open_report(
+    mut commands: Commands,
+    time: Res<Time>,
+    fonts: Res<Fonts>,
+    progress: Res<super::tree::Progress>,
+    mut game: ResMut<Game>,
+) {
     let Some(verdict) = game.verdict else {
         return;
     };
@@ -234,6 +240,17 @@ fn open_report(mut commands: Commands, time: Res<Time>, fonts: Res<Fonts>, mut g
                 page.spawn(f.bold(&title, 34.0, tint));
                 for line in summary(game, verdict) {
                     page.spawn(f.paragraph(&line, 15.0, TEXT));
+                }
+                if let Some((faction, amount)) = progress.0.last {
+                    let total = progress.0.research(faction);
+                    page.spawn(f.bold(
+                        &format!(
+                            "Pesquisa: +{amount} pontos para {}. Total: {total}.",
+                            faction.name()
+                        ),
+                        15.0,
+                        GOOD,
+                    ));
                 }
                 spawn_scoreboard(page, f, &game.battle, game.me().team);
                 page.spawn(Node {
@@ -304,7 +321,7 @@ fn summary(game: &Game, verdict: Verdict) -> Vec<String> {
         )
     };
     lines.push(format!(
-        "Railgun: {}. Torpedos no alvo: {}. Torpedos inimigos abatidos: {}.",
+        "Railgun: {}. Mísseis no alvo: {}. Mísseis inimigos abatidos: {}.",
         accuracy(tally.slugs_hit, tally.slugs_fired),
         accuracy(tally.torpedoes_hit, tally.torpedoes_fired),
         tally.torpedoes_stopped
@@ -343,7 +360,7 @@ pub fn ending(battle: &Battle, id: ShipId) -> String {
     let hand = by.map_or(String::new(), |(killer, weapon)| {
         let tool = match weapon {
             Weapon::Slug => "um tiro de railgun",
-            Weapon::Torpedo | Weapon::Fragment => "um torpedo",
+            Weapon::Torpedo | Weapon::Fragment => "um míssil",
             Weapon::Pdc => "os canhões",
         };
         format!(", depois de {tool} de {}", battle.ship(killer).name)
@@ -377,7 +394,7 @@ const COLUMNS: [(&str, f32); 7] = [
     ("Situação", 140.0),
     ("Abates", 70.0),
     ("Railgun", 90.0),
-    ("Torpedos", 90.0),
+    ("Mísseis", 90.0),
     ("Abatidos", 80.0),
 ];
 

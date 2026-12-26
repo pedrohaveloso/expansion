@@ -1,6 +1,8 @@
 //! What the player has achieved, kept between sessions.
 
 use super::game::{Game, Mode, Screen, step_battle};
+use super::tree::Progress;
+use crate::career;
 use crate::sim::Verdict;
 use crate::store;
 use bevy::prelude::*;
@@ -43,7 +45,8 @@ impl Records {
                 *best = best.min(game.battle.time);
             }
             Mode::Survival => self.best_wave = self.best_wave.max(game.battle.director.wave),
-            Mode::Operation(_) | Mode::Custom | Mode::Lesson(_) | Mode::Campaign => {}
+            Mode::Operation(_) | Mode::Custom | Mode::Career | Mode::Lesson(_) | Mode::Campaign => {
+            }
         }
     }
 }
@@ -65,6 +68,7 @@ fn book(
     game: Res<Game>,
     options: Res<super::Options>,
     mut records: ResMut<Records>,
+    mut progress: ResMut<Progress>,
     mut booked: Local<bool>,
 ) {
     let Some(verdict) = game.verdict else {
@@ -77,6 +81,14 @@ fn book(
     *booked = true;
     records.note(&game, verdict);
     records.store();
+    // Free battles and lessons teach nothing new to the engineers back home.
+    if matches!(game.mode, Mode::Custom | Mode::Lesson(_)) {
+        progress.0.last = None;
+        return;
+    }
+    let earned = career::reward(&game.battle, game.player, verdict);
+    progress.0.earn(game.me().spec.faction, earned);
+    progress.store();
 }
 
 #[cfg(test)]

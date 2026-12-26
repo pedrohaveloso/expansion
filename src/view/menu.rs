@@ -5,13 +5,15 @@ use super::campaign::Journey;
 use super::game::{MAX_SHIPS, Mode, Plan, Screen, Setup, launch};
 use super::lessons::LESSONS;
 use super::online::Online;
+use super::portraits::Portraits;
 use super::records::Records;
 use super::settings::spawn_form;
 use super::ships::{Shipyard, spawn_display};
-use super::textures::Planet;
+use super::tree::{Browsing, Depth, Errand, OnStage, Progress, Turntable, spawn_own_ship};
 use super::ui::{BAD, DIM, Fonts, GOOD, LINE, PANEL, TEXT, Tone, WARN, clickable, ink, set_text};
-use super::world::{GlowMaterial, Palette, PlanetRoot, faction_index, spawn_planet};
+use super::world::{Palette, faction_index};
 use crate::campaign::{Phase, SECTORS};
+use crate::sim::field::Place;
 use crate::sim::scenario::OPERATIONS;
 use crate::sim::spec::{Faction, ShipClass, spec};
 use bevy::picking::hover::Hovered;
@@ -23,13 +25,12 @@ struct Display;
 
 #[derive(Component, Clone, Copy, PartialEq)]
 enum Choice {
-    Player(ShipClass),
     /// Puts a faction on a side.
     Side(usize, u8),
     /// Changes how many ships of a class a faction brings.
-    Count(usize, usize, i8),
+    Count(ShipClass, i8),
     Skill(u8),
-    Planet(Planet),
+    Place(Place),
     Distance(u8),
     Preset(Preset),
     Rocks(u8),
@@ -45,11 +46,8 @@ enum Preset {
 
 #[derive(Component)]
 enum Caption {
-    Description,
-    Ship,
-    Statistics,
-    Count(usize, usize),
     Total,
+    Place,
 }
 
 const SKILLS: [(&str, f64); 3] = [("Recruta", 0.2), ("Regular", 0.5), ("Veterano", 0.9)];
@@ -71,6 +69,8 @@ pub enum Page {
     Settings,
     /// Playing with other people.
     Online,
+    Career,
+    Tree(Errand),
 }
 
 impl Page {
@@ -83,6 +83,8 @@ impl Page {
             5 => Self::Custom,
             6 => Self::Settings,
             7 => Self::Online,
+            8 => Self::Career,
+            9 => Self::Tree(Errand::Browse),
             _ => Self::Home,
         }
     }
@@ -108,7 +110,6 @@ impl Plugin for MenuPlugin {
                     show_page,
                     show_ship,
                     clear_stage,
-                    show_planet,
                     paint_choices,
                     write_captions,
                     orbit,
@@ -122,10 +123,9 @@ impl Plugin for MenuPlugin {
 fn is_chosen(setup: &Setup, choice: Choice) -> bool {
     let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
     match choice {
-        Choice::Player(class) => setup.player == class,
         Choice::Side(faction, side) => setup.fleets[faction].side == side,
         Choice::Skill(level) => near(setup.skill, SKILLS[usize::from(level)].1),
-        Choice::Planet(planet) => setup.planet == planet,
+        Choice::Place(place) => setup.place == place,
         Choice::Distance(step) => near(setup.distance, DISTANCES[usize::from(step)].1),
         Choice::Rocks(step) => setup.rocks == ROCKS[usize::from(step)].1,
         // Painted by the page itself, which knows what is selected.
@@ -135,16 +135,10 @@ fn is_chosen(setup: &Setup, choice: Choice) -> bool {
 
 fn apply(setup: &mut Setup, choice: Choice) {
     match choice {
-        Choice::Player(class) => setup.player = class,
         Choice::Side(faction, side) => setup.fleets[faction].side = side,
-        Choice::Count(faction, class, change) => {
-            if change < 0 || setup.total() < MAX_SHIPS {
-                let count = &mut setup.fleets[faction].counts[class];
-                *count = count.saturating_add_signed(change);
-            }
-        }
+        Choice::Count(class, change) => setup.change_count(class, change),
         Choice::Skill(level) => setup.skill = SKILLS[usize::from(level)].1,
-        Choice::Planet(planet) => setup.planet = planet,
+        Choice::Place(place) => setup.place = place,
         Choice::Distance(step) => setup.distance = DISTANCES[usize::from(step)].1,
         Choice::Rocks(step) => setup.rocks = ROCKS[usize::from(step)].1,
         Choice::Operation(_) => {}
@@ -171,8 +165,11 @@ fn option(choice: Choice, content: impl Bundle, node: Node) -> impl Bundle {
         observe(
             move |_: On<Activate>, mut setup: ResMut<Setup>, mut page: ResMut<Page>| {
                 apply(&mut setup, choice);
-                if let Choice::Operation(index) = choice {
-                    *page = Page::Operations(index);
+                match choice {
+                    Choice::Operation(index) => *page = Page::Operations(index),
+                    // The list of ships is part of the page.
+                    Choice::Count(..) | Choice::Preset(_) => page.set_changed(),
+                    _ => {}
                 }
             },
         ),
@@ -186,7 +183,7 @@ fn pill() -> Node {
     }
 }
 
-fn row(gap: f32) -> Node {
+pub fn row(gap: f32) -> Node {
     Node {
         column_gap: px(gap),
         align_items: AlignItems::Center,
@@ -227,46 +224,21 @@ fn flag(palette: &Palette, faction: Faction, width: f32) -> impl Bundle + use<> 
     )
 }
 
-/// One line per faction with its classes: the player's own ship.
-pub fn spawn_hangar(page: &mut ChildSpawnerCommands, f: &Fonts, palette: &Palette) {
-    page.spawn(f.text("Sua nave", 13.0, DIM));
-    for faction in Faction::ALL {
-        page.spawn(row(6.0)).with_children(|line| {
-            line.spawn(flag(palette, faction, 54.0));
-            line.spawn((
-                Node {
-                    width: px(190),
-                    padding: UiRect::left(px(6)),
-                    ..default()
-                },
-                children![f.bold(faction.name(), 14.0, TEXT)],
-            ));
-            for class in ShipClass::of(faction) {
-                let node = Node {
-                    width: px(92),
-                    padding: UiRect::vertical(px(8)),
-                    ..default()
-                };
-                line.spawn(option(
-                    Choice::Player(class),
-                    f.text(spec(class).name, 14.0, TEXT),
-                    node,
-                ));
-            }
-        });
-    }
+/// Small heading above a block of the page.
+pub fn group_title(page: &mut ChildSpawnerCommands, f: &Fonts, title: &str) {
+    page.spawn(f.text(title, 13.0, DIM));
 }
 
-/// Side and ship counts of every faction.
-fn spawn_fleets(page: &mut ChildSpawnerCommands, f: &Fonts, palette: &Palette) {
-    page.spawn(f.text(
-        "Frotas: escolha o lado de cada nação e quantas naves ela traz, além da sua",
-        13.0,
-        DIM,
-    ));
+/// Side and ships of every nation.
+fn spawn_fleets(page: &mut ChildSpawnerCommands, f: &Fonts, palette: &Palette, setup: &Setup) {
+    group_title(
+        page,
+        f,
+        "Frotas: o lado de cada nação e as naves que ela traz, além da sua. O − tira uma.",
+    );
     for (index, faction) in Faction::ALL.into_iter().enumerate() {
-        page.spawn(row(5.0)).with_children(|line| {
-            line.spawn(flag(palette, faction, 40.0));
+        page.spawn(row(8.0)).with_children(|line| {
+            line.spawn(flag(palette, faction, 48.0));
             line.spawn((
                 Node {
                     padding: UiRect::left(px(6)),
@@ -277,8 +249,8 @@ fn spawn_fleets(page: &mut ChildSpawnerCommands, f: &Fonts, palette: &Palette) {
             for side in 0..3u8 {
                 let label = ["A", "B", "C"][usize::from(side)];
                 let node = Node {
-                    width: px(28),
-                    height: px(28),
+                    width: px(30),
+                    height: px(30),
                     ..default()
                 };
                 line.spawn(option(
@@ -287,42 +259,72 @@ fn spawn_fleets(page: &mut ChildSpawnerCommands, f: &Fonts, palette: &Palette) {
                     node,
                 ));
             }
-            for (slot, class) in ShipClass::of(faction).into_iter().enumerate() {
-                line.spawn(Node {
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::Center,
-                    row_gap: px(2),
-                    width: px(86),
-                    ..default()
-                })
-                .with_children(|cell| {
-                    cell.spawn(f.text(spec(class).name, 12.0, DIM));
-                    cell.spawn(row(5.0)).with_children(|counter| {
-                        let step = || Node {
-                            width: px(24),
-                            height: px(24),
+            line.spawn((
+                clickable(
+                    Tone::Plain,
+                    Node {
+                        height: px(30),
+                        padding: UiRect::horizontal(px(12)),
+                        margin: UiRect::left(px(8)),
+                        ..default()
+                    },
+                ),
+                children![f.bold("Adicionar", 13.0, TEXT)],
+                observe(
+                    move |_: On<Activate>,
+                          mut browsing: ResMut<Browsing>,
+                          mut page: ResMut<Page>| {
+                        if browsing.0.faction() != faction {
+                            browsing.0 = crate::career::first_ship(faction);
+                        }
+                        *page = Page::Tree(Errand::Fleet);
+                    },
+                ),
+            ));
+            line.spawn(Node {
+                flex_wrap: FlexWrap::Wrap,
+                width: px(860),
+                column_gap: px(8),
+                row_gap: px(6),
+                ..default()
+            })
+            .with_children(|chips| {
+                let mut seen: Vec<ShipClass> = Vec::new();
+                for &class in &setup.fleets[index].ships {
+                    if seen.contains(&class) {
+                        continue;
+                    }
+                    seen.push(class);
+                    chips.spawn(row(6.0)).with_children(|chip| {
+                        let node = Node {
+                            width: px(26),
+                            height: px(26),
                             ..default()
                         };
-                        let less = Choice::Count(index, slot, -1);
-                        let more = Choice::Count(index, slot, 1);
-                        counter.spawn(option(less, f.bold("\u{2212}", 14.0, TEXT), step()));
-                        counter.spawn((
-                            Node {
-                                width: px(18),
-                                justify_content: JustifyContent::Center,
-                                ..default()
-                            },
-                            children![(f.bold("0", 15.0, TEXT), Caption::Count(index, slot))],
-                        ));
-                        counter.spawn(option(more, f.bold("+", 14.0, TEXT), step()));
+                        let less = Choice::Count(class, -1);
+                        chip.spawn(option(less, f.bold("\u{2212}", 14.0, TEXT), node));
+                        let text = match setup.count(class) {
+                            1 => spec(class).name.to_string(),
+                            count => format!("{count} × {}", spec(class).name),
+                        };
+                        chip.spawn(f.text(&text, 14.0, TEXT));
                     });
-                });
-            }
+                }
+                if seen.is_empty() {
+                    chips.spawn(f.text("nenhuma nave", 13.0, DIM));
+                }
+            });
         });
     }
 }
 
-fn spawn_home(page: &mut ChildSpawnerCommands, f: &Fonts, journey: &Journey, records: &Records) {
+fn spawn_home(
+    page: &mut ChildSpawnerCommands,
+    f: &Fonts,
+    journey: &Journey,
+    records: &Records,
+    progress: &Progress,
+) {
     page.spawn(f.bold("EXPANSION", 58.0, TEXT));
     page.spawn(f.text("Comando de naves de guerra em gravidade nenhuma", 16.0, DIM));
     let trained = records.lessons.len();
@@ -337,11 +339,25 @@ fn spawn_home(page: &mut ChildSpawnerCommands, f: &Fonts, journey: &Journey, rec
         0 => "Ondas sem fim entre as rochas".into(),
         wave => format!("Seu recorde é a onda {wave}"),
     };
-    let entries: [(Page, &str, String); 7] = [
+    let owned: usize = Faction::ALL
+        .iter()
+        .map(|faction| progress.0.owned_of(*faction))
+        .sum();
+    let entries: [(Page, &str, String); 9] = [
         (
             Page::Training,
             "Instrução",
             format!("{trained} de {} lições concluídas", LESSONS.len()),
+        ),
+        (
+            Page::Career,
+            "Carreira",
+            "Batalhas que rendem pesquisa para abrir naves novas".into(),
+        ),
+        (
+            Page::Tree(Errand::Browse),
+            "Árvore de tecnologia",
+            format!("{owned} de {} naves pesquisadas", ShipClass::ALL.len()),
         ),
         (Page::Campaign, "Campanha", campaign),
         (
@@ -383,7 +399,7 @@ fn spawn_home(page: &mut ChildSpawnerCommands, f: &Fonts, journey: &Journey, rec
                 tone,
                 Node {
                     width: px(430),
-                    padding: UiRect::axes(px(20), px(11)),
+                    padding: UiRect::axes(px(20), px(9)),
                     flex_direction: FlexDirection::Column,
                     align_items: AlignItems::FlexStart,
                     row_gap: px(2),
@@ -431,11 +447,15 @@ pub fn small(width: f32) -> Node {
 
 /// Heading of every inner page, with the way back.
 pub fn page_title(page: &mut ChildSpawnerCommands, f: &Fonts, title: &str) {
+    page_title_to(page, f, title, Page::Home);
+}
+
+pub fn page_title_to(page: &mut ChildSpawnerCommands, f: &Fonts, title: &str, back: Page) {
     page.spawn(row(18.0)).with_children(|line| {
         line.spawn((
             clickable(Tone::Plain, small(110.0)),
             children![f.bold("Voltar", 14.0, TEXT)],
-            goto(Page::Home),
+            goto(back),
         ));
         line.spawn(f.bold(title, 34.0, TEXT));
     });
@@ -455,8 +475,9 @@ fn start_button(line: &mut ChildSpawnerCommands, f: &Fonts, label: &str, mode: M
             move |_: On<Activate>,
                   commands: Commands,
                   setup: Res<Setup>,
+                  progress: Res<Progress>,
                   next: ResMut<NextState<Screen>>| {
-                if mode != Mode::Custom || setup.problem().is_none() {
+                if may_start(mode, &setup, &progress) {
                     launch(commands, &Plan::new(mode, &setup), false, next);
                 }
             },
@@ -464,10 +485,33 @@ fn start_button(line: &mut ChildSpawnerCommands, f: &Fonts, label: &str, mode: M
     ));
 }
 
-pub fn spawn_ship_notes(page: &mut ChildSpawnerCommands, f: &Fonts) {
-    page.spawn((f.text("", 13.0, DIM), Caption::Description));
-    page.spawn((f.bold("", 17.0, TEXT), Caption::Ship));
-    page.spawn((f.text("", 13.0, TEXT), Caption::Statistics));
+/// Custom battles take any ship; the others only what was researched.
+fn may_start(mode: Mode, setup: &Setup, progress: &Progress) -> bool {
+    match mode {
+        Mode::Custom => setup.problem().is_none(),
+        Mode::Career | Mode::Operation(_) | Mode::Survival => progress.0.owns(setup.player),
+        Mode::Campaign | Mode::Lesson(_) => true,
+    }
+}
+
+/// The ship in use on a page that only takes researched ones.
+fn spawn_researched(
+    page: &mut ChildSpawnerCommands,
+    f: &Fonts,
+    palette: &Palette,
+    setup: &Setup,
+    progress: &Progress,
+    errand: Errand,
+) {
+    group_title(page, f, "Sua nave");
+    spawn_own_ship(page, f, palette, setup.player, errand);
+    if !progress.0.owns(setup.player) {
+        page.spawn(f.bold(
+            "Esta nave ainda não foi pesquisada. Troque por uma sua, ou use-a na batalha personalizada.",
+            14.0,
+            WARN,
+        ));
+    }
 }
 
 fn skill_group(line: &mut ChildSpawnerCommands, f: &Fonts) {
@@ -475,17 +519,11 @@ fn skill_group(line: &mut ChildSpawnerCommands, f: &Fonts) {
     group(line, f, "Tripulações inimigas", &skills);
 }
 
-fn place_group(line: &mut ChildSpawnerCommands, f: &Fonts) {
-    group(
-        line,
-        f,
-        "Local",
-        &[
-            ("Saturno", Choice::Planet(Planet::Saturn)),
-            ("Vênus", Choice::Planet(Planet::Venus)),
-            ("Lua", Choice::Planet(Planet::Moon)),
-        ],
-    );
+/// Every place, and a line about the chosen one.
+fn place_group(page: &mut ChildSpawnerCommands, f: &Fonts) {
+    let places = Place::ALL.map(|place| (place.name(), Choice::Place(place)));
+    group(page, f, "Local", &places);
+    page.spawn((f.text("", 13.0, DIM), Caption::Place));
 }
 
 fn spawn_operations(
@@ -493,6 +531,8 @@ fn spawn_operations(
     f: &Fonts,
     palette: &Palette,
     records: &Records,
+    setup: &Setup,
+    progress: &Progress,
     chosen: usize,
 ) {
     page_title(page, f, "Operações");
@@ -531,12 +571,18 @@ fn spawn_operations(
         }
     });
     page.spawn(f.paragraph(OPERATIONS[chosen].briefing, 16.0, TEXT));
-    spawn_hangar(page, f, palette);
-    spawn_ship_notes(page, f);
+    spawn_researched(
+        page,
+        f,
+        palette,
+        setup,
+        progress,
+        Errand::Operations(chosen),
+    );
     page.spawn(row(30.0)).with_children(|line| {
         skill_group(line, f);
-        place_group(line, f);
     });
+    place_group(page, f);
     start_button(page, f, "Iniciar operação (Enter)", Mode::Operation(chosen));
 }
 
@@ -545,6 +591,8 @@ fn spawn_survival(
     f: &Fonts,
     palette: &Palette,
     records: &Records,
+    setup: &Setup,
+    progress: &Progress,
 ) {
     page_title(page, f, "Sobrevivência");
     page.spawn(f.text(
@@ -555,12 +603,11 @@ fn spawn_survival(
     if records.best_wave > 0 {
         page.spawn(f.bold(&format!("Recorde: onda {}", records.best_wave), 16.0, WARN));
     }
-    spawn_hangar(page, f, palette);
-    spawn_ship_notes(page, f);
+    spawn_researched(page, f, palette, setup, progress, Errand::Survival);
     page.spawn(row(30.0)).with_children(|line| {
         skill_group(line, f);
-        place_group(line, f);
     });
+    place_group(page, f);
     start_button(page, f, "Começar (Enter)", Mode::Survival);
 }
 
@@ -639,6 +686,11 @@ fn show_page(
     journey: Res<Journey>,
     records: Res<Records>,
     online: Res<Online>,
+    setup: Res<Setup>,
+    progress: Res<Progress>,
+    browsing: Res<Browsing>,
+    portraits: Res<Portraits>,
+    depth: Res<Depth>,
     roots: Query<Entity, With<MenuRoot>>,
 ) {
     if !page.is_changed() && !roots.is_empty() {
@@ -666,22 +718,46 @@ fn show_page(
         .with_children(|root| {
             super::online::spawn_banner(root, f);
             match *page {
-                Page::Home => spawn_home(root, f, &journey, &records),
+                Page::Home => spawn_home(root, f, &journey, &records, &progress),
                 Page::Training => spawn_training(root, f, &records),
                 Page::Campaign => super::campaign::spawn_page(root, f, &journey),
-                Page::Operations(chosen) => spawn_operations(root, f, &palette, &records, chosen),
-                Page::Survival => spawn_survival(root, f, &palette, &records),
-                Page::Custom => spawn_custom(root, f, &palette),
+                Page::Operations(chosen) => {
+                    spawn_operations(root, f, &palette, &records, &setup, &progress, chosen);
+                }
+                Page::Survival => {
+                    spawn_survival(root, f, &palette, &records, &setup, &progress);
+                }
+                Page::Custom => spawn_custom(root, f, &palette, &setup),
                 Page::Settings => spawn_settings(root, f),
-                Page::Online => super::online::spawn_page(root, f, &palette, &online),
+                Page::Online => {
+                    super::online::spawn_page(root, f, &palette, &online, &setup, &progress);
+                }
+                Page::Career => {
+                    super::tree::spawn_career(root, f, &palette, &progress.0, &setup);
+                    root.spawn(row(30.0))
+                        .with_children(|line| place_group(line, f));
+                    start_button(root, f, "Lutar (Enter)", Mode::Career);
+                }
+                Page::Tree(errand) => super::tree::spawn_page(
+                    root,
+                    f,
+                    &palette,
+                    &progress.0,
+                    &setup,
+                    browsing.0,
+                    errand,
+                    online.is_open_choice(),
+                    &portraits,
+                    depth.0,
+                ),
             }
         });
 }
 
-fn spawn_custom(page: &mut ChildSpawnerCommands, f: &Fonts, palette: &Palette) {
+fn spawn_custom(page: &mut ChildSpawnerCommands, f: &Fonts, palette: &Palette, setup: &Setup) {
     page_title(page, f, "Batalha personalizada");
-    spawn_hangar(page, f, palette);
-    spawn_ship_notes(page, f);
+    group_title(page, f, "Sua nave");
+    spawn_own_ship(page, f, palette, setup.player, Errand::Custom);
     group(
         page,
         f,
@@ -692,15 +768,15 @@ fn spawn_custom(page: &mut ChildSpawnerCommands, f: &Fonts, palette: &Palette) {
             ("Três nações", Choice::Preset(Preset::ThreeWay)),
         ],
     );
-    spawn_fleets(page, f, palette);
+    spawn_fleets(page, f, palette, setup);
     page.spawn(row(26.0)).with_children(|line| {
         skill_group(line, f);
         let steps = [0u8, 1, 2].map(|i| (DISTANCES[usize::from(i)].0, Choice::Distance(i)));
         group(line, f, "Distância inicial", &steps);
         let rocks = [0u8, 1, 2].map(|i| (ROCKS[usize::from(i)].0, Choice::Rocks(i)));
-        group(line, f, "Asteroides", &rocks);
-        place_group(line, f);
+        group(line, f, "Obstáculos", &rocks);
     });
+    place_group(page, f);
     page.spawn(row(18.0)).with_children(|line| {
         start_button(line, f, "Iniciar batalha (Enter)", Mode::Custom);
         line.spawn((f.text("", 14.0, TEXT), Caption::Total));
@@ -714,6 +790,7 @@ fn start_keys(
     mut page: ResMut<Page>,
     mut auto: ResMut<AutoStart>,
     online: Res<Online>,
+    progress: Res<Progress>,
     next: ResMut<NextState<Screen>>,
 ) {
     if let Some(mode) = auto.0.take() {
@@ -724,7 +801,10 @@ fn start_keys(
         return;
     }
     if keys.just_pressed(KeyCode::Escape) && *page != Page::Home {
-        *page = Page::Home;
+        *page = match *page {
+            Page::Tree(errand) => errand.origin(),
+            _ => Page::Home,
+        };
         return;
     }
     if !keys.just_pressed(KeyCode::Enter) {
@@ -734,25 +814,29 @@ fn start_keys(
         Page::Custom if setup.problem().is_none() => Mode::Custom,
         Page::Operations(index) => Mode::Operation(index),
         Page::Survival => Mode::Survival,
+        Page::Career => Mode::Career,
         Page::Home
         | Page::Training
         | Page::Campaign
         | Page::Settings
         | Page::Online
+        | Page::Tree(_)
         | Page::Custom => return,
     };
-    launch(commands, &Plan::new(mode, &setup), false, next);
+    if may_start(mode, &setup, &progress) {
+        launch(commands, &Plan::new(mode, &setup), false, next);
+    }
 }
 
 fn show_ship(
     mut commands: Commands,
-    setup: Res<Setup>,
+    stage: Res<OnStage>,
     yard: Res<Shipyard>,
     palette: Res<Palette>,
     displays: Query<Entity, With<Display>>,
     mut shown: Local<Option<ShipClass>>,
 ) {
-    let class = setup.player;
+    let class = stage.0;
     if *shown == Some(class) && !displays.is_empty() {
         return;
     }
@@ -786,31 +870,6 @@ fn clear_stage(
     }
 }
 
-fn show_planet(
-    mut commands: Commands,
-    setup: Res<Setup>,
-    palette: Res<Palette>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut glows: ResMut<Assets<GlowMaterial>>,
-    planets: Query<Entity, With<PlanetRoot>>,
-    mut shown: Local<Option<Planet>>,
-) {
-    if *shown == Some(setup.planet) {
-        return;
-    }
-    *shown = Some(setup.planet);
-    for planet in &planets {
-        commands.entity(planet).despawn();
-    }
-    spawn_planet(
-        &mut commands,
-        &mut meshes,
-        &mut glows,
-        &palette,
-        setup.planet,
-    );
-}
-
 fn paint_choices(
     setup: Res<Setup>,
     page: Res<Page>,
@@ -832,62 +891,42 @@ fn paint_choices(
 }
 
 fn write_captions(setup: Res<Setup>, mut captions: Query<(&Caption, &mut Text, &mut TextColor)>) {
-    if !setup.is_changed() && captions.iter().all(|(_, text, _)| !text.is_empty()) {
-        return;
-    }
-    let ship = spec(setup.player);
     for (caption, mut text, mut color) in &mut captions {
-        let content = match caption {
-            Caption::Description => ship.faction.description().to_string(),
-            Caption::Ship => format!("Classe {}: {}", ship.name, ship.role.to_lowercase()),
-            Caption::Statistics => {
-                let guns = ship.railguns.len();
-                let plural = if guns == 1 { "railgun" } else { "railguns" };
-                let mount = if ship.has_turrets() {
-                    "em torre"
-                } else {
-                    "fixa na proa"
-                };
-                format!(
-                    "{:.0} m, {} tripulantes, até {:.0} g. {guns} {plural} {mount}, \
-                     {} canhões de defesa, {} torpedos em {} tubos",
-                    ship.length,
-                    ship.crew.len(),
-                    ship.max_g,
-                    ship.pdcs.len(),
-                    ship.torpedoes,
-                    ship.tubes.len()
-                )
-            }
-            Caption::Count(faction, class) => {
-                let count = setup.fleets[*faction].counts[*class];
-                color.set_if_neq(TextColor(if count > 0 { WARN } else { DIM }));
-                count.to_string()
-            }
-            Caption::Total => {
-                let problem = setup.problem();
-                color.set_if_neq(TextColor(if problem.is_some() { BAD } else { DIM }));
-                problem.unwrap_or_else(|| format!("{} de {MAX_SHIPS} naves", setup.total()))
-            }
-        };
+        if matches!(caption, Caption::Place) {
+            set_text(&mut text, setup.place.description().into());
+            continue;
+        }
+        let problem = setup.problem();
+        color.set_if_neq(TextColor(if problem.is_some() { BAD } else { DIM }));
+        let content = problem.unwrap_or_else(|| format!("{} de {MAX_SHIPS} naves", setup.total()));
         set_text(&mut text, content);
     }
 }
 
 fn orbit(
-    time: Res<Time>,
-    setup: Res<Setup>,
+    stage: Res<OnStage>,
+    page: Res<Page>,
+    table: Res<Turntable>,
     camera: Single<(&mut Transform, &mut Projection), With<MainCamera>>,
 ) {
+    const FOV: f32 = 0.80;
     let (mut transform, mut projection) = camera.into_inner();
-    let length = spec(setup.player).length as f32;
-    let angle = 2.35 + time.elapsed_secs() * 0.07;
-    let eye = Vec3::new(angle.sin(), 0.30, angle.cos()).normalize() * length * 1.28;
-    *transform = Transform::from_translation(eye).looking_at(Vec3::ZERO, Vec3::Y);
-    // Shift the view so the ship sits right of the form.
-    let shift = transform.left() * length * 0.36;
-    transform.translation += shift;
+    let length = spec(stage.0).length as f32;
+    // Where the middle of the ship goes, from -1 to 1 across and up the window. The tree and
+    // its notes leave less room than the other pages.
+    let (away, across, up) = if matches!(*page, Page::Tree(_)) {
+        (2.0 * table.zoom, 0.56, 0.34)
+    } else {
+        (1.28, 0.52, 0.0)
+    };
+    let distance = length * away;
+    let eye = Quat::from_rotation_y(table.yaw) * Quat::from_rotation_x(-table.pitch) * Vec3::Z;
+    *transform = Transform::from_translation(eye * distance).looking_at(Vec3::ZERO, Vec3::Y);
     if let Projection::Perspective(lens) = &mut *projection {
-        lens.fov = 0.80;
+        lens.fov = FOV;
+        let half = (FOV / 2.0).tan() * distance;
+        let shift =
+            transform.left() * half * lens.aspect_ratio * across + transform.down() * half * up;
+        transform.translation += shift;
     }
 }

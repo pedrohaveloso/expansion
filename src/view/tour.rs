@@ -37,10 +37,10 @@ pub struct TourPlugin;
 impl Plugin for TourPlugin {
     fn build(&self, app: &mut App) {
         let mut legs = Vec::new();
-        for page in 0..7 {
+        for page in 0..10 {
             legs.push(Leg::Page(Page::numbered(page)));
         }
-        let mut modes = vec![Mode::Custom, Mode::Survival];
+        let mut modes = vec![Mode::Custom, Mode::Career, Mode::Survival];
         modes.extend((0..OPERATIONS.len()).map(Mode::Operation));
         modes.extend((0..LESSONS.len()).map(Mode::Lesson));
         for (index, mode) in modes.into_iter().enumerate() {

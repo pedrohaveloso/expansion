@@ -487,7 +487,7 @@ fn spawn_ship(
         );
         sheet.spawn(f.text(&crew, 13.0, tint));
         let stores = format!(
-            "Railgun {} de {}     Torpedos {} de {}     Iscas {} de {}",
+            "Railgun {} de {}     Mísseis {} de {}     Iscas {} de {}",
             ship.slugs,
             layout.rail_slugs,
             ship.torpedoes,

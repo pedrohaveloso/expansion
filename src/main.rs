@@ -23,10 +23,11 @@ fn parse(mut args: impl Iterator<Item = String>) -> Options {
             "--guests" => options.guests = number(),
             "--join" => options.join = args.next(),
             "--doom" => options.doom = Some(number() as f64),
-            "--ship" => options.ship = number(),
+            "--ship" => options.ship = Some(number()),
             "--preset" => options.preset = number(),
             "--page" => options.page = number(),
             "--mode" => options.mode = number(),
+            "--place" => options.place = number(),
             "--rate" => options.rate = Some(number() as f64),
             "--distance" => options.distance = Some(number() as f64),
             "--burst" => options.burst = number() as u32,
@@ -52,7 +53,7 @@ mod tests {
         ];
         let options = parse(args.into_iter().map(String::from));
         assert_eq!(options.preset, 2);
-        assert!(options.demo && options.ship == 0);
+        assert!(options.demo && options.ship.is_none());
         assert_eq!(options.shot, Some(("a.png".into(), 7.5)));
     }
 

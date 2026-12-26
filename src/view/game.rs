@@ -1,12 +1,12 @@
 //! Bridges the simulation and the renderer: owns the battle, steps it, and exposes poses.
 
 use super::online::Online;
-use super::textures::Planet;
 use crate::campaign::Campaign;
 use crate::sim::ai::Pilot;
+use crate::sim::field::Place;
 use crate::sim::scenario::{self, OPERATIONS};
 use crate::sim::ship::Ship;
-use crate::sim::spec::{Faction, ShipClass, spec};
+use crate::sim::spec::{Branch, Faction, RANKS, ShipClass, spec};
 use crate::sim::{Battle, DT, Event, ShipId, Verdict};
 use bevy::math::{DQuat, DVec3};
 use bevy::prelude::*;
@@ -31,6 +31,8 @@ pub enum Mode {
     /// Index into the training lessons.
     Lesson(usize),
     Campaign,
+    /// Even teams at the player's rank, for research.
+    Career,
 }
 
 /// The battle about to start or under way, kept so it can be replayed and shared.
@@ -63,13 +65,28 @@ impl Plan {
                 let battle = campaign.clone().battle();
                 (battle.unwrap_or_else(|| setup.battle(seed)), Vec::new())
             }
+            (Mode::Career, _) => {
+                let guests: Vec<ShipClass> = setup.guests.iter().map(|guest| guest.class).collect();
+                let sides = crate::career::lineup(setup.player, &guests, seed);
+                let sides: Vec<&[ShipClass]> = sides.iter().map(Vec::as_slice).collect();
+                let skill = crate::career::skill(setup.player);
+                let mut battle = Battle::skirmish(seed, &sides, 15_000.0, skill);
+                battle.place = setup.place;
+                battle.scatter_rocks(14, 11_800.0);
+                (battle, (1..=guests.len()).map(ShipId).collect())
+            }
             (Mode::Custom | Mode::Campaign, _) => (setup.battle(seed), setup.seats()),
             (Mode::Operation(index), _) => (
-                OPERATIONS[index % OPERATIONS.len()].battle(setup.player, setup.skill, seed),
+                OPERATIONS[index % OPERATIONS.len()].battle(
+                    setup.player,
+                    setup.skill,
+                    setup.place,
+                    seed,
+                ),
                 Vec::new(),
             ),
             (Mode::Survival, _) => (
-                scenario::endless(setup.player, setup.skill, seed),
+                scenario::endless(setup.player, setup.skill, setup.place, seed),
                 Vec::new(),
             ),
             (Mode::Lesson(index), _) => (super::lessons::battle(index, seed), Vec::new()),
@@ -142,12 +159,11 @@ pub struct Hold {
 }
 
 /// Ships one faction brings, besides the player's own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Fleet {
     /// Factions with the same side fight together.
     pub side: u8,
-    /// How many of each class, in `ShipClass::of` order.
-    pub counts: [u8; 8],
+    pub ships: Vec<ShipClass>,
 }
 
 /// Somebody else in this battle.
@@ -165,7 +181,7 @@ pub struct Setup {
     /// In `Faction::ALL` order.
     pub fleets: [Fleet; 3],
     pub skill: f64,
-    pub planet: Planet,
+    pub place: Place,
     /// Metres between sides at the start.
     pub distance: f64,
     /// How many asteroids are scattered over the field.
@@ -183,12 +199,9 @@ impl Default for Setup {
     fn default() -> Self {
         let mut setup = Self {
             player: ShipClass::Gibraltar,
-            fleets: [Fleet {
-                side: 0,
-                counts: [0; 8],
-            }; 3],
+            fleets: Default::default(),
             skill: 0.2,
-            planet: Planet::Saturn,
+            place: Place::Saturn,
             distance: 16_000.0,
             rocks: 14,
             captain: String::new(),
@@ -205,39 +218,79 @@ impl Setup {
     }
 
     pub fn total(&self) -> usize {
-        let others: u32 = self
-            .fleets
-            .iter()
-            .flat_map(|fleet| fleet.counts)
-            .map(u32::from)
-            .sum();
-        others as usize + 1 + self.guests.len()
+        let others: usize = self.fleets.iter().map(|fleet| fleet.ships.len()).sum();
+        others + 1 + self.guests.len()
     }
 
-    /// One enemy of a similar size.
+    /// How many of a class its nation brings.
+    pub fn count(&self, class: ShipClass) -> usize {
+        self.fleets[class.faction() as usize]
+            .ships
+            .iter()
+            .filter(|other| **other == class)
+            .count()
+    }
+
+    /// Adds a ship to the fleet of its nation, or takes one away.
+    pub fn change_count(&mut self, class: ShipClass, change: i8) {
+        let full = self.total() >= MAX_SHIPS;
+        let ships = &mut self.fleets[class.faction() as usize].ships;
+        if change < 0 {
+            if let Some(index) = ships.iter().rposition(|other| *other == class) {
+                ships.remove(index);
+            }
+        } else if !full {
+            ships.push(class);
+        }
+    }
+
+    /// Nations of the presets: our own, the next one and the one after.
+    fn nation(&self, shift: usize) -> Faction {
+        Faction::ALL[(self.faction() as usize + shift) % 3]
+    }
+
+    /// Classes of a nation around the player's own rank, one per line.
+    fn peers(&self, faction: Faction, lines: &[Branch], shift: isize) -> Vec<ShipClass> {
+        let rank = (self.player.rank() - 1).saturating_add_signed(shift);
+        lines
+            .iter()
+            .map(|line| ShipClass::tree(faction)[*line as usize][rank.min(RANKS - 1)])
+            .collect()
+    }
+
+    /// One enemy of the same rank.
     pub fn apply_duel(&mut self) {
         self.clear();
-        self.fleets[(self.faction() as usize + 1) % 3].counts[2] = 1;
+        let foe = self.nation(1);
+        self.fleets[foe as usize].ships = self.peers(foe, &[Branch::Line], 0);
     }
 
     /// Two factions, four ships each.
     pub fn apply_fleet_battle(&mut self) {
         self.clear();
-        let mine = self.faction() as usize;
-        self.fleets[mine].counts = [0, 1, 0, 1, 0, 1, 0, 0];
-        self.fleets[(mine + 1) % 3].counts = [0, 2, 1, 0, 0, 1, 0, 0];
+        let (mine, foe) = (self.nation(0), self.nation(1));
+        let escorts = [Branch::Escort, Branch::Missiles, Branch::Assault];
+        self.fleets[mine as usize].ships = self.peers(mine, &escorts, 0);
+        let line = [
+            Branch::Line,
+            Branch::Escort,
+            Branch::Gunnery,
+            Branch::Missiles,
+        ];
+        self.fleets[foe as usize].ships = self.peers(foe, &line, 0);
     }
 
     /// All three factions against each other.
     pub fn apply_three_way(&mut self) {
         self.clear();
-        let mine = self.faction() as usize;
-        for (index, fleet) in self.fleets.iter_mut().enumerate() {
-            fleet.counts = if index == mine {
-                [0, 1, 0, 1, 0, 0, 0, 0]
+        for shift in 0..3 {
+            let nation = self.nation(shift);
+            let lines: &[Branch] = if shift == 0 {
+                &[Branch::Escort, Branch::Gunnery]
             } else {
-                [0, 2, 0, 1, 0, 0, 0, 0]
+                &[Branch::Line, Branch::Escort, Branch::Missiles]
             };
+            self.fleets[nation as usize].ships = self.peers(nation, lines, 0);
         }
     }
 
@@ -245,7 +298,7 @@ impl Setup {
         for (index, fleet) in self.fleets.iter_mut().enumerate() {
             *fleet = Fleet {
                 side: index as u8,
-                counts: [0; 8],
+                ships: Vec::new(),
             };
         }
     }
@@ -259,10 +312,8 @@ impl Setup {
         for guest in &self.guests {
             sides[usize::from(guest.side.min(2))].push(guest.class);
         }
-        for (faction, fleet) in Faction::ALL.into_iter().zip(&self.fleets) {
-            for (class, count) in ShipClass::of(faction).into_iter().zip(fleet.counts) {
-                sides[usize::from(fleet.side.min(2))].extend((0..count).map(|_| class));
-            }
+        for fleet in &self.fleets {
+            sides[usize::from(fleet.side.min(2))].extend(&fleet.ships);
         }
         sides.rotate_left(mine);
         sides.into_iter().filter(|side| !side.is_empty()).collect()
@@ -285,7 +336,7 @@ impl Setup {
                     .guests
                     .iter()
                     .any(|g| usize::from(g.side.min(2)) == side);
-                let fleet = |f: &Fleet| usize::from(f.side.min(2)) == side && f.counts != [0; 8];
+                let fleet = |f: &Fleet| usize::from(f.side.min(2)) == side && !f.ships.is_empty();
                 side == mine || crewed || self.fleets.iter().any(fleet)
             })
             .collect();
@@ -319,6 +370,7 @@ impl Setup {
         let sides = self.sides();
         let sides: Vec<&[ShipClass]> = sides.iter().map(Vec::as_slice).collect();
         let mut battle = Battle::skirmish(seed, &sides, self.distance, self.skill);
+        battle.place = self.place;
         battle.scatter_rocks(self.rocks, self.distance * 0.62 + 2_500.0);
         battle
     }
@@ -656,7 +708,12 @@ mod tests {
         let (battle, seats) = plan.battle();
         assert_eq!(seats, []);
         assert!(!battle.ships[0].name.contains("Ana"));
-        let solo = OPERATIONS[1].battle(plan.setup.player, plan.setup.skill, plan.seed);
+        let solo = OPERATIONS[1].battle(
+            plan.setup.player,
+            plan.setup.skill,
+            plan.setup.place,
+            plan.seed,
+        );
         assert_eq!(battle.ships.len(), solo.ships.len());
     }
 
@@ -674,14 +731,14 @@ mod tests {
     fn battles_without_an_opponent_or_too_large_are_refused() {
         let mut setup = Setup::default();
         assert!(setup.problem().is_none());
-        setup.fleets = [Fleet {
+        setup.fleets = std::array::from_fn(|_| Fleet {
             side: 0,
-            counts: [0, 1, 1, 1, 1, 0, 0, 0],
-        }; 3];
+            ships: vec![ShipClass::Bosporus; 4],
+        });
         assert!(setup.problem().is_some());
         setup.fleets[1].side = 1;
         assert!(setup.problem().is_none());
-        setup.fleets[1].counts = [9; 8];
+        setup.fleets[1].ships = vec![ShipClass::Akna; 40];
         assert!(setup.problem().is_some());
     }
 }

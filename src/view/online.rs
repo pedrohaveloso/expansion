@@ -4,7 +4,8 @@
 use super::Options;
 use super::campaign::Journey;
 use super::game::{Game, MAX_SHIPS, Mode, Plan, Recruit, Screen, Setup, launch, step_battle};
-use super::menu::{Page, page_title, small, spawn_hangar, spawn_ship_notes};
+use super::menu::{Page, group_title, page_title, small};
+use super::tree::{Errand, Progress, spawn_own_ship};
 use super::ui::{BAD, DIM, Fonts, GOOD, TEXT, Tone, WARN, clickable, ink, set_text};
 use super::world::Palette;
 use crate::campaign::Campaign;
@@ -81,7 +82,7 @@ struct Visit {
     link: Link,
     connected: bool,
     retrying: bool,
-    lobby: Option<Lobby>,
+    lobby: Option<Box<Lobby>>,
     table: Option<Guest>,
     /// Class and side as last sent.
     told: Option<(ShipClass, u8)>,
@@ -97,7 +98,7 @@ struct Visit {
 enum Role {
     Alone,
     Host(Room),
-    Guest(Visit),
+    Guest(Box<Visit>),
 }
 
 #[derive(Resource)]
@@ -136,10 +137,8 @@ impl Online {
     /// Simulated seconds per real second in a shared battle.
     pub fn rate(&self) -> f64 {
         match &self.role {
-            Role::Guest(Visit {
-                table: Some(table), ..
-            }) => table.rate(),
-            Role::Alone | Role::Host(_) | Role::Guest(_) => 1.0,
+            Role::Guest(visit) => visit.table.as_ref().map_or(1.0, Guest::rate),
+            Role::Alone | Role::Host(_) => 1.0,
         }
     }
 
@@ -168,6 +167,15 @@ impl Online {
         if let Role::Guest(visit) = &self.role {
             say(&visit.link, HOST, Lane::Steady, &ToHost::Order(order));
         }
+    }
+
+    /// Whether the battle being prepared takes any ship of the trees.
+    pub fn is_open_choice(&self) -> bool {
+        let Role::Guest(visit) = &self.role else {
+            return false;
+        };
+        let mode = visit.lobby.as_ref().and_then(|lobby| lobby.mode);
+        matches!(mode, None | Some(Mode::Custom))
     }
 
     pub fn is_guest(&self) -> bool {
@@ -325,7 +333,7 @@ impl Online {
 
     fn enter_room(&mut self, code: &str) {
         self.trouble = None;
-        self.role = Role::Guest(Visit {
+        self.role = Role::Guest(Box::new(Visit {
             link: Link::join(code, Reach::Internet),
             connected: false,
             retrying: false,
@@ -337,7 +345,7 @@ impl Online {
             fresh: false,
             settled: 0,
             line: None,
-        });
+        }));
     }
 }
 
@@ -658,7 +666,7 @@ impl Visit {
     /// Builds the battle described by the host and takes our seat in it.
     fn sit(&mut self, start: Start, demo: bool) -> Option<(Game, Plan)> {
         let sound = match start.mode {
-            Mode::Custom | Mode::Survival => true,
+            Mode::Custom | Mode::Career | Mode::Survival => true,
             Mode::Operation(index) => index < OPERATIONS.len(),
             Mode::Campaign => start.campaign.as_ref().is_some_and(Campaign::is_usable),
             Mode::Lesson(_) => false,
@@ -860,6 +868,8 @@ fn mode_of(page: Page) -> Option<Mode> {
         Page::Operations(index) => Some(Mode::Operation(index)),
         Page::Survival => Some(Mode::Survival),
         Page::Campaign => Some(Mode::Campaign),
+        Page::Career => Some(Mode::Career),
+        Page::Tree(errand) => errand.mode(),
         Page::Home | Page::Training | Page::Settings | Page::Online => None,
     }
 }
@@ -871,6 +881,7 @@ fn share_room(
     setup: Res<Setup>,
     page: Res<Page>,
     journey: Res<Journey>,
+    progress: Res<Progress>,
     mut since: Local<f32>,
 ) {
     *since += time.delta_secs();
@@ -882,7 +893,14 @@ fn share_room(
     match &mut online.role {
         Role::Alone => {}
         Role::Guest(visit) => {
-            let choice = (setup.player, visit.side);
+            let mode = visit.lobby.as_ref().and_then(|lobby| lobby.mode);
+            let free = matches!(mode, None | Some(Mode::Custom | Mode::Campaign));
+            let class = if free || progress.0.owns(setup.player) {
+                setup.player
+            } else {
+                crate::career::first_ship(setup.player.faction())
+            };
+            let choice = (class, visit.side);
             if visit.connected && visit.told != Some(choice) {
                 visit.told = Some(choice);
                 let (class, side) = choice;
@@ -932,7 +950,7 @@ fn share_room(
                     &room.link,
                     person.id,
                     Lane::Steady,
-                    &ToGuest::Lobby(lobby.clone()),
+                    &ToGuest::Lobby(Box::new(lobby.clone())),
                 );
                 match told {
                     Some(at) => room.told[at].1 = lobby,
@@ -1081,12 +1099,19 @@ fn line_of(gap: f32) -> Node {
     }
 }
 
-pub fn spawn_page(page: &mut ChildSpawnerCommands, f: &Fonts, palette: &Palette, online: &Online) {
+pub fn spawn_page(
+    page: &mut ChildSpawnerCommands,
+    f: &Fonts,
+    palette: &Palette,
+    online: &Online,
+    setup: &Setup,
+    progress: &Progress,
+) {
     page_title(page, f, "Jogar com amigos");
     match &online.role {
         Role::Alone => spawn_door(page, f, online),
         Role::Host(room) => spawn_room(page, f, room),
-        Role::Guest(visit) => spawn_visit(page, f, palette, visit),
+        Role::Guest(visit) => spawn_visit(page, f, palette, visit, setup, progress),
     }
 }
 
@@ -1272,6 +1297,11 @@ fn spawn_room(page: &mut ChildSpawnerCommands, f: &Fonts, room: &Room) {
                 "uns contra os outros ou juntos: cada um escolhe a nave e o lado",
             ),
             (
+                Page::Career,
+                "Carreira",
+                "todos juntos por pesquisa; cada um com uma nave que já abriu",
+            ),
+            (
                 Page::Operations(0),
                 "Operações",
                 "todos juntos; cada convidado traz mais um inimigo",
@@ -1330,11 +1360,21 @@ fn plans(lobby: &Lobby) -> String {
         }),
         Some(Mode::Survival) => "Sobrevivência: ondas cada vez maiores, todos juntos.".into(),
         Some(Mode::Campaign) => "Campanha do anfitrião".into(),
+        Some(Mode::Career) => {
+            "Carreira: todos juntos contra uma esquadra do mesmo posto. Cada um ganha a sua pesquisa.".into()
+        }
         Some(Mode::Lesson(_)) => String::new(),
     }
 }
 
-fn spawn_visit(page: &mut ChildSpawnerCommands, f: &Fonts, palette: &Palette, visit: &Visit) {
+fn spawn_visit(
+    page: &mut ChildSpawnerCommands,
+    f: &Fonts,
+    palette: &Palette,
+    visit: &Visit,
+    setup: &Setup,
+    progress: &Progress,
+) {
     let Some(lobby) = visit.lobby.as_ref().filter(|_| visit.connected) else {
         let state = if visit.retrying {
             "Sem resposta. Tentando de novo..."
@@ -1368,8 +1408,16 @@ fn spawn_visit(page: &mut ChildSpawnerCommands, f: &Fonts, palette: &Palette, vi
         );
         page.spawn(f.bold(&seat, 15.0, WARN));
     } else {
-        spawn_hangar(page, f, palette);
-        spawn_ship_notes(page, f);
+        group_title(page, f, "Sua nave");
+        spawn_own_ship(page, f, palette, setup.player, Errand::Online);
+        let free = matches!(lobby.mode, None | Some(Mode::Custom));
+        if !free && !progress.0.owns(setup.player) {
+            page.spawn(f.bold(
+                "Você ainda não pesquisou esta nave: neste modo você entra com a primeira da nação dela.",
+                14.0,
+                WARN,
+            ));
+        }
     }
     if lobby.mode == Some(Mode::Custom) {
         page.spawn(line_of(8.0)).with_children(|row| {
