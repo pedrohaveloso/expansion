@@ -1,6 +1,6 @@
 # Expansion
 
-Jogo de batalha entre naves com física newtoniana e dano por módulo e tripulante. Rust, Bevy 0.20, Vulkan. Uso pessoal e local: não é publicado (`publish = false`).
+Jogo de batalha entre naves com física newtoniana e dano por módulo e tripulante. Rust, Bevy 0.20, Vulkan. Projeto pessoal, com o código em `pedrohaveloso/expansion` e o jogo compilado em `pedrohaveloso/expansion-releases`, os dois públicos.
 
 ## Regra de manutenção
 
@@ -28,7 +28,12 @@ cargo fmt
 cargo deny check                        # licenças e avisos de segurança
 ./scripts/install.sh                    # instala em ~/.local/bin com atalho no menu
 ./scripts/windows.sh                    # gera dist/Expansion.exe (precisa de cargo-xwin)
+./scripts/publish.sh 0.3.0              # testa, compila, assina e publica para todos os jogadores
 ```
+
+Publicar chega ao computador de outras pessoas na hora: só com pedido do usuário. A chave que assina fica em `~/.config/expansion/release.key`, fora do repositório. Nunca a mostre, copie para o projeto nem gere outra: sem ela, os jogos instalados recusam as próximas versões.
+
+O repositório é público. Antes de um commit, confira se não entrou arquivo gerado, dump de memória, caminho pessoal ou credencial.
 
 `cargo test` não recompila o binário: rode `cargo build` antes de conferir algo na tela.
 

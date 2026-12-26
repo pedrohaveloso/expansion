@@ -1,32 +1,21 @@
 # Expansion
 
-Jogo de batalha entre naves espaciais, em Rust. As naves têm inércia: para frear, é preciso virar e queimar o motor na direção oposta. Não existe barra de vida. Cada tiro atravessa a blindagem e atinge o que estiver no caminho, seja um reator, um tanque ou um tripulante.
+![Cruzador da Coalizão Terrestre sob fogo, com Saturno ao fundo](docs/images/battle.jpg)
 
-Projeto pessoal, feito para jogar localmente. Não é publicado nem distribuído.
+Jogo de batalha entre naves espaciais para Windows e Linux, feito em Rust com Bevy e Vulkan. As naves têm inércia: para frear, é preciso virar e queimar o motor na direção oposta. Não existe barra de vida. Cada tiro atravessa a blindagem e atinge o que estiver no caminho, seja um reator, um tanque ou um tripulante.
 
-O universo, as naves, as bandeiras e os sons são originais e gerados por código. A inspiração é a ficção científica que leva a física a sério.
+É um projeto pessoal, feito para jogar com amigos. O universo, as naves, as bandeiras e os sons são originais e gerados por código, inspirados na ficção científica que leva a física a sério.
 
-## Instalar e jogar
+## Baixar
 
-Precisa de Rust estável e de uma placa de vídeo com Vulkan. No Debian, também dos pacotes `libasound2-dev` e `libudev-dev`.
+- [Windows](https://github.com/pedrohaveloso/expansion-releases/releases/latest/download/Expansion.exe)
+- [Linux](https://github.com/pedrohaveloso/expansion-releases/releases/latest/download/Expansion-linux) (depois de baixar, `chmod +x Expansion-linux`)
 
-```bash
-cargo build --release
-./scripts/install.sh    # copia para ~/.local/bin e cria o atalho no menu de aplicativos
-expansion
-```
+É um arquivo só, sem instalador. Na primeira vez, o Windows avisa que o programa é desconhecido, porque ele não tem certificado pago: clique em "Mais informações" e em "Executar assim mesmo".
 
-Para rodar sem instalar: `cargo run --release`.
+A partir daí o jogo se atualiza sozinho ao abrir, quando há internet. Ele só aceita versões assinadas pelo autor.
 
-Para gerar a versão de Windows a partir do Linux:
-
-```bash
-cargo install cargo-xwin
-rustup target add x86_64-pc-windows-msvc
-./scripts/windows.sh    # cria dist/Expansion.exe
-```
-
-O script baixa o SDK da Microsoft na primeira vez e, com isso, aceita a licença dele. Precisa de `clang`, `lld` e `llvm`. O `.exe` é um arquivo só, sem instalador. Como não é assinado, o Windows mostra um aviso na primeira execução.
+Precisa de uma placa de vídeo com Vulkan. Foi feito para rodar bem em uma GTX 1050 de 2 GB.
 
 ## Modos
 
@@ -46,7 +35,7 @@ Até quatro pessoas na mesma batalha, no Linux ou no Windows, sem instalar mais 
 
 Na batalha personalizada, cada um escolhe a nave e o lado: dá para lutar uns contra os outros ou juntos. Em operações e sobrevivência todos ficam do mesmo lado. Na campanha, os convidados comandam naves da esquadra de quem criou a sala, e o progresso fica com essa pessoa.
 
-Todos precisam da mesma versão do jogo. Online não há pausa nem mudança na velocidade do tempo. Se alguém cair, o piloto automático assume a nave até a pessoa voltar. Se quem criou a sala sair, a partida acaba.
+Todos precisam da mesma versão do jogo, e a atualização automática cuida disso. Online não há pausa nem mudança na velocidade do tempo. Se alguém cair, o piloto automático assume a nave até a pessoa voltar. Se quem criou a sala sair, a partida acaba.
 
 A conexão é direta entre os computadores sempre que os roteadores permitem. Quando não permitem, ela passa, criptografada, por servidores públicos da iroh, com mais atraso. O topo da tela mostra qual das duas está em uso e o tempo de resposta.
 
@@ -92,9 +81,32 @@ Volume, velocidade do mouse, qualidade gráfica e tamanho da interface ficam em 
 
 Configurações, recordes e campanha ficam em `~/.local/share/expansion`, ou em `%APPDATA%\expansion` no Windows.
 
+## Compilar
+
+Precisa de Rust estável. No Debian, também dos pacotes `libasound2-dev` e `libudev-dev`.
+
+```bash
+cargo run --release     # joga sem instalar
+./scripts/install.sh    # copia para ~/.local/bin e cria o atalho no menu de aplicativos
+```
+
+Para gerar a versão de Windows a partir do Linux:
+
+```bash
+cargo install cargo-xwin
+rustup target add x86_64-pc-windows-msvc
+./scripts/windows.sh    # cria dist/Expansion.exe
+```
+
+O script precisa de `clang`, `lld` e `llvm`. Na primeira vez ele baixa o SDK da Microsoft e, com isso, aceita a licença dele. Uma versão compilada assim não se atualiza sozinha.
+
 ## Documentação
 
 - [Projeto de jogo](docs/design.md): o que o jogo quer ser e por quê.
 - [Mecânicas](docs/mechanics.md): dano, armas, calor, tripulação e números de balanceamento.
 - [Arquitetura](docs/architecture.md): como o código se divide e onde mexer.
 - [Decisões](docs/decisions.md): o que foi escolhido e por quê.
+
+## Créditos
+
+A interface usa a fonte [Inter](https://rsms.me/inter/), sob a [licença OFL](assets/fonts/LICENSE.txt).
