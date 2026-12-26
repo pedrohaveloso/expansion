@@ -1,10 +1,11 @@
 //! Ship, turret and torpedo entities kept in step with the simulation.
 
 use super::game::{Game, Screen, Setup, step_battle};
-use super::hulls::{self, ShipModel, Skin};
+use super::hulls::{self, Section, ShipModel, Skin, arsenal};
 use super::meshes::Bvh;
 use super::world::{Effect, GlowMaterial, Palette, SpriteBatch, faction_index};
 use crate::sim::ShipId;
+use crate::sim::arms::{Cannon, Missile, Rail};
 use crate::sim::ordnance::within_arc;
 use crate::sim::spec::{Faction, ModuleKind, ShipClass, spec};
 use bevy::asset::RenderAssetUsages;
@@ -25,15 +26,19 @@ pub struct ClassMeshes {
     radiators: Vec<(usize, Handle<Mesh>)>,
 }
 
+/// Meshes of one section, by skin.
+type Parts = [Option<Handle<Mesh>>; 3];
+
 #[derive(Resource)]
 pub struct Shipyard {
     /// Finished models, in main memory.
     models: HashMap<ShipClass, ShipModel>,
     /// The ones on the graphics card, which could not hold them all.
     pub classes: HashMap<ShipClass, ClassMeshes>,
-    pdc_heads: [[Option<Handle<Mesh>>; 3]; 3],
-    rail_heads: [[Option<Handle<Mesh>>; 3]; 3],
-    torpedoes: [[Option<Handle<Mesh>>; 3]; 3],
+    /// In the order of `Cannon::ALL`, `Rail::ALL` and `Missile::ALL`.
+    cannons: Vec<Parts>,
+    rails: Vec<Parts>,
+    missiles: Vec<Parts>,
     plume: Handle<Mesh>,
     flag: Handle<Mesh>,
     scar: Handle<Mesh>,
@@ -185,18 +190,29 @@ impl Slipway {
 }
 
 fn build_shipyard(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, setup: Res<Setup>) {
-    let pdc_heads = Faction::ALL.map(|f| upload(&mut meshes, &hulls::pdc_head(f)));
-    let rail_heads = Faction::ALL.map(|f| upload(&mut meshes, &hulls::rail_head(f)));
-    let torpedoes = Faction::ALL.map(|f| upload(&mut meshes, &hulls::torpedo(f)));
+    // Occlusion takes a moment, and every model is independent.
+    let (cannons, rails) = std::thread::scope(|scope| {
+        let cannons = Cannon::ALL.map(|model| scope.spawn(move || arsenal::cannon(model)));
+        let rails = Rail::ALL.map(|model| scope.spawn(move || arsenal::rail(model)));
+        (
+            cannons.map(|job| job.join().unwrap_or_default()),
+            rails.map(|job| job.join().unwrap_or_default()),
+        )
+    });
+    let mut stock = |models: &[Section]| -> Vec<Parts> {
+        models.iter().map(|m| upload(&mut meshes, m)).collect()
+    };
+    let (cannons, rails) = (stock(&cannons), stock(&rails));
+    let missiles = stock(&Missile::ALL.map(arsenal::missile));
     let mut scar = SpriteBatch::default();
     let soot = Vec4::new(0.012, 0.011, 0.01, 0.94);
     scar.quad(Vec3::ZERO, Vec3::X, Vec3::Y, soot, 3);
     commands.insert_resource(Shipyard {
         models: HashMap::default(),
         classes: HashMap::default(),
-        pdc_heads,
-        rail_heads,
-        torpedoes,
+        cannons,
+        rails,
+        missiles,
         plume: meshes.add(plume_mesh()),
         flag: meshes.add(Rectangle::new(1.0, 1.0)),
         scar: meshes.add(scar.into_mesh(RenderAssetUsages::RENDER_WORLD)),
@@ -361,7 +377,9 @@ pub fn spawn_display(
                 turret_transform(mount.position.as_vec3(), mount.axis.as_vec3(), Vec3::NEG_Z),
                 Visibility::default(),
             ))
-            .with_children(|head| spawn_parts(head, &yard.pdc_heads[index], &materials));
+            .with_children(|head| {
+                spawn_parts(head, &yard.cannons[ship.arms.cannon as usize], &materials);
+            });
         }
         for mount in ship.railguns.iter().filter(|mount| mount.is_turret()) {
             let side = Vec3::Y * mount.position.y.signum() as f32;
@@ -370,7 +388,9 @@ pub fn spawn_display(
                     .with_scale(Vec3::splat(mount.scale as f32)),
                 Visibility::default(),
             ))
-            .with_children(|head| spawn_parts(head, &yard.rail_heads[index], &materials));
+            .with_children(|head| {
+                spawn_parts(head, &yard.rails[ship.arms.rail as usize], &materials);
+            });
         }
     });
     root
@@ -464,7 +484,9 @@ fn spawn_ships(
                         Transform::from_translation(mount.position.as_vec3()),
                         Visibility::default(),
                     ))
-                    .with_children(|head| spawn_parts(head, &yard.pdc_heads[index], &skins));
+                    .with_children(|head| {
+                        spawn_parts(head, &yard.cannons[ship.spec.arms.cannon as usize], &skins);
+                    });
                 }
                 for (gun, mount) in ship.spec.railguns.iter().enumerate() {
                     if !mount.is_turret() {
@@ -475,7 +497,9 @@ fn spawn_ships(
                         Transform::from_translation(mount.position.as_vec3()),
                         Visibility::default(),
                     ))
-                    .with_children(|head| spawn_parts(head, &yard.rail_heads[index], &skins));
+                    .with_children(|head| {
+                        spawn_parts(head, &yard.rails[ship.spec.arms.rail as usize], &skins);
+                    });
                 }
                 for (module, mesh) in &entry.radiators {
                     let cold = materials.get(&palette.radiator).cloned();
@@ -690,8 +714,7 @@ fn sync_torpedoes(
         }
     }
     for (id, index) in missing {
-        let owner = game.battle.torpedoes[index].owner;
-        let faction = game.battle.ship(owner).spec.faction;
+        let model = game.battle.torpedoes[index].model;
         commands
             .spawn((
                 TorpedoView(id),
@@ -702,8 +725,8 @@ fn sync_torpedoes(
             .with_children(|parent| {
                 spawn_parts(
                     parent,
-                    &yard.torpedoes[faction_index(faction)],
-                    &skins(&palette, faction),
+                    &yard.missiles[model as usize],
+                    &skins(&palette, model.spec().faction),
                 );
             });
     }

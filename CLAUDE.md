@@ -51,6 +51,7 @@ O computador pode estar em uso: não envie teclado nem mouse sintéticos para te
 - Um campo novo em `Ship` que muda durante a batalha precisa entrar em `Condition` ou `Motion` (`sim/replica.rs`), ou os convidados não o veem.
 - `src/career.rs` são as regras da carreira e o desenho das árvores. Um campo novo no salvamento precisa de valor padrão.
 - Toda nave tem modelo próprio, feito para o papel e a nação dela. Não estique nem recolora um casco existente para criar outro. Depois de modelar, olhe: `GALLERY=venus:2 cargo test --lib gallery -- --ignored`.
+- Toda arma tem modelo próprio em `view/hulls/arsenal.rs`.
 - Nenhuma arma pode atirar através da própria nave. O teste `no_gun_shoots_through_its_own_ship` diz qual, onde e por quê.
 - `src/campaign.rs` são as regras da campanha, também sem tela. Mudou o formato salvo ou os módulos de uma classe? Aumente `VERSION`.
 - Online, `Battle` do convidado é uma cópia (`is_replica`): não decida nada a partir dela, e lembre que nosso time pode não ser o 0.

@@ -54,6 +54,7 @@ src/
     world.rs     materiais, sol e estrelas
     hulls.rs     modelos das naves e peças comuns
     hulls/kit.rs    ferramentas de modelagem com o estilo de cada nação
+    hulls/arsenal.rs  um modelo para cada míssil, railgun e canhão
     hulls/earth.rs, venus.rs, saturn.rs  um modelo por classe
     hulls/yards.rs  cascos próprios das primeiras classes
     meshes.rs    construtor de malhas, oclusão, traçado de raios

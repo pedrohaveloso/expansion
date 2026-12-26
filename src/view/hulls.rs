@@ -1,6 +1,7 @@
 //! Ship models. Each faction has its own construction logic; dimensions follow the module
 //! layout in `sim::spec`, so what you see is what gets hit.
 
+pub mod arsenal;
 mod earth;
 mod kit;
 mod saturn;
@@ -2024,121 +2025,6 @@ fn habitat(
             }
         }
     }
-}
-
-/// Rotating part of a defence turret. Barrels point along -Z, mount axis is +Y.
-pub fn pdc_head(faction: Faction) -> Section {
-    let paint = colors(faction);
-    let mut s = Section::new();
-    s.hull
-        .block(v(0.0, 0.75, 0.25), v(0.62, 0.55, 0.85), 0.2, paint.main);
-    s.hull
-        .block(v(0.0, 0.8, -0.35), v(0.45, 0.4, 0.5), 0.14, paint.second);
-    for x in [0.72f32, -0.72] {
-        s.machinery
-            .block(v(x, 0.6, 0.1), v(0.16, 0.42, 0.55), 0.08, paint.metal);
-    }
-    // Six-barrel cluster.
-    for barrel in 0..6 {
-        let at = Vec2::from_angle(barrel as f32 * PI / 3.0) * 0.17;
-        let from = v(at.x, 0.8 + at.y, -0.6);
-        s.machinery.pipe(
-            from,
-            from - Vec3::Z * 2.3,
-            0.065,
-            8,
-            scaled(paint.metal, 0.7),
-        );
-    }
-    s.machinery.at(Transform::from_xyz(0.0, 0.8, 0.0), |b| {
-        for z in [-1.5f32, -2.75] {
-            b.lathe(
-                &[(z, 0.0), (z, 0.27), (z + 0.16, 0.27), (z + 0.16, 0.0)],
-                16,
-                |_| paint.dark,
-            );
-        }
-    });
-    s.machinery
-        .block(v(0.36, 1.35, 0.0), v(0.2, 0.18, 0.3), 0.05, paint.dark);
-    s.glow.quad(
-        [
-            v(0.46, 1.27, -0.31),
-            v(0.26, 1.27, -0.31),
-            v(0.26, 1.43, -0.31),
-            v(0.46, 1.43, -0.31),
-        ],
-        [0.9, 0.2, 0.1],
-    );
-    bake(&mut s);
-    s
-}
-
-/// Turreted railgun for heavy ships. Barrel along -Z, mount axis +Y, origin at the muzzle
-/// height used by the simulation.
-pub fn rail_head(faction: Faction) -> Section {
-    let paint = colors(faction);
-    let mut s = Section::new();
-    s.hull
-        .block(v(0.0, 0.0, 0.9), v(2.0, 1.15, 2.9), 0.55, paint.main);
-    s.hull
-        .block(v(0.0, 0.35, -1.9), v(1.15, 0.85, 1.1), 0.3, paint.second);
-    s.machinery.lathe_y(-2.1, -1.0, 2.3, paint.metal);
-    for x in [0.42f32, -0.42] {
-        s.machinery
-            .block(v(x, 0.1, -7.6), v(0.17, 0.34, 6.2), 0.07, paint.metal);
-    }
-    for coil in 0..7 {
-        let z = -3.4 - coil as f32 * 1.6;
-        let tone = if coil % 3 == 0 {
-            paint.accent
-        } else {
-            paint.dark
-        };
-        s.machinery
-            .block(v(0.0, 0.1, z), v(0.72, 0.52, 0.24), 0.1, tone);
-    }
-    let mut dice = Dice(3, 0);
-    s.at(
-        Transform::from_xyz(0.0, 1.12, 1.4).with_rotation(Quat::from_rotation_x(-FRAC_PI_2)),
-        |s| greebles(s, Vec2::new(3.0, 3.2), 0.45, 8, &paint, &mut dice),
-    );
-    bake(&mut s);
-    s
-}
-
-pub fn torpedo(faction: Faction) -> Section {
-    let paint = colors(faction);
-    let mut s = Section::new();
-    s.hull.lathe(
-        &[
-            (-3.0, 0.0),
-            (-2.9, 0.18),
-            (-2.4, 0.38),
-            (-1.9, 0.45),
-            (0.6, 0.45),
-            (0.8, 0.45),
-            (2.2, 0.45),
-        ],
-        20,
-        |segment| match segment {
-            0 | 1 => paint.dark,
-            4 => paint.accent,
-            _ => paint.main,
-        },
-    );
-    s.machinery
-        .lathe(&[(2.2, 0.45), (2.3, 0.3), (2.9, 0.42)], 20, |_| paint.metal);
-    s.machinery
-        .lathe(&[(2.9, 0.38), (2.35, 0.2), (2.35, 0.0)], 20, |_| [0.05; 3]);
-    for fin in 0..4 {
-        let turn = Quat::from_rotation_z(fin as f32 * FRAC_PI_2 + FRAC_PI_4);
-        s.at(Transform::from_rotation(turn), |s| {
-            s.machinery
-                .block(v(0.6, 0.0, 1.7), v(0.22, 0.03, 0.45), 0.02, paint.metal);
-        });
-    }
-    s
 }
 
 /// Radiator panel in its own space: spans ±`half`, ribs along the longer in-plane axis.

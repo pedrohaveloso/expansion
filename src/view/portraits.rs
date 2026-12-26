@@ -1,7 +1,7 @@
 //! Small pictures of every ship for the technology tree, drawn on the processor from the
 //! same models the battle uses, so they are always right and never have to be shipped.
 
-use super::hulls::{ShipModel, Skin, assemble, pdc_head, radiator, rail_head};
+use super::hulls::{ShipModel, Skin, arsenal, assemble, radiator};
 use super::meshes::Builder;
 use crate::sim::spec::{ModuleKind, ShipClass, ShipSpec, spec};
 use bevy::asset::RenderAssetUsages;
@@ -218,7 +218,10 @@ pub fn portrait(
         let place = Affine3A::from_translation(shape.center.as_vec3());
         canvas.draw(&panel, place, &lens, false, 0.3);
     }
-    let (cannon, gun) = (pdc_head(ship.faction), rail_head(ship.faction));
+    let (cannon, gun) = (
+        arsenal::cannon(ship.arms.cannon),
+        arsenal::rail(ship.arms.rail),
+    );
     for mount in &ship.pdcs {
         let up = mount.axis.as_vec3();
         let ahead = (Vec3::NEG_Z - up * Vec3::NEG_Z.dot(up)).normalize_or(Vec3::Y);

@@ -219,3 +219,7 @@ A versão de Windows é compilada no Linux, e nada rodava lá antes de chegar ao
 ## 2026-12-26: licença GPL 3.0 ou posterior
 
 Sem licença, ninguém tinha permissão clara para usar ou modificar o código. A GPL dá essa permissão e mantém abertas as versões que outras pessoas distribuírem. É a versão 3 porque várias dependências usam a Apache 2.0, que não combina com a GPL 2.
+
+## 2026-12-26: cada arma com seu modelo
+
+Eram 39 armas com nomes e números diferentes e três desenhos, um por nação. A diferença só existia no texto. Agora cada uma tem um modelo, usado na batalha e nas imagens da interface, para que a pessoa reconheça na tela o que está voando.
