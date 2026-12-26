@@ -11,7 +11,8 @@ use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::mpsc::error::TrySendError;
+use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 const ALPN: &[u8] = b"expansion/play";
 /// A connection without a word for this long is gone.
@@ -27,6 +28,9 @@ const LARGEST_FROM_HOST: usize = 4 << 20;
 const LARGEST_FROM_GUEST: usize = 64 << 10;
 /// Disposable messages allowed to be on their way at once; more only adds delay.
 const IN_FLIGHT: usize = 4;
+/// Guaranteed messages waiting for one person. A battle sends at most one per frame, so this
+/// many means nobody is reading at the other end.
+const LONGEST_QUEUE: usize = 1024;
 
 /// Somebody at the other end. The host is always `HOST` for its guests.
 pub type PeerId = u32;
@@ -265,6 +269,8 @@ async fn host(
 /// Close codes, so the other side knows whether to insist.
 const BYE: u32 = 0;
 const FULL: u32 = 1;
+/// The other side stopped keeping up, and may come back.
+const STALLED: u32 = 2;
 
 async fn join(
     code: String,
@@ -301,8 +307,8 @@ async fn join(
             }
             match close_code(&connection) {
                 Some(FULL) => break Some(Trouble::Full),
+                Some(STALLED) | None => {}
                 Some(_) => break Some(Trouble::HostGone),
-                None => {}
             }
         } else {
             failures += 1;
@@ -384,13 +390,13 @@ async fn visit(
 
 struct Peer {
     connection: Connection,
-    steady: UnboundedSender<Vec<u8>>,
+    steady: mpsc::Sender<Vec<u8>>,
     in_flight: Arc<AtomicUsize>,
 }
 
 impl Peer {
-    fn new(connection: Connection) -> (Self, UnboundedReceiver<Vec<u8>>) {
-        let (steady, queue) = unbounded_channel();
+    fn new(connection: Connection) -> (Self, mpsc::Receiver<Vec<u8>>) {
+        let (steady, queue) = mpsc::channel(LONGEST_QUEUE);
         let peer = Self {
             connection,
             steady,
@@ -401,10 +407,11 @@ impl Peer {
 
     fn send(&self, lane: Lane, bytes: Vec<u8>) {
         match lane {
-            // Closed only when the conversation is over, which is announced elsewhere.
-            Lane::Steady => {
-                let _ = self.steady.send(bytes);
-            }
+            Lane::Steady => match self.steady.try_send(bytes) {
+                // Closed only when the conversation is over, which is announced elsewhere.
+                Ok(()) | Err(TrySendError::Closed(_)) => {}
+                Err(TrySendError::Full(_)) => self.connection.close(STALLED.into(), b"stalled"),
+            },
             Lane::Swift => self.send_swiftly(bytes),
         }
     }
@@ -444,7 +451,7 @@ async fn converse(
     id: PeerId,
     connection: Connection,
     (writer, reader): (SendStream, RecvStream),
-    steady: UnboundedReceiver<Vec<u8>>,
+    steady: mpsc::Receiver<Vec<u8>>,
     largest: usize,
     notices: &Sender<Notice>,
 ) {
@@ -461,7 +468,7 @@ async fn converse(
     connection.close(BYE.into(), b"bye");
 }
 
-async fn write_steady(mut writer: SendStream, mut queue: UnboundedReceiver<Vec<u8>>) {
+async fn write_steady(mut writer: SendStream, mut queue: mpsc::Receiver<Vec<u8>>) {
     while let Some(bytes) = queue.recv().await {
         let Ok(length) = u32::try_from(bytes.len()) else {
             return;
@@ -586,6 +593,50 @@ mod tests {
         wait(&host, |notice| {
             matches!(notice, Notice::Left(_)).then_some(())
         });
+    }
+
+    /// Somebody who connects without following the rules of the game.
+    async fn intrude(code: &str) -> (Endpoint, Connection) {
+        let ticket: EndpointTicket = code.parse().expect("code");
+        let endpoint = open(Reach::Local).await.expect("endpoint");
+        let connection = endpoint
+            .connect(ticket.endpoint_addr().clone(), ALPN)
+            .await
+            .expect("connected");
+        (endpoint, connection)
+    }
+
+    /// Why the host closed the door, once it does.
+    async fn dismissal(connection: &Connection) -> Option<u32> {
+        tokio::time::timeout(IDLE * 2, connection.closed())
+            .await
+            .expect("still inside");
+        close_code(connection)
+    }
+
+    fn runtime() -> tokio::runtime::Runtime {
+        tokio::runtime::Runtime::new().expect("runtime")
+    }
+
+    #[test]
+    fn whoever_stops_reading_is_let_go() {
+        let host = Link::host(1, Reach::Local);
+        let code = opened(&host);
+        let runtime = runtime();
+        let (_endpoint, connection, _streams) = runtime.block_on(async {
+            let (endpoint, connection) = intrude(&code).await;
+            let mut streams = connection.open_bi().await.expect("stream");
+            streams.0.write_all(&[0; 4]).await.expect("sent");
+            (endpoint, connection, streams)
+        });
+        let (peer, ..) = message(&host);
+        for _ in 0..LONGEST_QUEUE * 3 {
+            host.send(peer, Lane::Steady, vec![0; 4096]);
+        }
+        wait(&host, |notice| {
+            matches!(notice, Notice::Left(_)).then_some(())
+        });
+        assert_eq!(runtime.block_on(dismissal(&connection)), Some(STALLED));
     }
 
     #[test]
