@@ -462,9 +462,10 @@ impl Battle {
         }
         self.torpedoes = torpedoes;
         self.step_rounds();
-        for index in 0..self.ships.len() {
+        let marks = self.pdc_marks();
+        for (index, marks) in marks.iter().enumerate() {
             if !self.ships[index].destroyed && self.ships[index].is_present() {
-                self.aim_pdcs(index);
+                self.aim_pdcs(index, marks);
                 self.fire_railguns(index);
                 self.step_special(index);
             }

@@ -2,7 +2,7 @@
 
 use super::camera::MainCamera;
 use super::campaign::Journey;
-use super::game::{MAX_SHIPS, Mode, Plan, Screen, Setup, launch};
+use super::game::{Mode, Plan, Screen, Setup, launch};
 use super::glyphs::{self, Glyph};
 use super::lessons::LESSONS;
 use super::munitions::{self, Bench, spawn_opener};
@@ -46,6 +46,8 @@ enum Preset {
     Duel,
     Fleets,
     ThreeWay,
+    /// Two fleets of this many.
+    Armada(usize),
 }
 
 const SKILLS: [(&str, f64); 3] = [("Recruta", 0.2), ("Regular", 0.5), ("Veterano", 0.9)];
@@ -173,6 +175,7 @@ fn apply(setup: &mut Setup, choice: Choice) {
         Choice::Preset(Preset::Duel) => setup.apply_duel(),
         Choice::Preset(Preset::Fleets) => setup.apply_fleet_battle(),
         Choice::Preset(Preset::ThreeWay) => setup.apply_three_way(),
+        Choice::Preset(Preset::Armada(each)) => setup.apply_armada(each),
     }
 }
 
@@ -863,6 +866,8 @@ fn spawn_custom(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup) {
             ("Duelo", Preset::Duel),
             ("Esquadras", Preset::Fleets),
             ("Três nações", Preset::ThreeWay),
+            ("16 contra 16", Preset::Armada(16)),
+            ("32 contra 32", Preset::Armada(32)),
         ] {
             let node = Node {
                 height: px(42),
@@ -889,7 +894,7 @@ fn spawn_custom(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup) {
         start_button(line, f, "Iniciar batalha", Mode::Custom, ready);
         if count {
             line.spawn(f.bold(
-                &format!("{}/{MAX_SHIPS} naves", setup.total()),
+                &format!("{}/{} naves", setup.total(), setup.most()),
                 20.0,
                 f.livery.soft,
             ));

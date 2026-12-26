@@ -13,6 +13,7 @@ pub mod passages;
 mod repair;
 pub mod replica;
 pub mod scenario;
+mod share;
 pub mod ship;
 pub mod spec;
 pub mod special;
@@ -28,6 +29,7 @@ use math::{Rng, closest_approach};
 use mission::{Director, Fate, Objective, Tally};
 use ordnance::{Decoy, Round, Seek, Torpedo};
 use serde::{Deserialize, Serialize};
+use share::among_cores;
 use ship::{Health, ModuleState, Ship};
 use spec::{ModuleKind, Role, ShipClass, ShipSpec, spec};
 use special::Beam;
@@ -195,6 +197,42 @@ pub struct Battle {
     guns_ahead: u64,
 }
 
+/// Things that rounds can hit, in the order they lie along one axis. Thousands of rounds are in
+/// the air in a large battle, and almost everything is far from almost all of them.
+struct Lane {
+    /// Where each one starts the step, and its place in the original list.
+    line: Vec<(f64, usize)>,
+    /// The farthest any of them gets from there, its own size included.
+    margin: f64,
+}
+
+impl Lane {
+    fn new(things: impl Iterator<Item = (DVec3, DVec3, f64)>) -> Self {
+        let mut margin = 0.0f64;
+        let mut line = Vec::new();
+        for (index, (from, to, radius)) in things.enumerate() {
+            margin = margin.max(from.distance(to) + radius);
+            line.push((from.x, index));
+        }
+        line.sort_by(|a, b| a.0.total_cmp(&b.0));
+        Self { line, margin }
+    }
+
+    /// Fills `near` with whatever a path could touch, in the original order.
+    fn beside(&self, from: DVec3, to: DVec3, near: &mut Vec<usize>) {
+        near.clear();
+        let reach = from.distance(to) + self.margin;
+        let first = self.line.partition_point(|(x, _)| *x < from.x - reach);
+        for (x, index) in &self.line[first..] {
+            if *x > from.x + reach {
+                break;
+            }
+            near.push(*index);
+        }
+        near.sort_unstable();
+    }
+}
+
 impl Battle {
     pub fn new(seed: u64) -> Self {
         Self {
@@ -234,14 +272,23 @@ impl Battle {
             let outward = DVec3::new(angle.sin(), 0.0, angle.cos());
             let beam = outward.cross(DVec3::Y);
             for (index, &class) in classes.iter().enumerate() {
-                let slot = index as f64 - (classes.len() - 1) as f64 / 2.0;
-                let pos = outward * radius
+                // A large fleet comes in ranks, one behind and above the other.
+                let files = if classes.len() > 12 { 8 } else { classes.len() };
+                let (rank, file) = (index / files, index % files);
+                let abreast = files.min(classes.len() - rank * files);
+                let slot = file as f64 - (abreast - 1) as f64 / 2.0;
+                let pos = outward * (radius + rank as f64 * 800.0)
+                    + DVec3::Y * (rank as f64 * 420.0)
                     + beam * (slot * 900.0 + battle.rng.range(-80.0, 80.0))
                     + DVec3::Y * (slot.abs() * 260.0 + battle.rng.range(-150.0, 150.0));
                 let spec = spec(class);
                 let names = spec.names();
                 let used = &mut named[spec.faction as usize];
-                let name = names[*used % names.len()].to_string();
+                let name = names[*used % names.len()];
+                let name = match *used / names.len() {
+                    0 => name.to_string(),
+                    again => format!("{name} {}", again + 1),
+                };
                 *used += 1;
                 let pilot = Pilot::new(skill, battle.rng.next_u64());
                 let id = battle.add_ship(class, name, team as u8, pos, Some(pilot));
@@ -303,10 +350,16 @@ impl Battle {
         self.time += DT;
         self.ticks += 1;
         self.beams.clear();
-        for index in 0..self.ships.len() {
-            if let Some(mut pilot) = self.pilots[index].take() {
-                self.ships[index].controls = pilot.think(self, ShipId(index), DT);
-                self.pilots[index] = Some(pilot);
+        // Every captain decides on the same moment, without knowing what the others will do.
+        let mut pilots = std::mem::take(&mut self.pilots);
+        let orders = among_cores(&mut pilots, 8, |index, pilot| {
+            let pilot = pilot.as_mut()?;
+            Some(pilot.think(self, ShipId(index), DT))
+        });
+        self.pilots = pilots;
+        for (ship, orders) in self.ships.iter_mut().zip(orders) {
+            if let Some(orders) = orders {
+                ship.controls = orders;
             }
         }
         if self.replica.is_some() {
@@ -327,9 +380,10 @@ impl Battle {
         self.step_torpedoes();
         self.step_rounds();
         // Last, so whatever is fired starts exactly at this step's muzzle position.
-        for index in 0..self.ships.len() {
+        let marks = self.pdc_marks();
+        for (index, marks) in marks.iter().enumerate() {
             if !self.ships[index].destroyed && self.ships[index].is_present() {
-                self.step_weapons(index);
+                self.step_weapons(index, marks);
             }
         }
         self.settle_accounts();
@@ -380,8 +434,8 @@ impl Battle {
         self.ships.get(owner.0).map_or(Belt::Mixed, Ship::belt)
     }
 
-    fn step_weapons(&mut self, index: usize) {
-        self.aim_pdcs(index);
+    fn step_weapons(&mut self, index: usize, marks: &[Option<DVec3>]) {
+        self.aim_pdcs(index, marks);
         self.fire_railguns(index);
         self.step_special(index);
         self.launch_torpedoes(index);
@@ -407,20 +461,64 @@ impl Battle {
 
     fn step_rounds(&mut self) {
         let mut rounds = std::mem::take(&mut self.rounds);
-        rounds.retain_mut(|round| {
+        let ships = self.ships.iter();
+        let ships = Lane::new(ships.map(|ship| (ship.prev_pos, ship.pos, ship.spec.radius)));
+        let missiles = self.torpedoes.iter();
+        let missiles = Lane::new(missiles.map(|torpedo| (torpedo.prev_pos, torpedo.pos, 12.0)));
+        let lanes = [&ships, &missiles];
+        // Nearly all of them touch nothing, which can be told without changing anything.
+        let alone = among_cores(&mut rounds, 700, |_, round| {
             round.prev_pos = round.pos;
             round.pos += round.vel * DT;
             round.age += DT;
             round.life -= DT;
-            round.life > 0.0 && !self.round_hits(round)
+            round.life > 0.0 && self.is_alone(round, lanes)
+        });
+        let mut near = Vec::new();
+        let mut alone = alone.into_iter();
+        rounds.retain_mut(|round| {
+            alone.next() == Some(true)
+                || round.life > 0.0 && !self.round_hits(round, lanes, &mut near)
         });
         // Nothing fires during this loop, but keep any round added meanwhile.
         rounds.append(&mut self.rounds);
         self.rounds = rounds;
     }
 
+    /// Whether a round surely meets nothing during the current step.
+    fn is_alone(&self, round: &Round, [ships, missiles]: [&Lane; 2]) -> bool {
+        // Shells burst beside things, by rules of their own.
+        if round.weapon == Weapon::Shell || self.blocked_by(round.prev_pos, round.pos).is_some() {
+            return false;
+        }
+        let mut near = Vec::new();
+        missiles.beside(round.prev_pos, round.pos, &mut near);
+        for &index in &near {
+            let torpedo = &self.torpedoes[index];
+            let from = round.prev_pos - torpedo.prev_pos;
+            let reach = (round.pos - torpedo.pos - from).length() + 12.0;
+            if torpedo.team != round.team && from.length_squared() <= reach * reach {
+                return false;
+            }
+        }
+        ships.beside(round.prev_pos, round.pos, &mut near);
+        for &index in &near {
+            let ship = &self.ships[index];
+            let (from, to) = (round.prev_pos - ship.prev_pos, round.pos - ship.pos);
+            if ship.team != round.team && closest_approach(from, to).1 <= ship.spec.radius {
+                return false;
+            }
+        }
+        true
+    }
+
     /// Resolves collisions of one round during the current step.
-    fn round_hits(&mut self, round: &Round) -> bool {
+    fn round_hits(
+        &mut self,
+        round: &Round,
+        [ships, missiles]: [&Lane; 2],
+        near: &mut Vec<usize>,
+    ) -> bool {
         if let Some((_, at)) = self.blocked_by(round.prev_pos, round.pos) {
             self.events.push(Event::RockHit {
                 pos: round.prev_pos.lerp(round.pos, at),
@@ -440,7 +538,9 @@ impl Battle {
                 _ => 0.0,
             };
         let leader = self.leader(round.owner);
-        for torpedo in &mut self.torpedoes {
+        missiles.beside(round.prev_pos, round.pos, near);
+        for &index in near.iter() {
+            let torpedo = &mut self.torpedoes[index];
             if copy || torpedo.team == round.team || torpedo.integrity <= 0.0 {
                 continue;
             }
@@ -471,7 +571,8 @@ impl Battle {
         {
             return true;
         }
-        for index in 0..self.ships.len() {
+        ships.beside(round.prev_pos, round.pos, near);
+        for &index in near.iter() {
             let ship = &self.ships[index];
             if ship.team == round.team || !ship.is_present() {
                 continue;
@@ -670,6 +771,7 @@ pub fn first_contact(ship: &Ship, origin: DVec3, dir: DVec3) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::ship::PdcMode;
+    use super::spec::Faction;
     use super::*;
 
     fn run(battle: &mut Battle, seconds: f64) -> Verdict {
@@ -707,6 +809,73 @@ mod tests {
             battle.step();
         }
         battle
+    }
+
+    #[test]
+    fn a_lane_never_misses_what_a_round_could_touch() {
+        let mut rng = Rng::new(9);
+        for _ in 0..200 {
+            let point = |rng: &mut Rng, size: f64| rng.direction() * size * rng.unit();
+            let things: Vec<(DVec3, DVec3, f64)> = (0..40)
+                .map(|_| {
+                    let from = point(&mut rng, 3_000.0);
+                    (from, from + point(&mut rng, 60.0), 120.0 * rng.unit())
+                })
+                .collect();
+            let lane = Lane::new(things.iter().copied());
+            let from = point(&mut rng, 3_000.0);
+            let to = from + point(&mut rng, 400.0);
+            let mut near = Vec::new();
+            lane.beside(from, to, &mut near);
+            assert!(near.is_sorted());
+            for (index, (start, end, radius)) in things.iter().enumerate() {
+                let gap = math::closest_approach(from - start, to - end).1;
+                assert!(
+                    gap > *radius || near.contains(&index),
+                    "missed one at {gap:.0} m"
+                );
+            }
+        }
+    }
+
+    /// How long a step of a large battle takes: a frame has 16.7 ms for everything.
+    #[test]
+    #[ignore = "prints a report"]
+    #[expect(clippy::print_stdout, reason = "the report is the point")]
+    fn fleet_report() {
+        for side in [8, 16, 32] {
+            for rank in [3, 7] {
+                let fleet = |faction: Faction| -> Vec<ShipClass> {
+                    let tree = ShipClass::tree(faction);
+                    (0..side)
+                        .map(|index| tree[index % 5][rank - index / 5 % 2])
+                        .collect()
+                };
+                let sides = [fleet(Faction::Earth), fleet(Faction::Venus)];
+                let sides: Vec<&[ShipClass]> = sides.iter().map(Vec::as_slice).collect();
+                let mut battle = Battle::skirmish(3, &sides, 8_000.0, 0.5);
+                battle.scatter_rocks(14, 11_800.0);
+                let mut steps: Vec<f64> = Vec::new();
+                let (mut rounds, mut missiles) = (0, 0);
+                for _ in 0..(75.0 / DT) as usize {
+                    let start = std::time::Instant::now();
+                    battle.step();
+                    steps.push(start.elapsed().as_secs_f64() * 1e3);
+                    battle.events.clear();
+                    rounds = rounds.max(battle.rounds.len());
+                    missiles = missiles.max(battle.torpedoes.len());
+                }
+                steps.sort_by(f64::total_cmp);
+                let at = |share: f64| steps[(steps.len() as f64 * share) as usize];
+                println!(
+                    "{side} x {side} rank {}: median {:.2} ms, worst 1% {:.2} ms, \
+                     {rounds} rounds and {missiles} missiles at once",
+                    rank + 1,
+                    at(0.5),
+                    at(0.99)
+                );
+            }
+        }
     }
 
     #[test]

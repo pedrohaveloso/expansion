@@ -6,7 +6,7 @@ use super::ui::{DIM, FOE, FRIEND, PLATE, Style, TEXT, TRACK, WARN, distance, set
 use bevy::prelude::*;
 
 const SIZE: f32 = 168.0;
-const BLIPS: usize = 56;
+const BLIPS: usize = 112;
 
 #[derive(Component)]
 struct Blip(usize);

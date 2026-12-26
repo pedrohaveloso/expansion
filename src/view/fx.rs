@@ -889,12 +889,21 @@ fn draw(
             let side = view.up().cross(to_eye).normalize_or(Vec3::X);
             (side, to_eye.cross(side))
         };
+        let ahead = view.forward();
+        let mark = game.target.map(|id| game.place(game.battle.ship(id).pos));
         let mut line = |a: Vec3, b: Vec3, width: f32, color: Vec3| {
+            if ahead.dot(a - eye) < 0.0 && ahead.dot(b - eye) < 0.0 {
+                return;
+            }
             // Each end faces the camera on its own: long trails pass close by one of them.
             let side = |at: Vec3| (b - a).cross(eye - at).normalize_or_zero();
             let sides = [side(a), side(b)];
-            add.ribbon([a, b], sides.map(|side| side * width), color.extend(1.0));
             let least = [a, b].map(|at| at.distance(eye) * pixel * 0.85);
+            // Thinner than a pixel, only its beacon is seen, except through the telescope.
+            let seen = least[0].min(least[1]) < width;
+            if seen || mark.is_some_and(|mark| mark.distance_squared(b) < 4.0e6) {
+                add.ribbon([a, b], sides.map(|side| side * width), color.extend(1.0));
+            }
             if least[0].max(least[1]) > width {
                 let sides = [
                     sides[0] * least[0].max(width),

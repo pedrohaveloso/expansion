@@ -4,8 +4,9 @@
 use super::textures::TILE_METRES;
 use bevy::asset::RenderAssetUsages;
 use bevy::math::Affine3A;
-use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::mesh::{Indices, MeshAttributeCompressionFlags, MeshCompressionArgs, PrimitiveTopology};
 use bevy::prelude::*;
+use std::borrow::Cow;
 
 pub type Paint = [f32; 3];
 
@@ -399,6 +400,53 @@ impl Builder {
         [0, 1, 2].map(|corner| self.positions[self.indices[index * 3 + corner] as usize])
     }
 
+    /// Adds a rough copy of other meshes: whatever falls in the same cell becomes one point.
+    /// Good enough for something that covers a few dozen pixels.
+    pub fn approximate<'a>(&mut self, meshes: impl IntoIterator<Item = &'a Self>, cell: f32) {
+        use std::collections::{HashMap, HashSet};
+        let mut points: HashMap<IVec3, (Vec3, Vec3, f32)> = HashMap::new();
+        let mut faces: Vec<[IVec3; 3]> = Vec::new();
+        let mut known: HashSet<[[i32; 3]; 3]> = HashSet::new();
+        for mesh in meshes {
+            for face in mesh.indices.as_chunks::<3>().0 {
+                let keys = face.map(|index| {
+                    let at = mesh.positions[index as usize];
+                    let key = (at / cell).floor().as_ivec3();
+                    let point = points.entry(key).or_default();
+                    point.0 += at;
+                    point.1 += mesh.colors[index as usize];
+                    point.2 += 1.0;
+                    key
+                });
+                let [a, b, c] = keys;
+                let mut sorted = keys.map(|key| key.to_array());
+                sorted.sort_unstable();
+                if a != b && b != c && c != a && known.insert(sorted) {
+                    faces.push(keys);
+                }
+            }
+        }
+        for face in faces {
+            let corners = face.map(|key| {
+                let (at, color, count) = points[&key];
+                (at / count, color / count)
+            });
+            let [a, b, c] = corners.map(|corner| corner.0);
+            let Some(normal) = (b - a).cross(c - a).try_normalize() else {
+                continue;
+            };
+            let tangent = normal.any_orthonormal_vector().extend(1.0);
+            for (position, color) in corners {
+                self.indices.push(self.positions.len() as u32);
+                self.positions.push(position);
+                self.normals.push(normal);
+                self.tangents.push(tangent);
+                self.uvs.push(Vec2::ZERO);
+                self.colors.push(color);
+            }
+        }
+    }
+
     pub fn triangles(&self) -> usize {
         self.indices.len() / 3
     }
@@ -409,7 +457,17 @@ impl Builder {
 
     pub fn into_mesh(self) -> Mesh {
         let colors: Vec<[f32; 4]> = self.colors.iter().map(|c| [c.x, c.y, c.z, 1.0]).collect();
-        Mesh::new(
+        // A vertex takes 28 bytes instead of 64: that is what lets whole fleets fit on a 2 GB
+        // card. Positions stay as they are, because ships vanish from the screen without them.
+        let mut packing = MeshCompressionArgs::regular();
+        packing
+            .compress_attributes
+            .remove(MeshAttributeCompressionFlags::COMPRESS_POSITION);
+        // Lamps are brighter than white, which eight bits cannot hold.
+        if self.colors.iter().any(|color| color.max_element() > 1.0) {
+            packing.quantize_attributes = Cow::default();
+        }
+        let mesh = Mesh::new(
             PrimitiveTopology::TriangleList,
             RenderAssetUsages::RENDER_WORLD,
         )
@@ -418,7 +476,9 @@ impl Builder {
         .with_inserted_attribute(Mesh::ATTRIBUTE_TANGENT, self.tangents)
         .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs)
         .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
-        .with_inserted_indices(Indices::U32(self.indices))
+        .with_inserted_indices(Indices::U32(self.indices));
+        mesh.compressed_mesh(&packing)
+            .unwrap_or_else(|(mesh, _)| mesh)
     }
 }
 
@@ -638,6 +698,17 @@ mod tests {
                 "triangle {index} shaded backwards"
             );
         }
+    }
+
+    #[test]
+    fn packed_meshes_are_small_and_keep_their_positions() {
+        let mut b = Builder::new();
+        b.block(Vec3::ZERO, Vec3::splat(3.0), 0.2, [0.5; 3]);
+        let mesh = b.into_mesh();
+        assert_eq!(mesh.get_vertex_size(), 28);
+        // Packed positions leave every hull invisible on screen.
+        let positions = mesh.attribute(Mesh::ATTRIBUTE_POSITION).expect("positions");
+        assert!(positions.as_float3().is_some());
     }
 
     #[test]

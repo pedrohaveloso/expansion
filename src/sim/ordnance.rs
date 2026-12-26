@@ -3,6 +3,7 @@
 use super::arms::{EJECTION, Envelope, IGNITION, Missile, MissileSpec, Slug};
 use super::damage::{Impact, Weapon};
 use super::math::{G, closest_approach, lead_direction, rotate_toward};
+use super::share::among_cores;
 use super::ship::{PdcMode, Ship};
 use super::spec::{ModuleKind, Mount, Role};
 use super::{Battle, DT, Event, ShipId, first_contact};
@@ -227,34 +228,50 @@ impl Battle {
         threats
     }
 
-    pub(super) fn aim_pdcs(&mut self, index: usize) {
+    /// Direction, in ship space, in which every cannon of every ship wants to fire.
+    pub(super) fn pdc_marks(&self) -> Vec<Vec<Option<DVec3>>> {
+        let mut ships: Vec<ShipId> = (0..self.ships.len()).map(ShipId).collect();
+        among_cores(&mut ships, 8, |index, _| self.ship_marks(index))
+    }
+
+    fn ship_marks(&self, index: usize) -> Vec<Option<DVec3>> {
         let ship = &self.ships[index];
-        let mode = ship.controls.pdc_mode;
-        let manual = ship.controls.pdc_aim;
         let powered = ship.power() > 0.0 && ship.alive_crew() > 0;
-        let threats = if mode == PdcMode::Hold {
+        if !powered || ship.destroyed || !ship.is_present() {
+            return vec![None; ship.pdcs.len()];
+        }
+        let threats = if ship.controls.pdc_mode == PdcMode::Hold {
             Vec::new()
         } else {
             self.inbound(ShipId(index))
         };
         let mut engaged = vec![0u32; threats.len()];
+        let mut marks = Vec::with_capacity(ship.pdcs.len());
+        for (mount, pdc) in ship.spec.pdcs.iter().zip(&ship.pdcs) {
+            marks.push(
+                if ship.modules[mount.module].output() <= 0.0 || pdc.ammo == 0 {
+                    None
+                } else if let Some(dir) = ship.controls.pdc_aim {
+                    let local = ship.rot.inverse() * dir;
+                    (within_arc(mount, local) && !ship.spec.is_in_the_way(mount, local))
+                        .then_some(local)
+                } else {
+                    self.pick_pdc_target(ship, mount, &threats, &mut engaged)
+                },
+            );
+        }
+        marks
+    }
+
+    pub(super) fn aim_pdcs(&mut self, index: usize, marks: &[Option<DVec3>]) {
+        let ship = &self.ships[index];
         let cannon = ship.spec.arms.cannon.spec();
         let spread = cannon.spread / ship.fire_control().max(0.25);
-
         for gun in 0..self.ships[index].pdcs.len() {
             let ship = &self.ships[index];
             let mount = ship.spec.pdcs[gun];
             let output = ship.modules[mount.module].output();
-            let mut aim = None;
-            if powered && output > 0.0 && ship.pdcs[gun].ammo > 0 {
-                aim = if let Some(dir) = manual {
-                    let local = ship.rot.inverse() * dir;
-                    (within_arc(&mount, local) && !ship.spec.is_in_the_way(&mount, local))
-                        .then_some(local)
-                } else {
-                    self.pick_pdc_target(ship, &mount, &threats, &mut engaged)
-                };
-            }
+            let aim = marks.get(gun).copied().flatten();
             let ship = &mut self.ships[index];
             let state = &mut ship.pdcs[gun];
             state.cooldown -= DT;
@@ -306,6 +323,11 @@ impl Battle {
         let muzzle = ship.to_world(mount.position);
         let mut best: Option<(f64, usize, DVec3)> = None;
         for (slot, &(torpedo, time)) in threats.iter().enumerate() {
+            // Whether it wins costs nothing to know; whether this gun could hit it does.
+            let score = time + f64::from(engaged[slot]) * 0.6;
+            if best.is_some_and(|(other, ..)| score >= other) {
+                continue;
+            }
             let torpedo = &self.torpedoes[torpedo];
             let Some((dir, flight)) = lead_direction(
                 torpedo.pos - muzzle,
@@ -324,10 +346,7 @@ impl Battle {
             {
                 continue;
             }
-            let score = time + f64::from(engaged[slot]) * 0.6;
-            if best.is_none_or(|(other, ..)| score < other) {
-                best = Some((score, slot, local));
-            }
+            best = Some((score, slot, local));
         }
         if let Some((_, slot, local)) = best {
             engaged[slot] += 1;
@@ -340,11 +359,13 @@ impl Battle {
         }
         let mut nearest: Option<(f64, DVec3)> = None;
         for enemy in &self.ships {
+            if enemy.team == ship.team || !(every || enemy.berth.is_some()) {
+                continue;
+            }
             let distance = enemy.pos.distance(ship.pos);
-            if enemy.team == ship.team
+            if distance > cannon.range
+                || nearest.is_some_and(|(other, _)| distance >= other)
                 || !enemy.is_effective()
-                || distance > cannon.range
-                || !(every || enemy.berth.is_some())
             {
                 continue;
             }
@@ -359,10 +380,7 @@ impl Battle {
             );
             if let Some((dir, _)) = lead {
                 let local = ship.rot.inverse() * dir;
-                if within_arc(mount, local)
-                    && !ship.spec.is_in_the_way(mount, local)
-                    && nearest.is_none_or(|(other, _)| distance < other)
-                {
+                if within_arc(mount, local) && !ship.spec.is_in_the_way(mount, local) {
                     nearest = Some((distance, local));
                 }
             }

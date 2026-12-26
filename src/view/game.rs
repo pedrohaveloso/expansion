@@ -212,8 +212,10 @@ pub struct Setup {
     pub guests: Vec<Recruit>,
 }
 
-/// Limit that keeps the reference machine at 60 frames per second.
-pub const MAX_SHIPS: usize = 16;
+/// Most ships in a custom battle, craft aside. The reference machine still plays it.
+pub const MAX_SHIPS: usize = 64;
+/// The same with guests: every ship travels over the network many times a second.
+pub const MAX_SHARED: usize = 16;
 
 impl Default for Setup {
     fn default() -> Self {
@@ -243,6 +245,15 @@ impl Setup {
         others + 1 + self.guests.len()
     }
 
+    /// How many ships fit in this battle.
+    pub fn most(&self) -> usize {
+        if self.guests.is_empty() {
+            MAX_SHIPS
+        } else {
+            MAX_SHARED
+        }
+    }
+
     /// How many of a class its nation brings.
     pub fn count(&self, class: ShipClass) -> usize {
         self.fleets[class.faction() as usize]
@@ -254,7 +265,7 @@ impl Setup {
 
     /// Adds a ship to the fleet of its nation, or takes one away.
     pub fn change_count(&mut self, class: ShipClass, change: i8) {
-        let full = self.total() >= MAX_SHIPS;
+        let full = self.total() >= self.most();
         let ships = &mut self.fleets[class.faction() as usize].ships;
         if change < 0 {
             if let Some(index) = ships.iter().rposition(|other| *other == class) {
@@ -299,6 +310,28 @@ impl Setup {
             Branch::Missiles,
         ];
         self.fleets[foe as usize].ships = self.peers(foe, &line, 0);
+    }
+
+    /// Two whole fleets, with ships of every line around the player's own rank.
+    pub fn apply_armada(&mut self, each: usize) {
+        const LINES: [Branch; 5] = [
+            Branch::Line,
+            Branch::Escort,
+            Branch::Missiles,
+            Branch::Assault,
+            Branch::Gunnery,
+        ];
+        self.clear();
+        for shift in 0..2 {
+            let nation = self.nation(shift);
+            let ranks: Vec<Vec<ShipClass>> = [0, -1]
+                .map(|below| self.peers(nation, &LINES, below))
+                .into();
+            // Our own ship is one of ours.
+            let others = each - usize::from(shift == 0);
+            let line = ranks.iter().flatten().copied().cycle();
+            self.fleets[nation as usize].ships = line.take(others).collect();
+        }
     }
 
     /// All three factions against each other.
@@ -384,7 +417,14 @@ impl Setup {
         if self.sides().len() < 2 {
             return Some("Escolha ao menos uma nave em um lado adversário".into());
         }
-        (self.total() > MAX_SHIPS).then(|| format!("O limite é de {MAX_SHIPS} naves"))
+        let most = self.most();
+        (self.total() > most).then(|| {
+            if self.guests.is_empty() {
+                format!("O limite é de {most} naves")
+            } else {
+                format!("Com amigos, o limite é de {most} naves")
+            }
+        })
     }
 
     pub fn battle(&self, seed: u64) -> Battle {
@@ -824,7 +864,28 @@ mod tests {
         assert!(setup.problem().is_some());
         setup.fleets[1].side = 1;
         assert!(setup.problem().is_none());
-        setup.fleets[1].ships = vec![ShipClass::Akna; 40];
+        setup.fleets[1].ships = vec![ShipClass::Akna; MAX_SHIPS];
         assert!(setup.problem().is_some());
+        // Alone, whole fleets fit. With friends they would not fit through the network.
+        setup.apply_armada(MAX_SHIPS / 2);
+        assert_eq!(setup.total(), MAX_SHIPS);
+        assert!(setup.problem().is_none());
+        let battle = setup.battle(1);
+        let count = |team| battle.ships.iter().filter(|s| s.team == team).count();
+        assert_eq!([0, 1].map(count), [32; 2]);
+        for (index, ship) in battle.ships.iter().enumerate() {
+            for other in &battle.ships[index + 1..] {
+                assert!(
+                    ship.pos.distance(other.pos) > 400.0,
+                    "{} on {}",
+                    ship.name,
+                    other.name
+                );
+                assert_ne!(ship.name, other.name);
+            }
+        }
+        let mut shared = setup.clone();
+        shared.guests = vec![recruit("Beto", ShipClass::Sif, 0)];
+        assert!(shared.problem().is_some());
     }
 }

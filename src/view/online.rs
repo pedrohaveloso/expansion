@@ -3,7 +3,7 @@
 
 use super::Options;
 use super::campaign::Journey;
-use super::game::{Game, MAX_SHIPS, Mode, Plan, Recruit, Screen, Setup, launch, step_battle};
+use super::game::{Game, MAX_SHARED, Mode, Plan, Recruit, Screen, Setup, launch, step_battle};
 use super::glyphs::{self, Glyph};
 use super::menu::{Page, page_title};
 use super::portraits::close_up;
@@ -714,7 +714,7 @@ impl Visit {
             Mode::Lesson(_) => false,
         };
         let setup = &start.setup;
-        let sane = setup.total() <= MAX_SHIPS + MAX_PLAYERS
+        let sane = setup.total() <= MAX_SHARED + MAX_PLAYERS
             && (1_000.0..200_000.0).contains(&setup.distance)
             && setup.rocks <= 200
             && start.rocks.len() <= 200

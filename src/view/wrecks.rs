@@ -376,6 +376,12 @@ struct Edges {
 #[derive(Resource, Default)]
 pub struct Broken(HashSet<ShipId>);
 
+impl Broken {
+    pub fn contains(&self, ship: ShipId) -> bool {
+        self.0.contains(&ship)
+    }
+}
+
 /// Meshes of one piece, shared by every ship of the class.
 struct Debris {
     center: Vec3,
@@ -383,12 +389,35 @@ struct Debris {
     meshes: [Option<Mesh3d>; 3],
 }
 
+/// A piece still in main memory.
+struct Cut {
+    center: Vec3,
+    meshes: [Option<Mesh>; 3],
+}
+
 /// Pieces of the classes on the field. They are cut on another thread when a class first
-/// shows up, long before anybody can shoot at it.
+/// shows up, long before anybody can shoot at it. They take as much room as the ship itself,
+/// so they only go to the graphics card once a ship of the class breaks up.
 #[derive(Resource, Default)]
 struct Breakers {
+    cut: HashMap<ShipClass, Vec<Cut>>,
     ready: HashMap<ShipClass, Vec<Debris>>,
-    working: HashMap<ShipClass, Mutex<Receiver<Vec<Fragment>>>>,
+    working: HashMap<ShipClass, Mutex<Receiver<Vec<Cut>>>>,
+}
+
+impl Breakers {
+    fn debris(&mut self, class: ShipClass, meshes: &mut Assets<Mesh>) -> Option<&[Debris]> {
+        if let Some(pieces) = self.cut.remove(&class) {
+            let debris = pieces.into_iter().map(|piece| Debris {
+                center: piece.center,
+                meshes: piece
+                    .meshes
+                    .map(|mesh| mesh.map(|mesh| Mesh3d(meshes.add(mesh)))),
+            });
+            self.ready.insert(class, debris.collect());
+        }
+        self.ready.get(&class).map(Vec::as_slice)
+    }
 }
 
 /// Shapes shared by every loose bit.
@@ -421,35 +450,55 @@ fn clear_field(game: Res<Game>, mut broken: ResMut<Broken>, mut breakers: ResMut
     broken.0.clear();
     let present = |class: &ShipClass| game.battle.ships.iter().any(|s| s.spec.class == *class);
     breakers.ready.retain(|class, _| present(class));
+    breakers.cut.retain(|class, _| present(class));
 }
 
-fn cut_hulls(game: Res<Game>, mut breakers: ResMut<Breakers>, mut meshes: ResMut<Assets<Mesh>>) {
-    let Breakers { ready, working } = &mut *breakers;
+/// Classes being cut at the same time. A whole fleet at once would take every core from the
+/// battle that has just begun.
+const CUTTERS: usize = 3;
+
+fn cut_hulls(game: Res<Game>, mut breakers: ResMut<Breakers>) {
+    let Breakers {
+        cut,
+        ready,
+        working,
+    } = &mut *breakers;
     for ship in &game.battle.ships {
         let class = ship.spec.class;
-        if ready.contains_key(&class) || working.contains_key(&class) {
+        if cut.contains_key(&class) || ready.contains_key(&class) || working.contains_key(&class) {
             continue;
+        }
+        if working.len() >= CUTTERS {
+            break;
         }
         let (sender, receiver) = channel();
         std::thread::spawn(move || {
+            let mut pieces = Vec::new();
+            for fragment in shatter(spec(class), &assemble(class).sections) {
+                pieces.push(Cut {
+                    center: fragment.center,
+                    meshes: [fragment.shell, fragment.guts, fragment.edges]
+                        .map(|mesh| (!mesh.is_empty()).then(|| mesh.into_mesh())),
+                });
+            }
             // Nobody is left to receive it if the game closed meanwhile.
-            let _ = sender.send(shatter(spec(class), &assemble(class).sections));
+            let _ = sender.send(pieces);
         });
         working.insert(class, Mutex::new(receiver));
     }
-    // One class per frame keeps the uploads from piling up.
-    let finished = working.iter().find_map(|(class, receiver)| {
-        let fragments = receiver.lock().ok()?.try_recv().ok()?;
-        Some((*class, fragments))
-    });
-    if let Some((class, fragments)) = finished {
+    let mut finished = Vec::new();
+    for (class, receiver) in &*working {
+        if let Some(pieces) = receiver
+            .lock()
+            .ok()
+            .and_then(|pieces| pieces.try_recv().ok())
+        {
+            finished.push((*class, pieces));
+        }
+    }
+    for (class, pieces) in finished {
         working.remove(&class);
-        let debris = fragments.into_iter().map(|fragment| Debris {
-            center: fragment.center,
-            meshes: [fragment.shell, fragment.guts, fragment.edges]
-                .map(|mesh| (!mesh.is_empty()).then(|| Mesh3d(meshes.add(mesh.into_mesh())))),
-        });
-        ready.insert(class, debris.collect());
+        cut.insert(class, pieces);
     }
 }
 
@@ -523,7 +572,8 @@ fn cut_scrap(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>) {
 fn break_ships(
     mut commands: Commands,
     game: Res<Game>,
-    breakers: Res<Breakers>,
+    mut breakers: ResMut<Breakers>,
+    mut meshes: ResMut<Assets<Mesh>>,
     embers: Res<Embers>,
     palette: Res<Palette>,
     scrap: Res<Scrap>,
@@ -536,7 +586,7 @@ fn break_ships(
         if !ship.destroyed || broken.0.contains(&ship.id) {
             continue;
         }
-        let Some(debris) = breakers.ready.get(&ship.spec.class) else {
+        let Some(debris) = breakers.debris(ship.spec.class, &mut meshes) else {
             continue;
         };
         broken.0.insert(ship.id);

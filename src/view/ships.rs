@@ -1,13 +1,15 @@
 //! Ship, turret and torpedo entities kept in step with the simulation.
 
+use super::camera::MainCamera;
 use super::game::{Game, Screen, Setup, step_battle};
 use super::hulls::{self, Section, ShipModel, Skin, arsenal};
-use super::meshes::Bvh;
+use super::meshes::{Builder, Bvh};
 use super::world::{Effect, GlowMaterial, Palette, SpriteBatch, faction_index};
+use super::wrecks::Broken;
 use crate::sim::ShipId;
 use crate::sim::arms::{Cannon, Method, Missile, Rail, Special};
 use crate::sim::ordnance::within_arc;
-use crate::sim::spec::{Faction, ModuleKind, Mount, ShipClass, spec};
+use crate::sim::spec::{Faction, ModuleKind, Mount, ShipClass, ShipSpec, spec};
 use bevy::asset::RenderAssetUsages;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::platform::collections::{HashMap, HashSet};
@@ -24,6 +26,8 @@ pub struct ClassMeshes {
     pub nozzles: Vec<(Vec3, f32)>,
     pub surface: Arc<Bvh>,
     radiators: Vec<(usize, Handle<Mesh>)>,
+    /// The whole ship in a couple of thousand triangles, for when it is far away.
+    distant: Handle<Mesh>,
 }
 
 /// Meshes of one section, by skin.
@@ -62,8 +66,16 @@ impl Shipyard {
     }
 }
 
+/// A ship on screen. It holds the detailed model, `ShipView`, and the rough one, `Distant`.
+#[derive(Component)]
+struct ShipRoot(ShipId);
+
+/// The model up close, with everything that hangs from it.
 #[derive(Component)]
 pub struct ShipView(pub ShipId);
+
+#[derive(Component)]
+struct Distant(ShipId);
 
 #[derive(Component)]
 struct PdcView {
@@ -121,6 +133,10 @@ pub struct Whole(pub ShipId);
 #[derive(Component)]
 struct Lit(ShipId);
 
+/// Ships too small on screen for anybody to see their turrets turn.
+#[derive(Resource, Default)]
+struct Remote(HashSet<ShipId>);
+
 /// Damage marks per ship, oldest first.
 #[derive(Resource, Default)]
 pub struct Scars(HashMap<ShipId, Vec<Entity>>);
@@ -131,6 +147,7 @@ impl Plugin for ShipsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Wrecks>()
             .init_resource::<Scars>()
+            .init_resource::<Remote>()
             .add_systems(Startup, build_shipyard)
             .add_systems(
                 Update,
@@ -145,12 +162,16 @@ impl Plugin for ShipsPlugin {
                 (
                     spawn_ships,
                     move_ships,
-                    aim_turrets,
-                    update_radiators,
-                    update_plumes,
-                    sync_torpedoes,
-                    mourn,
+                    choose_detail,
+                    (
+                        aim_turrets,
+                        update_radiators,
+                        update_plumes,
+                        sync_torpedoes,
+                        mourn,
+                    ),
                 )
+                    .chain()
                     .after(step_battle)
                     .run_if(in_state(Screen::Battle)),
             );
@@ -314,6 +335,22 @@ fn launch_hulls(
     }
 }
 
+/// Rough copy of a ship with its radiators out.
+fn distant(ship: &ShipSpec, model: &ShipModel) -> Builder {
+    let mut rough = Builder::new();
+    let solid = model
+        .sections
+        .iter()
+        .flat_map(|part| [&part.hull, &part.machinery]);
+    rough.approximate(solid, ship.length as f32 / 42.0);
+    for index in ship.modules_of(ModuleKind::Radiator) {
+        let shape = ship.modules[index].shape;
+        let half = shape.half.as_vec3().max(Vec3::splat(0.2));
+        rough.block(shape.center.as_vec3(), half, 0.0, [0.12, 0.11, 0.11]);
+    }
+    rough
+}
+
 fn load(meshes: &mut Assets<Mesh>, class: ShipClass, model: &ShipModel) -> ClassMeshes {
     let ship = spec(class);
     let radiators = ship
@@ -332,6 +369,7 @@ fn load(meshes: &mut Assets<Mesh>, class: ShipClass, model: &ShipModel) -> Class
         nozzles: model.nozzles.clone(),
         surface: model.surface.clone(),
         radiators,
+        distant: meshes.add(distant(ship, model).into_mesh()),
     }
 }
 
@@ -518,12 +556,27 @@ fn spawn_ships(
         let faction = ship.spec.faction;
         let index = faction_index(faction);
         let skins = skins(&palette, faction);
-        commands
+        let whole = commands
             .spawn((
-                ShipView(id),
+                ShipRoot(id),
                 game.ship_transform(ship),
                 Visibility::default(),
                 DespawnOnExit(Screen::Battle),
+            ))
+            .with_child((
+                Distant(id),
+                Mesh3d(entry.distant.clone()),
+                MeshMaterial3d(skins[0].clone()),
+                Visibility::Hidden,
+                NotShadowCaster,
+            ))
+            .id();
+        commands
+            .spawn((
+                ShipView(id),
+                Transform::default(),
+                Visibility::default(),
+                ChildOf(whole),
             ))
             .with_children(|root| {
                 for section in &entry.sections {
@@ -638,7 +691,7 @@ fn spawn_ships(
 fn move_ships(
     game: Res<Game>,
     wrecks: Res<Wrecks>,
-    mut views: Query<(&ShipView, &mut Transform, &mut Visibility)>,
+    mut views: Query<(&ShipRoot, &mut Transform, &mut Visibility)>,
 ) {
     for (view, mut transform, mut visibility) in &mut views {
         let ship = game.battle.ship(view.0);
@@ -652,8 +705,50 @@ fn move_ships(
     }
 }
 
+/// Shows the detailed model only of ships large enough on screen to tell the difference.
+fn choose_detail(
+    game: Res<Game>,
+    camera: Single<(&Transform, &Projection), With<MainCamera>>,
+    mut remote: ResMut<Remote>,
+    mut near: Query<(&ShipView, &mut Visibility), Without<Distant>>,
+    mut far: Query<(&Distant, &mut Visibility), Without<ShipView>>,
+) {
+    /// Share of the height of the screen below which a ship is drawn roughly.
+    const SMALL: f32 = 0.065;
+    let (camera, lens) = *camera;
+    let fov = match lens {
+        Projection::Perspective(lens) => lens.fov,
+        Projection::Orthographic(_) | Projection::Custom(_) => 1.0,
+    };
+    remote.0.clear();
+    for ship in &game.battle.ships {
+        // The telescope is always on the target, and a wreck is made of the detailed parts.
+        if ship.destroyed || game.target == Some(ship.id) || game.watched().id == ship.id {
+            continue;
+        }
+        let away = game.place(game.position(ship)).distance(camera.translation);
+        if (ship.spec.length as f32) < SMALL * away * 2.0 * (fov / 2.0).tan() {
+            remote.0.insert(ship.id);
+        }
+    }
+    let shown = |on: bool| {
+        if on {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        }
+    };
+    for (view, mut visibility) in &mut near {
+        visibility.set_if_neq(shown(!remote.0.contains(&view.0)));
+    }
+    for (view, mut visibility) in &mut far {
+        visibility.set_if_neq(shown(remote.0.contains(&view.0)));
+    }
+}
+
 fn aim_turrets(
     game: Res<Game>,
+    remote: Res<Remote>,
     mut pdcs: Query<(&PdcView, &mut Transform, &mut Visibility), Without<RailView>>,
     mut rails: Query<(&RailView, &mut Transform, &mut Visibility)>,
     mut specials: Query<
@@ -669,6 +764,9 @@ fn aim_turrets(
         }
     };
     for (view, mut transform, mut visibility) in &mut pdcs {
+        if remote.0.contains(&view.ship) {
+            continue;
+        }
         let ship = game.battle.ship(view.ship);
         let mount = ship.spec.pdcs[view.gun];
         let aim = ship.pdcs[view.gun].aim;
@@ -686,6 +784,9 @@ fn aim_turrets(
         visibility.set_if_neq(shown(intact));
     }
     for (view, mut transform, mut visibility) in &mut specials {
+        if remote.0.contains(&view.ship) {
+            continue;
+        }
         let ship = game.battle.ship(view.ship);
         let mount = ship.spec.specials[view.gun];
         if let Some(special) = ship.spec.arms.special {
@@ -696,6 +797,9 @@ fn aim_turrets(
         visibility.set_if_neq(shown(intact));
     }
     for (view, mut transform, mut visibility) in &mut rails {
+        if remote.0.contains(&view.ship) {
+            continue;
+        }
         let ship = game.battle.ship(view.ship);
         let mount = ship.spec.railguns[view.gun];
         let side = Vec3::Y * mount.position.y.signum() as f32;
@@ -714,10 +818,14 @@ fn aim_turrets(
 
 fn update_radiators(
     game: Res<Game>,
+    remote: Res<Remote>,
     mut views: Query<(&RadiatorView, &mut Transform, &mut Visibility)>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     for (view, mut transform, mut visibility) in &mut views {
+        if remote.0.contains(&view.ship) {
+            continue;
+        }
         let ship = game.battle.ship(view.ship);
         let shape = ship.spec.modules[view.module].shape;
         let intact = ship.modules[view.module].integrity > 0.0 && !ship.destroyed;
@@ -740,10 +848,14 @@ fn update_radiators(
         }
         transform.translation = inner.lerp(side, out) + Vec3::Z * center.z;
         transform.scale = scale;
-        if let Some(mut material) = materials.get_mut(&view.material) {
-            let heat = (ship.heat as f32).clamp(0.0, 1.3);
-            // Dull red through orange as the coolant gets hotter.
-            let glow = LinearRgba::rgb(heat * heat * 1.5, heat.powi(4) * 0.8, heat.powi(7) * 0.3);
+        // In steps: every change sends the material to the graphics card again.
+        let heat = ((ship.heat as f32).clamp(0.0, 1.3) * 60.0).round() / 60.0;
+        // Dull red through orange as the coolant gets hotter.
+        let glow = LinearRgba::rgb(heat * heat * 1.5, heat.powi(4) * 0.8, heat.powi(7) * 0.3);
+        let stale = |material: &StandardMaterial| material.emissive != glow;
+        if materials.get(&view.material).is_some_and(stale)
+            && let Some(mut material) = materials.get_mut(&view.material)
+        {
             material.emissive = glow;
         }
     }
@@ -753,12 +865,16 @@ fn update_plumes(
     time: Res<Time>,
     game: Res<Game>,
     yard: Res<Shipyard>,
+    remote: Res<Remote>,
     mut plumes: Query<(&PlumeView, &mut Transform, &mut Visibility)>,
     mut lights: Query<(&DriveLight, &mut PointLight)>,
     mut glows: ResMut<Assets<GlowMaterial>>,
 ) {
     let flicker = 1.0 + 0.04 * (time.elapsed_secs() * 47.0).sin();
     for (view, mut transform, mut visibility) in &mut plumes {
+        if remote.0.contains(&view.ship) {
+            continue;
+        }
         let ship = game.battle.ship(view.ship);
         // A drive that no longer works gives no flame, whatever the others are doing.
         let drive = ship.spec.modules_of(ModuleKind::Drive).nth(view.nozzle);
@@ -780,13 +896,23 @@ fn update_plumes(
         if burn > 0.004 {
             let length = radius * (10.0 + 36.0 * burn.sqrt()) * flicker;
             transform.scale = Vec3::new(radius * 0.86, radius * 0.86, length);
-            if let Some(mut material) = glows.get_mut(&view.material) {
-                material.params.y = 1.6 + 4.0 * burn.sqrt();
-                material.params.z = view.ship.0 as f32 * 3.7;
+            let (light, phase) = (
+                ((1.6 + 4.0 * burn.sqrt()) * 20.0).round() / 20.0,
+                view.ship.0 as f32 * 3.7,
+            );
+            let stale =
+                |glow: &GlowMaterial| glow.params.yz().distance(Vec2::new(light, phase)) > 0.01;
+            if glows.get(&view.material).is_some_and(stale)
+                && let Some(mut material) = glows.get_mut(&view.material)
+            {
+                (material.params.y, material.params.z) = (light, phase);
             }
         }
     }
     for (light, mut point) in &mut lights {
+        if remote.0.contains(&light.0) {
+            continue;
+        }
         let ship = game.battle.ship(light.0);
         let size = ship.spec.length as f32 / 60.0;
         point.intensity = ship.burn as f32 * 3.2e7 * size * size * flicker;
@@ -842,6 +968,7 @@ fn sync_torpedoes(
 /// Ages the wrecks, hides what broke, and puts out the lights of dead ships.
 fn mourn(
     game: Res<Game>,
+    broken: Res<Broken>,
     mut wrecks: ResMut<Wrecks>,
     mut wholes: Query<(&Whole, &mut Visibility), Without<Lit>>,
     mut lights: Query<(&Lit, &mut Visibility), Without<Whole>>,
@@ -850,7 +977,8 @@ fn mourn(
         *wrecks.0.entry(ship.id).or_default() += game.frame_time;
     }
     for (whole, mut visibility) in &mut wholes {
-        if game.battle.ship(whole.0).destroyed {
+        // Until its pieces are cut the hull stays, rather than leaving nothing there.
+        if broken.contains(whole.0) {
             visibility.set_if_neq(Visibility::Hidden);
         }
     }

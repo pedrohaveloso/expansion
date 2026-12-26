@@ -27,7 +27,9 @@ use crate::sim::{Battle, ESCAPE_RANGE, Event, Loss, ShipId, Verdict};
 use bevy::prelude::*;
 
 const TORPEDO_MARKERS: usize = 32;
-const SHIP_MARKERS: usize = 44;
+const SHIP_MARKERS: usize = 100;
+/// With more ships than this around, only the ones being looked at show their names.
+const CROWD: usize = 14;
 const LOG_LINES: usize = 5;
 /// Broken parts named on the target panel.
 const BROKEN: usize = 4;
@@ -2061,7 +2063,12 @@ fn place_markers(
                 let selected = game.target == Some(ship.id);
                 // A swarm would bury the screen in names.
                 let small = ship.berth.is_some();
-                if !small || selected {
+                let looked = || {
+                    let way = game.place(game.position(ship)) - view.translation();
+                    view.forward().angle_between(way) < 0.07
+                };
+                let named = others.len() <= CROWD || looked();
+                if selected || !small && named {
                     label = format!("{}\n{}", ship.name, distance(range));
                 }
                 if me.spec.wing > 0 {

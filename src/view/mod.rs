@@ -136,7 +136,9 @@ pub fn run(options: Options) -> AppExit {
     match options.preset {
         0 => setup.apply_duel(),
         1 => setup.apply_fleet_battle(),
-        _ => setup.apply_three_way(),
+        2 => setup.apply_three_way(),
+        3 => setup.apply_armada(16),
+        _ => setup.apply_armada(32),
     }
     if let Some(distance) = options.distance {
         setup.distance = distance;
