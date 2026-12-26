@@ -28,15 +28,15 @@ Comandar uma nave de guerra em que cada tiro tem consequência física. O tiro a
 ## Capabilities
 
 - Instrução, Carreira, Árvore de tecnologia, Campanha, Operações, Sobrevivência, Batalha personalizada e Jogar com amigos.
-- 120 naves de três nações, cada uma com modelo próprio, bandeira e pintura.
-- Batalha com esquadra, mapa tático em 3D, telescópio do alvo, câmera de impacto em raio-X, radar e relatório.
+- 126 naves de três nações, cada uma com modelo próprio, bandeira, pintura e lista de munição.
+- Batalha com esquadra, esquadrilhas de porta-naves, quadro de avarias, mapa tático em 3D, telescópio do alvo, câmera de impacto em raio-X, radar e relatório.
 
 ## Constraints
 
 - Universo original: nada de arte, nomes ou desenhos de séries, livros ou outros jogos.
 - Interface em português. Números com vírgula decimal e sinal de menos verdadeiro.
 - Em batalha, nada cobre a nave do jogador (centro e centro inferior da tela).
-- Tudo é embutido no executável, sem arquivos ao lado. Fontes precisam de licença compatível com a GPL 3.0 ou posterior.
+- Tudo é embutido no executável, sem arquivos ao lado. Fontes, imagens e sons de outras pessoas precisam de licença compatível com a GPL 3.0 ou posterior e de crédito em um `LICENSE.txt` na mesma pasta.
 - As telas são desenhadas para 1920 × 1080. O tamanho da interface vai de 70% a 160%, mas para no maior valor em que nada se sobrepõe, e encolhe sozinho em telas menores.
 - Cor nunca é o único sinal de estado: há sempre uma palavra, um número ou uma forma junto.
 - Nada redundante: um dado aparece uma vez por tela, e título ou botão não ganha frase que o repita. Texto só fica se mudar o que quem joga vai fazer.

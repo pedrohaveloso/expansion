@@ -50,8 +50,8 @@ O computador pode estar em uso: não envie teclado nem mouse sintéticos para te
 - `src/sim/` é a simulação: Rust puro, sem ECS, determinística por semente, passo fixo de 1/60 s, `f64`. Do Bevy usa só os tipos de matemática. Nada de renderização, tempo real ou entrada aqui.
 - `src/net/` são as partidas pela rede. Mudou uma mensagem, uma nave ou uma regra de combate? Aumente `PROTOCOL` em `net/wire.rs`: os dois lados montam a batalha por conta própria.
 - Um campo novo em `Ship` que muda durante a batalha precisa entrar em `Condition` ou `Motion` (`sim/replica.rs`), ou os convidados não o veem.
-- `src/career.rs` são as regras da carreira e o desenho das árvores. Um campo novo no salvamento precisa de valor padrão.
-- Toda nave tem modelo próprio, feito para o papel e a nação dela. Não estique nem recolora um casco existente para criar outro. Depois de modelar, olhe: `GALLERY=venus:2 cargo test --lib gallery -- --ignored`.
+- `src/career.rs` são as regras da carreira, e `src/lineage.rs`, o tabuleiro de cada nação. Um campo novo no salvamento precisa de valor padrão.
+- Toda nave tem modelo próprio, feito para o papel e a nação dela. Não estique nem recolora um casco existente para criar outro. Depois de modelar, olhe: `GALLERY=venus:2 cargo test --lib gallery -- --ignored`. Mudou a forma de uma nave ou arma? Refaça os cartões: `cargo test --lib pack_portraits -- --ignored`.
 - Nenhuma arma pode atirar através da própria nave. O teste `no_gun_shoots_through_its_own_ship` diz qual, onde e por quê.
 - `src/campaign.rs` são as regras da campanha, também sem tela. Mudou o formato salvo ou os módulos de uma classe? Aumente `VERSION`.
 - Online, `Battle` do convidado é uma cópia (`is_replica`): não decida nada a partir dela, e lembre que nosso time pode não ser o 0.

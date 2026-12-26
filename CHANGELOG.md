@@ -9,7 +9,18 @@ O que muda para quem joga, da versão mais nova para a mais antiga.
 - Locais, operações, linhas de nave, paradas da campanha e sistemas da nave têm imagem ou símbolo.
 - A interface encolhe sozinha em telas menores, sem um painel cobrir o outro.
 - Na batalha, a barra de armas mostra as armas da sua nave, avisos repetidos viram um contador e a tripulação aparece pessoa por pessoa.
-- A batalha começa com as oito teclas essenciais na tela. `F1` abre a lista completa.
+- A primeira batalha mostra as teclas essenciais. `F1` abre a lista completa e, de novo, fecha. Depois disso ela não aparece mais sozinha.
+- Porta-naves: dois por nação, no fim da árvore. Escolha quem as esquadrilhas atacam ou protegem com `5` e um clique, na batalha ou no mapa.
+- Armas novas em 75 naves: lasers que queimam mísseis, obuseiros, foguetes e minas, com a tecla `4`.
+- Munição: escolha quais mísseis e projéteis cada nave leva. Na batalha, aperte de novo a tecla da arma para trocar.
+- Árvore de tecnologia refeita, com eras, anos e a história de cada nave. As que você já tinha continuam suas.
+- Quadro de avarias em `N`: veja o nome de cada peça, quem está consertando e quanto falta, e clique no que deve vir primeiro.
+- Os engenheiros agora andam pela nave até a avaria.
+- Terra, Lua, Marte, Vênus, Júpiter, Saturno e Netuno usam mapas reais.
+- Sons novos, feitos de gravações, para todas as armas e impactos.
+- Naves grandes levam mais iscas: um couraçado passou de 11 para 32.
+- A árvore abre na hora, e a nave escolhida mostra uma imagem enquanto o modelo carrega.
+- Todas as páginas do menu têm a mesma margem e o botão de voltar no mesmo lugar.
 - Se o jogo não conseguir ler um salvamento, ele guarda o arquivo antigo na mesma pasta em vez de gravar por cima.
 - Uma partida online rende no máximo 10.000 pontos de pesquisa para quem entrou na sala de outra pessoa.
 - Quem se conecta a uma sala e não entra na partida, ou para de responder, perde o lugar em alguns segundos.

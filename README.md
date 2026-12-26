@@ -1,10 +1,10 @@
 # Expansion
 
-![Nave do Diretório de Vênus em combate, com Saturno ao fundo](docs/images/battle.jpg)
+![Porta-naves da Coalizão em combate, com a Terra ao fundo](docs/images/battle.jpg)
 
 Jogo de batalha entre naves espaciais para Windows e Linux, feito em Rust com Bevy e Vulkan. As naves têm inércia: para frear, é preciso virar e queimar o motor na direção oposta. Não existe barra de vida. Cada tiro atravessa a blindagem e atinge o que estiver no caminho, seja um reator, um tanque ou um tripulante.
 
-Dá para jogar sozinho ou em até quatro pessoas pela internet. O universo, as naves, as bandeiras e os sons são originais e gerados por código, inspirados na ficção científica que leva a física a sério.
+Dá para jogar sozinho ou em até quatro pessoas pela internet. O universo, as naves e as bandeiras são originais, inspirados na ficção científica que leva a física a sério.
 
 ## Baixar
 
@@ -28,11 +28,13 @@ Precisa de uma placa de vídeo com Vulkan. A referência de desempenho é uma GT
 
 ## Árvore de tecnologia
 
-São 120 naves, 40 por nação, cada uma com modelo próprio. A árvore desce em cinco linhas de oito postos: escolta, mísseis, linha, artilharia e assalto. Algumas naves abrem caminho para mais de um tipo.
+São 126 naves, 42 por nação, cada uma com modelo próprio. Cada nação tem um tabuleiro dividido em eras, em que as naves descendem umas das outras. Elas se dividem em escolta, mísseis, linha, artilharia e assalto, e as últimas eras trazem os porta-naves.
 
 ![Árvore de tecnologia do Diretório de Vênus](docs/images/tree.jpg)
 
-As imagens usam a mesma escala: a menor nave tem 28 m e a maior, 218 m. Clicar em uma a abre em 3D, com a ficha ao lado. Cada nação tem seus próprios mísseis, railguns e canhões, e nenhum é igual ao de outra.
+A menor nave tem 28 m e a maior, 218 m. Clicar em uma a abre em 3D, com a ficha ao lado. Cada nação tem seus próprios mísseis, railguns, canhões, lasers, obuseiros, foguetes e minas, e nenhum é igual ao de outra.
+
+Em **Munição** você escolhe quais mísseis e projéteis cada nave leva para a batalha.
 
 ## Jogar com amigos
 
@@ -65,14 +67,17 @@ A conexão é direta entre os computadores sempre que os roteadores permitem. Qu
 | `A` `D` `Espaço` `Z` | propulsores laterais |
 | `Y` | igualar a velocidade com a do alvo |
 | `F` | manter o nariz na solução de tiro |
-| `1` `2` `3` e clique | railgun, canhões de defesa no manual, mísseis |
+| `1` `2` `3` e clique | railgun, canhões de defesa no manual, mísseis; `1` ou `3` de novo troca a munição |
+| `4` e clique | arma especial: laser, obuseiro, foguetes ou minas |
+| `5` e clique | mandar uma esquadrilha atacar ou proteger quem está na mira; `5` de novo troca de esquadrilha |
+| `U` | chamar as esquadrilhas de volta |
 | `G` (segurar) | lançar mísseis sem trocar de arma |
 | `H` | escolher o sistema do alvo a atingir |
 | `R` | canhões automáticos: defesa, fogo livre, cessar fogo |
 | `V` | soltar iscas |
 | Botão direito | mira telescópica; a roda ajusta o zoom |
 | `T` `Tab` | próximo alvo, alvo mais perto da mira |
-| `N` | prioridade dos reparos |
+| `N` | quadro de avarias: clique no que deve ser consertado primeiro |
 | `L` `K` | radiadores, pressurizar a cabine |
 | `B` | ejetar o reator em falha |
 | `J` | recuar: a 22 km de todos os inimigos, a nave escapa |
@@ -82,7 +87,7 @@ A conexão é direta entre os computadores sempre que os roteadores permitem. Qu
 | `P` | piloto automático |
 | `F1` `Esc` | lista de teclas, menu de pausa |
 
-No mapa, clicar em um inimigo o seleciona, o botão direito gira a vista e a roda aproxima. O tempo para ao abrir; `Enter` solta.
+No mapa, clicar em um inimigo o seleciona ou, com `5` na mão, manda a esquadrilha até ele. O botão direito gira a vista e a roda aproxima. O tempo para ao abrir; `Enter` solta.
 
 A nave tem inércia, mas os propulsores gastam sozinhos a deriva lateral: ao soltar o `W`, ela segue para a frente e para de escorregar em alguns segundos. Em Configurações, "Pilotagem" muda isso para assistida, em que o motor também corrige o rumo, ou para inércia pura.
 
@@ -136,4 +141,4 @@ Quem publica a própria versão precisa de outra chave de assinatura e de outro 
 
 O Expansion é software livre, sob a [GNU GPL](LICENSE) versão 3 ou, se você preferir, qualquer versão posterior. Dá para usar, estudar, modificar e distribuir. Quem distribui o jogo, modificado ou não, precisa oferecer o código-fonte sob a mesma licença.
 
-A interface usa a fonte [Barlow](https://github.com/jpt/barlow), sob a [licença OFL](assets/fonts/LICENSE.txt).
+A interface usa a fonte [Barlow](https://github.com/jpt/barlow), sob a [licença OFL](assets/fonts/LICENSE.txt). Os mapas dos planetas são do [Solar System Scope](https://www.solarsystemscope.com/textures/), sob [CC BY 4.0](assets/planets/LICENSE.txt), com mudanças. Os efeitos sonoros partem de [gravações CC0 e de domínio público](assets/sounds/LICENSE.txt).

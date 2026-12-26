@@ -233,3 +233,47 @@ Eram 39 armas com nomes e números diferentes e três desenhos, um por nação. 
 ## 2026-12-26: skill de interface no repositório
 
 A skill [impeccable](https://github.com/pbakaus/impeccable) (Apache 2.0) fica em `.claude/skills/impeccable`, com `PRODUCT.md` e `DESIGN.md` na raiz, para que qualquer pessoa ou agente siga o mesmo sistema visual. O detector automático dela não foi ligado: ele só lê HTML e CSS.
+
+## 2026-12-26: tabuleiro por eras no lugar da grade
+
+A árvore era uma grade de cinco colunas por oito linhas, igual nas três nações. Agora cada nação tem um tabuleiro próprio, dividido em eras, com ano, história e descendência para cada nave. A posição deixou de vir do posto e da linha e passou a ser escrita à mão em `lineage.rs`. Isso dá mais trabalho a cada nave nova, mas mostra de onde ela veio.
+
+O preço e o equilíbrio continuam dependendo do posto. Quem já tinha naves não perde nenhuma.
+
+## 2026-12-26: cartões das naves embutidos
+
+Substitui "imagens da árvore na mesma escala". Desenhar 120 imagens ao abrir a árvore levava segundos. As 131 imagens agora vão prontas no executável e somam 3 MB, de um total de mais de 100. Um teste desenha todas de novo e compara, para nenhuma ficar desatualizada.
+
+A escala comum também saiu. No cartão menor do tabuleiro, uma corveta teria 11 pixels. As naves grandes continuam maiores, em proporção mais suave.
+
+## 2026-12-26: fotografias dos planetas
+
+Substitui a parte de "texturas geradas por código" que falava dos planetas. Os continentes sorteados não lembravam a Terra. Os mapas são do Solar System Scope, sob CC BY 4.0, e somam 10 MB. Cascos, máquinas, rochas e bandeiras continuam pintados por código, porque pertencem ao universo do jogo.
+
+## 2026-12-26: sons feitos de gravações
+
+Os efeitos eram só tons e ruído. Agora partem de gravações de domínio público de batidas em metal, disparos e explosões, com a velocidade reduzida e misturadas ao tranco que cada arma daria no casco. Só entram gravações CC0 ou de domínio público, para o jogo continuar livre. A música e os avisos seguem sintetizados.
+
+## 2026-12-26: porta-naves no fim da árvore
+
+O porta-naves chega nos postos VII e VIII porque depende de uma frota em volta. As naves de ataque são naves completas, com a mesma física e as mesmas regras de dano, o que limita a quantidade a 12 por porta-naves.
+
+O capitão dá ordens a duas esquadrilhas, e não a cada nave. Comandar uma por uma tiraria a atenção da própria nave, e uma ordem só para todas impediria atacar e se proteger ao mesmo tempo.
+
+Em um duelo sozinho ele perde mais do que ganha, e isso é intencional.
+
+## 2026-12-26: armas especiais no lugar de canhões
+
+Lasers, obuseiros, foguetes e minas ocupam o lugar de canhões de defesa que já existiam. Quem ganha uma arma nova perde defesa, e os cascos não precisaram crescer. Cada tipo se baseia em algo que funciona hoje ou está em teste. Ficaram de fora armas que dependem de física inventada.
+
+## 2026-12-26: munição escolhida nave por nave
+
+Uma lista igual para todas faria cada nave aceitar qualquer coisa. Cada classe tem a sua, escrita à mão, com o que combina com o papel dela. O volume do paiol é fixo, então a escolha é sempre uma troca.
+
+## 2026-12-26: engenheiros andam até a avaria
+
+O conserto começava na hora, e `N` escolhia só entre quatro categorias. Agora a distância até a peça e a aceleração da nave contam, e o quadro de avarias mostra o que está acontecendo. Sem nenhuma ordem, a tripulação escolhe sozinha o que consertar.
+
+## 2026-12-26: teclas aparecem até serem fechadas
+
+O quadro de teclas abria em toda batalha e sumia sozinho depois de 45 segundos. Agora fica na tela até a pessoa fechá-lo com `F1` e não volta nas batalhas seguintes. Um lembrete com a tecla continua no canto superior direito.

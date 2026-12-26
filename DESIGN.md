@@ -85,7 +85,7 @@ Barlow, desenhada a partir de placas e letreiros de estrada, em três cortes: Co
 
 ## Layout
 
-A placa fica à esquerda, com a largura de `plate_width`, e a câmera centraliza a nave no espaço que sobra. A ficha da nave vai embaixo dela, no lado escuro.
+A placa fica à esquerda e tem sempre a mesma largura (`PLATE_WIDTH`), a mesma margem e o botão de voltar no mesmo lugar. Só a primeira página, mais estreita, e o mapa da campanha, em tela cheia, fogem disso. O conteúdo de uma página ocupa `CONTENT`. A câmera centraliza a nave no espaço que sobra, e a ficha dela vai sempre no mesmo canto (`sheet_node`), com as ações embaixo.
 
 A ação principal fica no pé da placa. A primeira página destaca um único próximo passo: a primeira lição, a viagem em andamento ou a carreira.
 
@@ -99,15 +99,18 @@ Sem sombras e sem brilho. A profundidade vem das três tintas: `deep`, `field` e
 
 ## Shapes
 
-Cantos retos e áreas cheias. Contorno só em dois casos: nave que já pode ser pesquisada e arma na mão.
+Cantos retos e áreas cheias. Contorno só em três casos: nave que já pode ser pesquisada, arma na mão e peças da planta da nave, em que a cor do contorno é o estado.
 
 ## Components
 
 - **Botões** (`Tone`): `Primary`, um por tela; `Plain`; `Quiet`, para listas; `Chosen`, a opção em vigor; `Danger`, para sair ou descartar.
 - **Opções lado a lado**: juntas, a 2 px, com a escolhida em `pale`.
 - **Pictogramas** (`src/view/glyphs.rs`): grade de 24 com um só peso de traço. Um assunto novo ganha um pictograma novo.
-- **Armas** (`src/view/hulls/arsenal.rs`): cada míssil, railgun e canhão tem modelo próprio. A imagem da interface sai do mesmo modelo que aparece na batalha.
-- **Locais** (`src/view/vistas.rs`): miniaturas pintadas com os mesmos planetas do céu.
+- **Armas** (`src/view/hulls/arsenal.rs`): cada arma e cada projétil tem modelo próprio. A imagem da interface sai do mesmo modelo que aparece na batalha.
+- **Locais** (`src/view/vistas.rs`): vistas pintadas com os mesmos planetas do céu. Também servem de fundo às eras da árvore.
+- **Tabuleiro** (`src/view/tree.rs`): eras em faixas, cartões de 138 px e linhas que passam por trás dos títulos. O caminho até a nave escolhida fica em `pale`.
+- **Espera**: enquanto um modelo carrega, a imagem da nave ocupa o lugar dele, com uma linha em movimento. A nave anterior some na hora.
+- **Quadro de avarias** (`src/view/damage.rs`): cobre a nave porque foi pedido, e a batalha continua por trás. Pictograma em toda peça, nome nas que têm espaço e uma lista do que está quebrado.
 - **Ficha da nave** (`src/view/sheet.rs`): barras comparam, números detalham, na mesma linha.
 
 `cargo test --lib kit_sheet -- --ignored` desenha armas, pictogramas e locais numa folha só, na pasta `gallery` da compilação.

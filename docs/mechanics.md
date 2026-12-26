@@ -4,7 +4,7 @@ Os números vivem no código. Esta página explica as regras e aponta onde cada 
 
 ## Árvores de tecnologia
 
-Cada nação tem 40 classes: cinco linhas de oito postos. A lista está em `fleet!`, em `src/sim/spec.rs`, e os desenhos em `src/sim/yards/`.
+Cada nação tem 42 classes: cinco linhas de oito postos e dois porta-naves, nos postos VII e VIII. A lista está em `fleet!`, em `src/sim/spec.rs`, e os desenhos em `src/sim/yards/`.
 
 | Linha | O que faz bem | O que falta |
 | --- | --- | --- |
@@ -13,6 +13,7 @@ Cada nação tem 40 classes: cinco linhas de oito postos. A lista está em `flee
 | Linha | um pouco de tudo | nada em especial |
 | Artilharia | railguns melhores e mais munição | defesa contra mísseis |
 | Assalto | blindagem e canhões pesados | velocidade |
+| Porta-naves | duas esquadrilhas que lutam longe dela | combate de perto |
 
 As nações resolvem os mesmos papéis de jeitos diferentes. A Coalizão põe chapa na proa e tanques em volta da espinha. O Diretório faz lâminas finas e velozes. A Frente arma o que já tinha: rebocadores, refinarias, uma tuneladora, um asteroide oco.
 
@@ -20,12 +21,16 @@ As classes da Coalizão levam nomes de estreitos, mares e oceanos; as do Diretó
 
 Operações e campanha usam `ShipClass::core` nos papéis fixos. O porte (`tier`) vem do posto: I e II são leves, III a VI pesadas, VII e VIII capitais.
 
+### Tabuleiro
+
+`src/lineage.rs` diz onde cada nave fica no tabuleiro da nação dela: coluna, linha, ano de entrada em serviço, história e de quais naves ela descende. Cada nação divide as dez linhas em cinco eras próprias. A forma de cada tabuleiro segue o jeito da nação: a Coalizão constrói por programas, o Diretório, por doutrinas, e a Frente aproveita o que já existia.
+
 ### Pesquisa
 
 As regras ficam em `src/career.rs`.
 
 - Cada capitão começa com a primeira nave da Linha de cada nação.
-- As naves não ficam só em linhas retas: algumas abrem também uma de outro tipo (`OFFSHOOTS`), e em alguns pontos só o desvio leva adiante (`BREAKS`). Ter qualquer uma das naves de cima basta.
+- Uma nave abre depois que você tem qualquer uma das que levam a ela (`parents`, em `lineage.rs`). As que não descendem de nenhuma já começam abertas para pesquisa.
 - Um posto custa 80, 200, 420, 750, 1.200, 1.800, 2.600 e 3.600 pontos, do I ao VIII. Os pontos são da nação da nave usada.
 - Uma batalha rende por tempo, acertos, mísseis abatidos, ondas e abates. Vencer multiplica por 1,5, e postos altos rendem mais.
 - Carreira, operações, sobrevivência e campanha rendem pesquisa e só aceitam naves já abertas. A batalha personalizada aceita qualquer uma e não rende nada. Para quem joga na sala de outra pessoa, uma batalha rende no máximo 10.000 pontos.
@@ -94,6 +99,7 @@ Estados de um módulo: operante, danificado (65% do rendimento), crítico (30%) 
 | Sensores | canhões e railgun perdem precisão |
 | Radiadores | o calor acumula |
 | Controle de avarias | reparos e combate a incêndio mais lentos |
+| Hangar | não lança nem recolhe esquadrilhas; com um dos hangares inteiro, os lançamentos ficam mais lentos |
 
 Uma nave sai de combate quando explode, quando fica sem tripulação ou quando perde motor, railguns e mísseis.
 
@@ -147,7 +153,8 @@ O alcance é contra um alvo parado em relação à nave que atira. Se ele foge, 
 - O míssil usa navegação proporcional e serpenteia na aproximação final. Quando a bateria acaba, ele se autodestrói.
 - Harmatã e Cascalho abrem em vários mísseis menores a 5 km do alvo.
 - O Serpe e o Surucucu são detectados mais tarde, então os canhões têm menos tempo.
-- Iscas têm 42% de chance de desviar cada míssil a menos de 12 km. Alguns buscadores reduzem essa chance.
+- Iscas têm 42% de chance de desviar cada míssil a menos de 12 km. Acima de 95 m de comprimento a chance diminui, até 23% nas maiores naves, porque é mais difícil se parecer com uma isca. Alguns buscadores também a reduzem.
+- A quantidade de iscas cresce com o comprimento: de 9 a 13 nas corvetas, 32 em um couraçado e 40 na maior nave-mãe. Escoltas e porta-naves levam 25% a mais.
 
 A faixa no painel do alvo mostra se o míssil chega: verde é a distância em que acerta mesmo que o alvo fuja, amarelo é o máximo se ele não fugir, e o traço branco é o alvo. O mapa tático mostra os mesmos limites em círculos. Capitães veteranos só atiram na faixa verde, e os das naves de mísseis lançam salvas bem mais seguidas que os outros.
 
@@ -182,7 +189,51 @@ A faixa no painel do alvo mostra se o míssil chega: verde é a distância em qu
 | Lixa 60 mm | Frente | 2,1 km/s | 15/s | 40 mm | 3,6 km | granadas que explodem perto do míssil |
 | Marrão 105 mm | Frente | 1,9 km/s | 6/s | 190 mm | 5,2 km | curto, pesado, demolidor |
 
+### Armas especiais
+
+Setenta e cinco classes trocam um a quatro canhões de defesa por uma arma especial, disparada com `4` (`src/sim/special.rs`). A tabela `special`, em `yards/mod.rs`, diz qual arma vai em cada nave.
+
+| Arma | Nação | Como funciona |
+| --- | --- | --- |
+| Farol 2 MW, Prisma 3 MW, Maçarico 5 MW | uma por nação | Laser. Queima sozinho os mísseis que chegam e, com o gatilho, castiga o que está fora do casco do alvo: sensores, canhões, radiadores. Não gasta munição, mas esquenta a nave e desliga perto do limite. |
+| Trovão 203 mm, Clava 155 mm, Pilão 280 mm | uma por nação | Obuseiro. A granada explode ao lado do alvo e espalha estilhaços, que atingem o que está do lado de fora. |
+| Granizo 122 mm, Enxame 90 mm, Chuvisco 140 mm | uma por nação | Foguetes sem guiagem. O casulo esvazia uma salva inteira de 6, 8 ou 10. |
+| Ouriço, Caravela, Abrolho | uma por nação | Minas. Ficam paradas por até 4 minutos e perseguem o primeiro inimigo que se aproximar. |
+
+Com o alvo perto da mira, a direção de tiro calcula sozinha o ponto futuro. As armas feitas para atacar naves ficam em pedestais altos o bastante para atirar por cima da proa, e um teste confere isso.
+
+### Munição
+
+Cada classe aceita uma lista curta de mísseis e projéteis, escolhida nave por nave em `options`, em `src/sim/stores.rs`. O paiol tem um volume fixo, então levar mais de um tipo significa levar menos do outro. A nave sai do estaleiro com uma mistura padrão, e a página "Munição" muda essa mistura.
+
+| Projétil de railgun | Efeito |
+| --- | --- |
+| Dardo | referência para os outros |
+| Lança | fura 40% mais e causa 28% menos dano |
+| Estilhaçante | fura 40% menos, causa 35% mais dano e solta o dobro de estilhaços lá dentro |
+| Incendiário | fura 18% menos, causa 15% menos dano e tem 55% de chance de incendiar cada compartimento que atravessa |
+
+A fita dos canhões automáticos também se escolhe. A de proximidade derruba mísseis com mais facilidade e quase não fere naves. A de tungstênio faz o contrário, e a mista fica no meio.
+
+Na batalha, apertar de novo a tecla da arma que já está na mão troca a munição.
+
 As naves com railgun fixa na proa se viram para atirar; as outras têm torres. Nenhuma arma atira através da própria nave: quando o casco está na frente, ela espera (`ShipSpec::is_in_the_way`), e um teste percorre todas as armas de todas as classes conferindo isso contra o modelo.
+
+## Porta-naves
+
+Cada um leva de 6 a 12 naves de ataque, divididas nas esquadrilhas Alfa e Bravo (`src/sim/hangar.rs`). O capitão decide quem cada esquadrilha ataca ou protege: `5` escolhe a esquadrilha, e um clique manda contra a nave que está na mira. Um clique em uma aliada manda protegê-la. No mapa funciona do mesmo jeito, e `U` chama todas de volta.
+
+- As naves de ataque seguem as mesmas regras das outras: têm massa, propelente, munição e dois tripulantes.
+- Sem mísseis, com pouco propelente ou avariadas, elas voltam sozinhas. No hangar são rearmadas e consertadas em 14 s, ou mais se estiverem quebradas.
+- Quando o alvo sai de combate, a esquadrilha passa ao inimigo mais próximo. Se não resta nenhum, volta.
+- Os abates contam para o porta-naves. As naves que estão no hangar se perdem com ele.
+- Um lado que só tem naves de ataque perdeu a batalha.
+
+| Nave de ataque | Nação | Armas |
+| --- | --- | --- |
+| Petrel | Coalizão | 4 mísseis Brisa, dois casulos de foguetes e um canhão |
+| Harpia | Diretório | 6 mísseis Naja e um canhão |
+| Carrapato | Frente | 4 mísseis Rebite, dois casulos de foguetes e um canhão |
 
 ## Lugares
 
@@ -209,7 +260,9 @@ Uma nave em retirada escapa quando fica a 22 km de todos os inimigos. Capitães 
 
 `H` escolhe o sistema visado: motor, reator, railgun ou paiol. Tripulações com habilidade a partir de 45% também escolhem.
 
-`N` define o que os engenheiros consertam primeiro. Um módulo por vez recebe todo o esforço.
+Os engenheiros têm posição a bordo (`src/sim/repair.rs`). Quando algo quebra, os mais próximos andam até lá, e o conserto só começa quando chegam. Cada peça comporta até três pessoas, e naves com muita gente trabalham em várias peças ao mesmo tempo. Acima de 1,5 g eles andam mais devagar.
+
+Sozinhos, eles apagam incêndios primeiro e seguem uma ordem de urgência até cada peça chegar a 70%, quando ela volta a render tudo. `N` abre o quadro de avarias, que mostra cada peça com nome, integridade e quem está nela ou a caminho. Clicar em uma peça a põe na frente de todas e leva o conserto até 95%.
 
 ## Campanha
 
@@ -233,30 +286,34 @@ As regras ficam em `src/campaign.rs`, sem nada de tela.
 
 ## Balanceamento
 
-Medido em 2026-12-25, sempre com o piloto automático dos dois lados.
+Medido em 2026-12-26, sempre com o piloto automático dos dois lados.
 
 Mísseis que passam de uma salva de 8, com a nave parada, em média das três nações:
 
 | Linha | I | II | III | IV | V | VI | VII | VIII |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Escolta | 5,1 | 2,0 | 0,9 | 0,9 | 0 | 0,1 | 0 | 0 |
-| Mísseis | 5,6 | 4,7 | 3,0 | 3,7 | 0,1 | 0,5 | 0,1 | 0 |
-| Linha | 3,8 | 3,2 | 2,6 | 2,4 | 2,0 | 0,9 | 0,6 | 0,5 |
-| Artilharia | 4,7 | 4,0 | 3,3 | 4,2 | 2,3 | 2,4 | 1,1 | 0,4 |
-| Assalto | 3,4 | 2,9 | 1,6 | 0,6 | 0,5 | 0,5 | 1,2 | 0,5 |
+| Escolta | 4,4 | 1,0 | 0,1 | 0,9 | 0 | 0 | 0 | 0 |
+| Mísseis | 5,6 | 4,7 | 3,5 | 3,9 | 0 | 0,9 | 0,2 | 0 |
+| Linha | 3,8 | 3,3 | 2,0 | 2,1 | 1,8 | 1,4 | 0,3 | 0,8 |
+| Artilharia | 4,7 | 4,0 | 3,2 | 4,8 | 2,4 | 2,4 | 1,0 | 0,3 |
+| Assalto | 5,6 | 4,4 | 4,1 | 2,0 | 2,1 | 1,1 | 2,8 | 1,3 |
+| Porta-naves | | | | | | | 0 | 0 |
+
+O assalto deixa passar mais mísseis porque sai do estaleiro com a fita de tungstênio, feita contra naves.
 
 Duelos vencidos contra todas as outras naves do mesmo posto, a 14 km:
 
 | Linha | Coalizão | Diretório | Frente | Todas |
 | --- | --- | --- | --- | --- |
-| Escolta | 51% | 57% | 52% | 54% |
-| Mísseis | 41% | 54% | 52% | 49% |
-| Linha | 41% | 42% | 50% | 44% |
-| Artilharia | 44% | 41% | 43% | 43% |
-| Assalto | 61% | 68% | 53% | 61% |
-| Todas | 48% | 53% | 50% | |
+| Escolta | 48% | 54% | 53% | 52% |
+| Mísseis | 38% | 52% | 44% | 45% |
+| Linha | 52% | 43% | 53% | 49% |
+| Artilharia | 45% | 37% | 48% | 43% |
+| Assalto | 62% | 73% | 60% | 65% |
+| Porta-naves | 38% | 36% | 35% | 36% |
+| Todas | 48% | 51% | 51% | |
 
-Um duelo dura em média 94 s, e 0,38 nave explode em cada um. Das 120 classes, 106 vencem entre 30% e 70%. As que mais fogem disso são Anat (87%) e Paaliaq (86%), para cima, e Kiviuq (14%), Danu (17%) e Ishtar (20%), para baixo. As três últimas dependem de distância, que o duelo não dá a elas.
+Um duelo dura em média 97 s, e 0,37 nave explode em cada um. Das 126 classes, 104 vencem entre 30% e 70%. Anat (86%), Ozza (83%) e Maat (80%) são as que mais passam dessa faixa, e Afrodite (16%) é a que fica mais abaixo. Artilharia, mísseis pesados e porta-naves dependem de distância e de escolta, que o duelo não dá a eles.
 
 `docs/balance` tem o relatório completo de cada versão. Para medir de novo, depois de mudar um número:
 
@@ -267,4 +324,4 @@ git diff --no-index docs/balance/0.3.1.txt docs/balance/0.4.0.txt
 
 As sementes são fixas, então o mesmo código dá sempre o mesmo arquivo, e qualquer diferença vem do que mudou. Uma piora não impede a publicação, mas precisa ser intencional: se o motivo não for óbvio, registre-o em `docs/decisions.md`. Para rodar um só relatório, use o nome dele, como em `cargo test --release --lib leakage_report -- --ignored --nocapture`.
 
-Nas operações, o piloto automático vence entre 0% e 100% das vezes, conforme a nave: "Pedra sobre pedra" e "Porto fechado" são as mais fáceis, "Rota de fuga" e "Três bandeiras", as mais difíceis. Ele não terminou nenhuma de 30 campanhas, chegando em geral aos setores 2 e 3. Uma pessoa deve ir melhor, porque ele não planeja a rota nem as compras e foge do bloqueio quando perde as armas.
+Nas operações, o piloto automático vence entre 0% e 100% das vezes, conforme a nave: "Comboio de gelo" e "Pedra sobre pedra" são as mais fáceis, "Rota de fuga" e "Três bandeiras", as mais difíceis. Ele não terminou nenhuma de 30 campanhas, chegando em geral aos setores 2 e 3. Uma pessoa deve ir melhor, porque ele não planeja a rota nem as compras e foge do bloqueio quando perde as armas.

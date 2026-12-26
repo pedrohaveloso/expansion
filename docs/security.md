@@ -34,14 +34,16 @@ O anfitrião decide a batalha, mas nenhum dos lados confia no outro.
 
 | Proteção | Onde | Teste |
 | --- | --- | --- |
-| Comandos têm direção normalizada, potência limitada e alvo existente | `Console::controls`, em `sim/replica.rs` | `nonsense_from_the_wire_does_no_harm` |
+| Comandos têm direção normalizada, potência limitada e alvo existente, inclusive as ordens às esquadrilhas | `Console::controls`, em `sim/replica.rs` | `nonsense_from_the_wire_does_no_harm` |
+| Munição que a classe não aceita, ou que não cabe no paiol, vira a mistura padrão | `Loadout::or_standard`, em `Plan::battle` | `nobody_loads_more_than_the_magazines_hold` |
+| Uma nave de ataque precisa de um porta-naves que já está na batalha | `Newcomer::is_sound` | `craft_need_a_carrier_that_is_already_there` |
 | Um convite precisa descrever uma batalha possível | `Visit::sit` | `only_battles_that_make_sense_are_joined` |
 | Uma campanha recebida passa pela mesma conferência de uma salva | `Campaign::is_usable` | `campaigns_from_nowhere_are_refused`, `impossible_campaigns_are_refused` |
 | Posição que não é um número é ignorada | `Motion::is_sound` | `ships_reported_nowhere_stay_where_they_are` |
 | Mísseis só citam naves presentes | `Torpedo::is_sound` | `torpedoes_of_missing_ships_are_ignored` |
 | Eventos só citam naves e peças presentes | `Event::fits` | `events_about_missing_parts_are_ignored` |
 | Feitos só citam naves presentes, cada uma perdida uma vez | `Tally::fits` | `deeds_against_missing_ships_wait_until_they_arrive`, `nobody_is_lost_twice` |
-| Uma batalha tem até 400 naves | `Battle::hear` | `a_crowd_of_newcomers_stops_at_the_limit` |
+| Uma batalha tem até 400 naves | `Battle::welcome` | `a_crowd_of_newcomers_stops_at_the_limit` |
 | Uma batalha decidida em outro computador rende até 10.000 pontos | `reward`, em `career.rs` | `another_computer_cannot_hand_out_a_fortune` |
 
 O anfitrião ainda pode trapacear dentro desses limites, por exemplo inventando acertos. Isso é aceito, porque quem joga escolhe em que sala entra.

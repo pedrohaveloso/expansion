@@ -3,7 +3,8 @@
 ```text
 src/
   main.rs        opções de linha de comando
-  career.rs      pesquisa, árvores e escalação da carreira
+  career.rs      pesquisa, munição escolhida e escalação da carreira
+  lineage.rs     lugar, ano, história e ascendência de cada nave no tabuleiro
   campaign.rs    regras da campanha e formato do salvamento
   store.rs       leitura e gravação de arquivos JSON
   update.rs      consulta, confere e instala versões novas
@@ -18,9 +19,13 @@ src/
     scenario.rs  operações e modo sobrevivência
     field.rs     lugares, obstáculos, linha de visão e colisões entre naves
     spec.rs      nações, árvores de classes e tipos que descrevem uma nave
-    arms.rs      mísseis, railguns e canhões de cada nação
+    arms.rs      mísseis, railguns, canhões, armas especiais e tipos de projétil
+    stores.rs    paióis e o que cada classe pode levar
     yards/       desenho de cada classe: módulos, blindagem, armas, um arquivo por nação
-    ship.rs      voo, energia, calor, tripulação, reparos
+    ship.rs      voo, energia, calor, tripulação
+    repair.rs    engenheiros: quem vai aonde, incêndios e consertos
+    hangar.rs    esquadrilhas: ordens, lançamento, pouso e recarga
+    special.rs   lasers, obuseiros, foguetes e minas
     damage.rs    trajeto de um projétil dentro da nave
     ordnance.rs  disparo e voo de tiros, mísseis e iscas
     ai.rs        comandante automático e ordens
@@ -34,13 +39,15 @@ src/
     online.rs    sala, convites e ligação entre a rede e a batalha
     menu.rs      páginas do menu
     tree.rs      árvore de tecnologia, carreira e nave em exibição
-    portraits.rs imagens das naves e das armas, desenhadas na CPU
+    munitions.rs página de munição
+    portraits.rs imagens das naves, embutidas, e das armas, desenhadas na abertura
     campaign.rs  mapa, porto e sinais
     lessons.rs   lições e o instrutor
     settings.rs  preferências
     records.rs   recordes
     camera.rs    câmeras, teclado e mouse
     hud.rs       interface de batalha
+    damage.rs    planta da nave e quadro de avarias
     chart.rs     mapa tático em 3D
     reach.rs     faixa de alcance do míssil
     radar.rs     radar
@@ -50,19 +57,20 @@ src/
     rocks.rs     asteroides, gelo, destroços e tanques
     sky.rs       planeta, anéis, cor do sol e cauda do cometa
     fx.rs        traçantes, faíscas, gás, explosões
-    audio.rs     sons e música sintetizados
+    audio.rs     gravações mixadas, avisos e música sintetizados
     world.rs     materiais, sol e estrelas
     hulls.rs     modelos das naves e peças comuns
     hulls/kit.rs    ferramentas de modelagem com o estilo de cada nação
-    hulls/arsenal.rs  um modelo para cada míssil, railgun e canhão
+    hulls/arsenal.rs  um modelo para cada arma e projétil
+    hulls/decks.rs  porta-naves e naves de ataque
     hulls/earth.rs, venus.rs, saturn.rs  um modelo por classe
     hulls/yards.rs  cascos próprios das primeiras classes
     meshes.rs    construtor de malhas, oclusão, traçado de raios
-    textures.rs  texturas, bandeiras, planetas
+    textures.rs  texturas e bandeiras pintadas por código, mapas dos planetas
     blocks.rs    compressão BC1 e BC5
     ui.rs        letras, tintas de cada nação, botões e medidores
     glyphs.rs    pictogramas
-    vistas.rs    miniaturas dos lugares
+    vistas.rs    vistas dos lugares, embutidas
     sheet.rs     ficha de uma nave, com armas e números
     tour.rs      passeio automático por todas as telas
     glow.wesl    shader de pluma, atmosfera e holograma
@@ -111,17 +119,29 @@ No espaço da nave, a proa aponta para -Z, a popa para +Z e o dorso para +Y, em 
 
 ## Superfícies
 
-As texturas dos cascos, das máquinas e das rochas têm 2048 × 2048, com 128 texels por metro. `blocks.rs` as comprime na abertura: BC1 para cor e para oclusão, rugosidade e metal, e BC5 para as normais. Cada superfície ocupa 11 MB na placa de vídeo, contra 17 MB das antigas, que tinham metade da resolução e nenhuma compressão. Os planetas são pintados em outra thread quando o lugar é escolhido, e só o atual fica na memória.
+As texturas dos cascos, das máquinas e das rochas têm 2048 × 2048, com 128 texels por metro. `blocks.rs` as comprime na abertura: BC1 para cor e para oclusão, rugosidade e metal, e BC5 para as normais. Cada superfície ocupa 11 MB na placa de vídeo, contra 17 MB das antigas, que tinham metade da resolução e nenhuma compressão. Os mapas dos planetas são fotografias em `assets/planets`. O da Terra tem 8192 × 4096, com as nuvens, e os outros têm até 4096 × 2048. O mapa do lugar escolhido é aberto e comprimido em BC1 em outra thread, e só o atual fica na memória.
+
+## Imagens e sons embutidos
+
+Quatro conjuntos ficam prontos em `assets/` porque demorariam para ser feitos na abertura. Um teste acusa quando os dois primeiros ficam diferentes do que o código desenha.
+
+| Arquivo | O que é | Como refazer |
+| --- | --- | --- |
+| `portraits.png` | um cartão por classe, na ordem de `ShipClass::EVERY` | `cargo test --lib pack_portraits -- --ignored` |
+| `places.jpg` | uma vista por lugar, na ordem de `Place::ALL` | `cargo test --lib pack_places -- --ignored` |
+| `planets/` | mapas dos planetas | a origem e as mudanças estão em `LICENSE.txt` |
+| `sounds/` | efeitos sonoros | `scripts/sounds.py PASTA`, com as gravações citadas em `LICENSE.txt` |
 
 ## Nova classe de nave
 
 1. Acrescente a classe a uma linha de `fleet!`, em `spec.rs`. Nação, linha e posto vêm da posição. Cada linha tem oito.
 2. Desenhe o interior em `sim/yards/`, com `Layout`. `launch` calcula tripulação, motor e tamanho; `guns`, `missiles` e `engines` ajustam o resto. Ligue a função em `drawing`.
 3. Modele o casco em `view/hulls/`, com `Kit`, e ligue a função em `assemble`. Comece pelo que a nave faz: cada uma tem uma silhueta própria.
-4. Se ela abre ou depende de outro tipo de nave, inclua o par em `OFFSHOOTS`, em `career.rs`.
-5. Rode os testes. Eles conferem se cada arma atira sem atravessar o próprio casco, se nada flutua e se o modelo coincide com o volume atingível.
-6. Olhe a nave: `GALLERY=earth:3 cargo test --lib gallery -- --ignored` desenha a linha inteira em `target/gallery`, sem abrir o jogo.
-7. Rode o relatório de balanceamento e aumente `PROTOCOL`.
+4. Dê a ela um lugar no tabuleiro, em `lineage.rs`, e uma lista de munição, em `options`, de `stores.rs`.
+5. Refaça os cartões com `pack_portraits`.
+6. Rode os testes. Eles conferem se cada arma atira sem atravessar o próprio casco, se nada flutua e se o modelo coincide com o volume atingível.
+7. Olhe a nave: `GALLERY=earth:3 cargo test --lib gallery -- --ignored` desenha a linha inteira em `target/gallery`, sem abrir o jogo. A linha 5 mostra os porta-naves e as naves de ataque.
+8. Rode o relatório de balanceamento e aumente `PROTOCOL`.
 
 ## Nova arma
 
@@ -133,7 +153,7 @@ A imagem dos menus e da barra de armas sai do mesmo modelo.
 
 ## Inicialização
 
-Texturas e sons são gerados antes do primeiro quadro. Os modelos das naves são feitos sob demanda em metade dos núcleos (`Slipway`), porque são 122. Uma batalha que precise de um modelo ainda inexistente espera por ele. Os últimos 14 ficam na memória principal, e só as classes da batalha, ou a nave do menu, ocupam a placa de vídeo. `cargo test --lib startup_report -- --ignored --nocapture` mostra quanto custa cada etapa.
+Texturas, música e imagens das armas são geradas antes do primeiro quadro. Os modelos das naves são feitos sob demanda em metade dos núcleos (`Slipway`), porque são 131. Na árvore, parar o cursor sobre uma nave já começa o modelo dela, e uma imagem fica no lugar até ele chegar. Uma batalha que precise de um modelo ainda inexistente espera por ele. Os últimos 14 ficam na memória principal, e só as classes da batalha, ou a nave do menu, ocupam a placa de vídeo. `cargo test --lib startup_report -- --ignored --nocapture` mostra quanto custa cada etapa.
 
 ## Salvamento
 
@@ -191,12 +211,13 @@ cargo run -- --demo --mode 2 --rate 4 --shot /caminho/b.png 8 --burst 6
 | `--preset` | na personalizada: 0 duelo, 1 esquadras, 2 três nações |
 | `--distance` | metros entre os lados |
 | `--rate` | velocidade do tempo |
-| `--page` | página do menu, de 0 (início) a 9 (árvore); 7 é jogar com amigos e 8, carreira |
+| `--page` | página do menu, de 0 (início) a 10 (munição); 7 é jogar com amigos, 8, carreira e 9, a árvore |
 | `--shot` | arquivo e segundos de espera |
 | `--album` | pasta onde salvar uma captura de cada página do menu, numa só abertura |
 | `--burst` | número de capturas, com 2 s de intervalo |
 | `--doom` | explode a nave do jogador depois desse tempo de batalha, em segundos |
 | `--chart` | abre o mapa tático |
+| `--board` | abre o quadro de avarias |
 | `--pause` | abre o menu de pausa |
 | `--keys` | abre a lista completa de teclas |
 | `--host` | abre uma sala e escreve o código no log; com `--demo`, inicia quando alguém entra |
