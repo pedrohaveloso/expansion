@@ -19,6 +19,7 @@ mod loading;
 mod menu;
 mod meshes;
 mod munitions;
+mod muster;
 mod noise;
 mod online;
 mod portraits;

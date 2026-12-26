@@ -6,8 +6,8 @@ use super::game::{Mode, Plan, Screen, Setup, launch};
 use super::glyphs::{self, Glyph};
 use super::lessons::LESSONS;
 use super::munitions::{self, Bench, spawn_opener};
+use super::muster::{self, Rolled};
 use super::online::Online;
-use super::portraits::close_up;
 use super::records::Records;
 use super::settings::spawn_form;
 use super::sheet;
@@ -29,10 +29,6 @@ struct Display;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Choice {
-    /// Puts a faction on a side.
-    Side(usize, u8),
-    /// Changes how many ships of a class a faction brings.
-    Count(ShipClass, i8),
     Skill(u8),
     Place(Place),
     Distance(u8),
@@ -136,6 +132,7 @@ impl Plugin for MenuPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Setup>()
             .init_resource::<AutoStart>()
+            .init_resource::<Rolled>()
             .init_resource::<Page>()
             .add_systems(
                 Update,
@@ -145,6 +142,7 @@ impl Plugin for MenuPlugin {
                     orbit,
                     start_keys,
                     munitions::fill_magazines,
+                    (muster::roll, muster::show_thumbs).chain(),
                 )
                     .run_if(in_state(Screen::Menu)),
             );
@@ -154,19 +152,16 @@ impl Plugin for MenuPlugin {
 fn is_chosen(setup: &Setup, choice: Choice) -> bool {
     let near = |a: f64, b: f64| (a - b).abs() < 1e-6;
     match choice {
-        Choice::Side(faction, side) => setup.fleets[faction].side == side,
         Choice::Skill(level) => near(setup.skill, SKILLS[usize::from(level)].1),
         Choice::Place(place) => setup.place == place,
         Choice::Distance(step) => near(setup.distance, DISTANCES[usize::from(step)].1),
         Choice::Rocks(step) => setup.rocks == ROCKS[usize::from(step)].1,
-        Choice::Operation(_) | Choice::Count(..) | Choice::Preset(_) => false,
+        Choice::Operation(_) | Choice::Preset(_) => false,
     }
 }
 
 fn apply(setup: &mut Setup, choice: Choice) {
     match choice {
-        Choice::Side(faction, side) => setup.fleets[faction].side = side,
-        Choice::Count(class, change) => setup.change_count(class, change),
         Choice::Skill(level) => setup.skill = SKILLS[usize::from(level)].1,
         Choice::Place(place) => setup.place = place,
         Choice::Distance(step) => setup.distance = DISTANCES[usize::from(step)].1,
@@ -239,11 +234,21 @@ fn skill_group(line: &mut ChildSpawnerCommands, f: &Style, setup: &Setup) {
 }
 
 /// Every place as a view, and a line about the chosen one. Every page but the busiest has room for tall views.
-fn place_group(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, tall: bool) {
-    const WIDTH: f32 = (CONTENT - 4.0 * 6.0) / 5.0;
-    let height = if tall { 124.0 } else { 70.0 };
+/// How the places are laid out: large ones in two lines, or all of them in one.
+#[derive(Clone, Copy)]
+enum Places {
+    Grid,
+    Row,
+}
+
+fn place_group(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, layout: Places) {
+    let (each, height, letters) = match layout {
+        Places::Grid => (5.0, 124.0, 17.0),
+        Places::Row => (10.0, 60.0, 15.0),
+    };
+    let width = (CONTENT - (each - 1.0) * 6.0) / each;
     // The view is twice as wide as it is tall; what does not fit is left out evenly.
-    let shape = height / (WIDTH - 6.0);
+    let shape = height / (width - 6.0);
     let rect = if shape < 0.5 {
         let spare = (VIEW.y - VIEW.x * shape) / 2.0;
         Rect::new(0.0, spare, VIEW.x, VIEW.y - spare)
@@ -265,7 +270,7 @@ fn place_group(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, tall: 
                 for place in Place::ALL {
                     let chosen = setup.place == place;
                     let node = Node {
-                        width: px(WIDTH),
+                        width: px(width),
                         flex_direction: FlexDirection::Column,
                         padding: UiRect::all(px(3)),
                         ..default()
@@ -279,12 +284,12 @@ fn place_group(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, tall: 
                                     ..default()
                                 },
                                 Node {
-                                    width: px(WIDTH - 6.0),
+                                    width: px(width - 6.0),
                                     height: px(height),
                                     ..default()
                                 },
                             ));
-                            card.spawn(f.bold(place.name(), 17.0, f.ink(tone_of(chosen))));
+                            card.spawn(f.bold(place.name(), letters, f.ink(tone_of(chosen))));
                         });
                 }
             });
@@ -589,7 +594,7 @@ fn spawn_operations(
         },
         children![f.paragraph(OPERATIONS[chosen].briefing, 21.0, f.livery.pale)],
     ));
-    place_group(page, f, setup, true);
+    place_group(page, f, setup, Places::Grid);
     skill_group(page, f, setup);
     spawn_foot(page, |line| {
         let mode = Mode::Operation(chosen);
@@ -641,7 +646,7 @@ fn spawn_survival(
             ));
         });
     }
-    place_group(page, f, setup, true);
+    place_group(page, f, setup, Places::Grid);
     skill_group(page, f, setup);
     spawn_foot(page, |line| {
         let ready = may_start(Mode::Survival, setup, progress);
@@ -701,7 +706,7 @@ fn spawn_career(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, progr
             });
         }
     });
-    place_group(page, f, setup, true);
+    place_group(page, f, setup, Places::Grid);
     spawn_foot(page, |line| {
         start_button(
             line,
@@ -775,91 +780,7 @@ fn spawn_training(page: &mut ChildSpawnerCommands, f: &Style, records: &Records)
     });
 }
 
-/// Side and ships of every nation.
-fn spawn_fleets(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup) {
-    let square = |size: f32| Node {
-        width: px(size),
-        height: px(size),
-        ..default()
-    };
-    for (index, faction) in Faction::ALL.into_iter().enumerate() {
-        page.spawn(row(14.0)).with_children(|line| {
-            line.spawn(f.flag(faction, 66.0));
-            line.spawn(row(2.0)).with_children(|sides| {
-                for side in 0..3u8 {
-                    let choice = Choice::Side(index, side);
-                    let chosen = is_chosen(setup, choice);
-                    let label = ["A", "B", "C"][usize::from(side)];
-                    sides
-                        .spawn(option(choice, chosen, square(38.0)))
-                        .with_child(f.bold(label, 19.0, f.ink(tone_of(chosen))));
-                }
-            });
-            line.spawn(Node {
-                flex_wrap: FlexWrap::Wrap,
-                width: px(802),
-                column_gap: px(6),
-                row_gap: px(6),
-                align_items: AlignItems::Center,
-                ..default()
-            })
-            .with_children(|ships| {
-                let mut seen: Vec<ShipClass> = Vec::new();
-                for &class in &setup.fleets[index].ships {
-                    if seen.contains(&class) {
-                        continue;
-                    }
-                    seen.push(class);
-                    spawn_chip(ships, f, class, setup.count(class));
-                }
-                ships.spawn((
-                    clickable(Tone::Plain, square(44.0)),
-                    children![f.glyph(Glyph::Plus, 20.0, f.livery.pale)],
-                    observe(
-                        move |_: On<Activate>,
-                              mut browsing: ResMut<Browsing>,
-                              mut page: ResMut<Page>| {
-                            if browsing.0.faction() != faction {
-                                browsing.0 = crate::career::first_ship(faction);
-                            }
-                            *page = Page::Tree(Errand::Fleet);
-                        },
-                    ),
-                ));
-            });
-        });
-    }
-}
-
-/// Ships of one class in a fleet, with the way to take one out.
-fn spawn_chip(ships: &mut ChildSpawnerCommands, f: &Style, class: ShipClass, count: usize) {
-    ships
-        .spawn((
-            Node {
-                height: px(44),
-                padding: UiRect::left(px(8)),
-                ..row(8.0)
-            },
-            BackgroundColor(f.livery.deep),
-        ))
-        .with_children(|chip| {
-            chip.spawn(close_up(f, class, 90.0));
-            let label = match count {
-                1 => spec(class).name.to_string(),
-                count => format!("{count} × {}", spec(class).name),
-            };
-            chip.spawn(f.bold(&label, 18.0, f.livery.pale));
-            let node = Node {
-                width: px(34),
-                height: px(44),
-                ..default()
-            };
-            chip.spawn(option(Choice::Count(class, -1), false, node))
-                .with_child(f.glyph(Glyph::Minus, 16.0, f.livery.pale));
-        });
-}
-
-fn spawn_custom(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup) {
+fn spawn_custom(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, rolled: &Rolled) {
     page_title(page, f, "Batalha personalizada");
     page.spawn(row(6.0)).with_children(|line| {
         for (label, choice) in [
@@ -878,9 +799,8 @@ fn spawn_custom(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup) {
                 .with_child(f.bold(label, 19.0, f.livery.pale));
         }
     });
-    page.spawn(column(8.0))
-        .with_children(|list| spawn_fleets(list, f, setup));
-    place_group(page, f, setup, false);
+    muster::spawn(page, f, setup, rolled);
+    place_group(page, f, setup, Places::Row);
     page.spawn(row(30.0)).with_children(|line| {
         skill_group(line, f, setup);
         let steps = [0u8, 1, 2].map(|i| (DISTANCES[usize::from(i)].0, Choice::Distance(i)));
@@ -975,6 +895,7 @@ pub fn show_page(
     browsing: Res<Browsing>,
     depth: Res<Depth>,
     opening: Res<super::campaign::Opening>,
+    rolled: Res<Rolled>,
     roots: Query<Entity, With<MenuRoot>>,
 ) {
     if !page.is_changed() && !roots.is_empty() {
@@ -1009,7 +930,7 @@ pub fn show_page(
                     spawn_operations(plate, f, &records, &setup, &progress, chosen);
                 }
                 Page::Survival => spawn_survival(plate, f, &records, &setup, &progress),
-                Page::Custom => spawn_custom(plate, f, &setup),
+                Page::Custom => spawn_custom(plate, f, &setup, &rolled),
                 Page::Settings => {
                     page_title(plate, f, "Configurações");
                     spawn_form(plate, f, CONTENT, 58.0);
