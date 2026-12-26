@@ -16,7 +16,7 @@ use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender, unbounded_chan
 
 const ALPN: &[u8] = b"expansion/play";
 /// A connection without a word for this long is gone.
-const IDLE: Duration = Duration::from_secs(8);
+pub const IDLE: Duration = Duration::from_secs(8);
 const KEEP_ALIVE: Duration = Duration::from_secs(1);
 /// Longest wait for the relay before offering a code that only works on the local network.
 const RELAY_WAIT: Duration = Duration::from_secs(12);
@@ -228,7 +228,11 @@ async fn host(
                         connection.close(FULL.into(), b"full");
                         return;
                     }
-                    if let Ok(streams) = connection.accept_bi().await {
+                    let greeted = tokio::time::timeout(IDLE, connection.accept_bi()).await;
+                    if greeted.is_err() {
+                        connection.close(STALLED.into(), b"stalled");
+                    }
+                    if let Ok(Ok(streams)) = greeted {
                         converse(
                             id,
                             connection,
@@ -637,6 +641,19 @@ mod tests {
             matches!(notice, Notice::Left(_)).then_some(())
         });
         assert_eq!(runtime.block_on(dismissal(&connection)), Some(STALLED));
+    }
+
+    #[test]
+    fn silent_connections_do_not_hold_the_door() {
+        let host = Link::host(1, Reach::Local);
+        let code = opened(&host);
+        let runtime = runtime();
+        let (_endpoint, connection) = runtime.block_on(intrude(&code));
+        assert_eq!(runtime.block_on(dismissal(&connection)), Some(STALLED));
+        wait(&host, |notice| {
+            matches!(notice, Notice::Left(_)).then_some(())
+        });
+        entered(&code);
     }
 
     #[test]

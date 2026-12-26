@@ -11,7 +11,7 @@ use super::world::Palette;
 use crate::campaign::Campaign;
 use crate::net::guest::Guest;
 use crate::net::host::Host;
-use crate::net::link::{HOST, Lane, Link, Notice, PeerId, Reach, Trouble};
+use crate::net::link::{HOST, IDLE, Lane, Link, Notice, PeerId, Reach, Trouble};
 use crate::net::wire::{
     Bulletin, Input, Lobby, MAX_PLAYERS, PROTOCOL, Player, Start, ToGuest, ToHost, clean_name,
     decode, encode,
@@ -28,6 +28,7 @@ use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::prelude::*;
 use bevy::ui_widgets::{Activate, observe};
 use serde::{Deserialize, Serialize};
+use std::time::Instant;
 
 const FILE: &str = "online.json";
 /// Longest wait for a slow computer before the battle starts without it, seconds.
@@ -68,6 +69,8 @@ struct Room {
     link: Link,
     code: Option<String>,
     people: Vec<Person>,
+    /// Connected but not introduced yet, and since when.
+    strangers: Vec<(PeerId, Instant)>,
     /// Guests of the battle under way.
     table: Option<Host>,
     battles: u32,
@@ -323,6 +326,7 @@ impl Online {
             link: Link::host(MAX_PLAYERS - 1, Reach::Internet),
             code: None,
             people: Vec::new(),
+            strangers: Vec::new(),
             table: None,
             battles: 0,
             told: Vec::new(),
@@ -376,6 +380,7 @@ fn gather(
                     ended = Some(trouble);
                 }
             }
+            room.dismiss_strangers(Instant::now());
             if let (true, Some(game), Some(plan)) = (fighting, game.as_deref_mut(), &plan)
                 && game.verdict.is_none()
             {
@@ -470,9 +475,11 @@ impl Room {
             }
             Notice::Failed(trouble) => return Some(explain(trouble)),
             // Nobody counts before saying hello.
-            Notice::Joined(_) | Notice::Retrying => {}
+            Notice::Joined(id) => self.strangers.push((id, Instant::now())),
+            Notice::Retrying => {}
             Notice::Left(id) => {
                 self.people.retain(|person| person.id != id);
+                self.strangers.retain(|(other, _)| *other != id);
                 self.told.retain(|(other, _)| *other != id);
                 if let (Some(table), Some(battle)) = (&mut self.table, &mut battle) {
                     table.vacate(id, battle);
@@ -509,6 +516,7 @@ impl Room {
                 if self.people.iter().any(|person| person.id == id) {
                     return;
                 }
+                self.strangers.retain(|(other, _)| *other != id);
                 self.people.push(Person {
                     id,
                     name: clean_name(&name),
@@ -547,6 +555,17 @@ impl Room {
                 }
             }
         }
+    }
+
+    /// Whoever takes a place without a proper hello gives it back.
+    fn dismiss_strangers(&mut self, now: Instant) {
+        self.strangers.retain(|(id, since)| {
+            let waiting = now.duration_since(*since) < IDLE;
+            if !waiting {
+                self.link.drop_peer(*id);
+            }
+            waiting
+        });
     }
 
     /// Ships whose player left go to whoever is waiting in the room, including the same
@@ -1453,4 +1472,83 @@ fn spawn_visit(
     };
     page.spawn(f.text(status, 14.0, DIM));
     spawn_exit(page, f, "Sair da sala");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    /// Runs the room until `done`, or gives up.
+    fn serve(room: &mut Room, done: impl Fn(&Room) -> bool) {
+        let start = Instant::now();
+        while !done(room) {
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "nothing happened"
+            );
+            for notice in room.link.notices() {
+                room.hear(notice, None);
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn whoever_never_says_hello_is_shown_the_door() {
+        let mut room = Room {
+            link: Link::host(1, Reach::Local),
+            code: None,
+            people: Vec::new(),
+            strangers: Vec::new(),
+            table: None,
+            battles: 0,
+            told: Vec::new(),
+            waited: 0.0,
+            verdict_sent: false,
+        };
+        serve(&mut room, |room| room.code.is_some());
+        let code = room.code.clone().expect("open");
+
+        let hello = |protocol: u32| {
+            let guest = Link::join(&code, Reach::Local);
+            let start = Instant::now();
+            while !guest
+                .notices()
+                .iter()
+                .any(|notice| matches!(notice, Notice::Joined(_)))
+            {
+                assert!(start.elapsed() < Duration::from_secs(20), "not let in");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let name = "Beto".into();
+            let hello = ToHost::Hello { protocol, name };
+            say(&guest, HOST, Lane::Steady, &hello);
+            guest
+        };
+
+        let _outdated = hello(PROTOCOL - 1);
+        serve(&mut room, |room| !room.strangers.is_empty());
+        room.dismiss_strangers(Instant::now());
+        assert_eq!(room.strangers.len(), 1, "dismissed too soon");
+        room.dismiss_strangers(Instant::now() + IDLE);
+        assert_eq!(room.strangers, []);
+
+        let start = Instant::now();
+        while !room
+            .link
+            .notices()
+            .iter()
+            .any(|notice| matches!(notice, Notice::Left(_)))
+        {
+            assert!(start.elapsed() < Duration::from_secs(20), "still inside");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+
+        // The only place is free again.
+        let _friend = hello(PROTOCOL);
+        serve(&mut room, |room| !room.people.is_empty());
+        room.dismiss_strangers(Instant::now() + IDLE);
+        assert!(room.strangers.is_empty() && room.people.len() == 1);
+    }
 }
