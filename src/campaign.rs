@@ -7,6 +7,7 @@ use crate::sim::math::Rng;
 use crate::sim::mission::Objective;
 use crate::sim::ship::{Health, Ship};
 use crate::sim::spec::{Faction, ModuleKind, ShipClass, ShipSpec, spec};
+use crate::sim::stores::Loadout;
 use crate::sim::{Battle, ShipId, WEAPONS_LOCK};
 use bevy::math::DVec3;
 use serde::{Deserialize, Serialize};
@@ -108,6 +109,9 @@ pub struct ShipRecord {
     pub decoys: u32,
     pub rounds: Vec<u32>,
     pub refits: Vec<Refit>,
+    /// Munitions it asks for in port; the standard ones when nobody chose.
+    #[serde(default)]
+    pub loadout: Option<Loadout>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -146,6 +150,7 @@ impl ShipRecord {
             decoys: 0,
             rounds: Vec::new(),
             refits: Vec::new(),
+            loadout: None,
         };
         record.read(&ship);
         // Reading counts a battle; leaving the yard is not one.
@@ -163,11 +168,39 @@ impl ShipRecord {
         ship
     }
 
+    pub fn loadout(&self) -> Loadout {
+        self.loadout.clone().map_or_else(
+            || Loadout::standard(self.class),
+            |loadout| loadout.or_standard(self.class),
+        )
+    }
+
+    /// Slugs and missiles when every magazine is full.
+    pub fn capacity(&self) -> (u32, u32) {
+        let (loadout, ship, plain) = (self.loadout(), self.spec(), spec(self.class));
+        let grown = f64::from(ship.torpedoes) / f64::from(plain.torpedoes.max(1));
+        let more = |count: u32| (f64::from(count) * grown).round() as u32;
+        (more(loadout.slugs.total()), more(loadout.missiles.total()))
+    }
+
+    /// Changes what goes into the magazines. What was aboard is traded, not multiplied.
+    pub fn stow(&mut self, loadout: Loadout) {
+        let (slugs, missiles) = self.capacity();
+        let share = |have: u32, full: u32| f64::from(have) / f64::from(full.max(1));
+        let (some_slugs, some_missiles) =
+            (share(self.slugs, slugs), share(self.torpedoes, missiles));
+        self.loadout = Some(loadout.or_standard(self.class));
+        let (slugs, missiles) = self.capacity();
+        let part = |full: u32, share: f64| (f64::from(full) * share).floor().max(0.0) as u32;
+        self.slugs = part(slugs, some_slugs).min(slugs);
+        self.torpedoes = part(missiles, some_missiles).min(missiles);
+    }
+
     /// Copies what a battle changed.
     fn read(&mut self, ship: &Ship) {
         self.modules = ship.modules.iter().map(|module| module.integrity).collect();
-        self.slugs = ship.slugs;
-        self.torpedoes = ship.torpedoes;
+        self.slugs = ship.slugs.total();
+        self.torpedoes = ship.torpedoes.total();
         self.decoys = ship.decoys;
         self.rounds = ship.pdcs.iter().map(|pdc| pdc.ammo).collect();
         for (record, member) in self.crew.iter_mut().zip(&ship.crew) {
@@ -183,8 +216,9 @@ impl ShipRecord {
         for (module, integrity) in ship.modules.iter_mut().zip(&self.modules) {
             module.integrity = *integrity;
         }
-        ship.slugs = self.slugs;
-        ship.torpedoes = self.torpedoes;
+        ship.load(&self.loadout());
+        ship.slugs.set_total(self.slugs);
+        ship.torpedoes.set_total(self.torpedoes);
         ship.decoys = self.decoys;
         for (pdc, rounds) in ship.pdcs.iter_mut().zip(&self.rounds) {
             pdc.ammo = *rounds;
@@ -259,9 +293,11 @@ impl ShipRecord {
             .iter()
             .map(|have| ship.pdc_rounds.saturating_sub(*have))
             .sum();
-        let missing = f64::from(ship.torpedoes.saturating_sub(self.torpedoes)) * 1.4
-            + f64::from(ship.decoys.saturating_sub(self.decoys)) * 0.8
-            + f64::from(ship.rail_slugs.saturating_sub(self.slugs)) * 0.18
+        let (slugs, missiles) = self.capacity();
+        let missing = f64::from(missiles.saturating_sub(self.torpedoes)) * 1.4
+            // Flares are cheap, and big hulls carry a lot of them.
+            + f64::from(ship.decoys.saturating_sub(self.decoys)) * 0.3
+            + f64::from(slugs.saturating_sub(self.slugs)) * 0.18
             + f64::from(rounds) * 0.0011;
         missing.ceil() as u32
     }
@@ -276,8 +312,7 @@ impl ShipRecord {
 
     fn rearm_all(&mut self) {
         let ship = self.spec();
-        self.slugs = ship.rail_slugs;
-        self.torpedoes = ship.torpedoes;
+        (self.slugs, self.torpedoes) = self.capacity();
         self.decoys = ship.decoys;
         self.rounds.fill(ship.pdc_rounds);
     }
@@ -292,8 +327,9 @@ impl ShipRecord {
         let some = |have: u32, full: u32, share: f64| {
             full.min(have + (f64::from(full) * share).ceil() as u32)
         };
-        self.slugs = some(self.slugs, ship.rail_slugs, 0.16);
-        self.torpedoes = some(self.torpedoes, ship.torpedoes, 0.14);
+        let (slugs, missiles) = self.capacity();
+        self.slugs = some(self.slugs, slugs, 0.16);
+        self.torpedoes = some(self.torpedoes, missiles, 0.14);
         self.decoys = some(self.decoys, ship.decoys, 0.14);
         for rounds in &mut self.rounds {
             *rounds = some(*rounds, ship.pdc_rounds, 0.18);
@@ -617,7 +653,8 @@ impl Campaign {
             let layout = spec(record.class);
             record.modules.len() == layout.modules.len()
                 && record.crew.len() == layout.crew.len()
-                && record.rounds.len() == layout.pdcs.len()
+                // Some cannons have given way to other weapons since older saves.
+                && record.rounds.len() >= layout.pdcs.len()
         };
         self.version == VERSION
             && (1..=SECTORS).contains(&self.sector)
@@ -1010,6 +1047,7 @@ impl Campaign {
         // The road home crosses the whole system.
         battle.place = Place::ALL[rng.index(Place::ALL.len())];
         battle.scatter_rocks(rocks, 9_500.0);
+        battle.man_hangars();
         battle.lock_weapons(WEAPONS_LOCK);
         Some(battle)
     }
@@ -1049,7 +1087,7 @@ impl Campaign {
             let spoils: u32 = battle
                 .ships
                 .iter()
-                .filter(|ship| ship.team != 0 && !ship.withdrawn)
+                .filter(|ship| ship.team != 0 && !ship.withdrawn && ship.berth.is_none())
                 .map(|ship| [7, 14, 28][usize::from(ship.spec.class.tier())])
                 .sum();
             let bonus = match stop {
@@ -1142,7 +1180,7 @@ mod tests {
         );
         let mut battle = campaign.battle().expect("battle");
         battle.ships[0].modules[0].integrity = 0.4;
-        battle.ships[0].torpedoes = 1;
+        battle.ships[0].torpedoes.set_total(1);
         battle.ships[0].crew[2].health = Health::Dead;
         battle.ships[1].destroyed = true;
         let name = battle.ships[0].crew[2].name.clone();
@@ -1160,7 +1198,7 @@ mod tests {
         // And back into the next battle.
         campaign.at = campaign.nodes.iter().position(|n| n.stop.is_battle());
         let next = campaign.battle().expect("battle");
-        assert_eq!(next.ships[0].torpedoes, 1);
+        assert_eq!(next.ships[0].torpedoes.total(), 1);
         assert_eq!(next.ships[0].crew[2].health, Health::Dead);
     }
 

@@ -74,6 +74,9 @@ pub(super) fn artemis() -> ShipSpec {
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
+        specials: Vec::new(),
+        bays: l.bays,
+        wing: None,
     }
 }
 
@@ -147,6 +150,9 @@ pub(super) fn danu() -> ShipSpec {
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
+        specials: Vec::new(),
+        bays: l.bays,
+        wing: None,
     }
 }
 
@@ -209,6 +215,9 @@ pub(super) fn akna() -> ShipSpec {
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
+        specials: Vec::new(),
+        bays: l.bays,
+        wing: None,
     }
 }
 
@@ -296,6 +305,9 @@ pub(super) fn ishtar() -> ShipSpec {
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
+        specials: Vec::new(),
+        bays: l.bays,
+        wing: None,
     }
 }
 
@@ -351,6 +363,9 @@ pub(super) fn sif() -> ShipSpec {
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
+        specials: Vec::new(),
+        bays: l.bays,
+        wing: None,
     }
 }
 
@@ -428,6 +443,9 @@ pub(super) fn freyja() -> ShipSpec {
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
+        specials: Vec::new(),
+        bays: l.bays,
+        wing: None,
     }
 }
 
@@ -488,6 +506,9 @@ pub(super) fn themis() -> ShipSpec {
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
+        specials: Vec::new(),
+        bays: l.bays,
+        wing: None,
     }
 }
 
@@ -573,6 +594,9 @@ pub(super) fn lakshmi() -> ShipSpec {
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
+        specials: Vec::new(),
+        bays: l.bays,
+        wing: None,
     }
 }
 

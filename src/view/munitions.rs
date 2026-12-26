@@ -1,0 +1,354 @@
+//! What a ship takes into battle: how many of each missile and slug, and the belt of its
+//! defence cannons. The rules are in `sim::stores`.
+
+use super::campaign::Journey;
+use super::game::Setup;
+use super::glyphs::Glyph;
+use super::menu::{CONTENT, Page, group_title, page_title_to};
+use super::tree::{Browsing, Errand, Progress};
+use super::ui::{Style, Tone, clickable, column, meter, row};
+use crate::campaign::ShipRecord;
+use crate::sim::arms::{Belt, Missile, Slug};
+use crate::sim::spec::{ShipClass, spec};
+use crate::sim::stores::{Loadout, options};
+use bevy::prelude::*;
+use bevy::ui_widgets::{Activate, observe};
+
+/// Whose magazines are open, and where to go back to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bench {
+    /// The ship in use, opened from the page of a battle.
+    Ship(Errand),
+    /// The one being looked at on the tree.
+    Tree(Errand),
+    /// One of the squadron, on the campaign.
+    Squadron(usize),
+}
+
+impl Bench {
+    pub fn origin(self) -> Page {
+        match self {
+            Self::Ship(errand) => errand.origin(),
+            Self::Tree(errand) => Page::Tree(errand),
+            Self::Squadron(_) => Page::Campaign,
+        }
+    }
+
+    pub fn class(self, setup: &Setup, browsing: &Browsing, journey: &Journey) -> ShipClass {
+        match self {
+            Self::Ship(_) => setup.player,
+            Self::Tree(_) => browsing.0,
+            Self::Squadron(index) => journey
+                .0
+                .as_ref()
+                .and_then(|campaign| campaign.squadron.get(index))
+                .map_or(setup.player, |ship| ship.class),
+        }
+    }
+
+    pub fn loadout(self, class: ShipClass, progress: &Progress, journey: &Journey) -> Loadout {
+        let ship = match (self, &journey.0) {
+            (Self::Squadron(index), Some(campaign)) => campaign.squadron.get(index),
+            _ => None,
+        };
+        ship.map_or_else(|| progress.0.loadout(class), ShipRecord::loadout)
+    }
+}
+
+/// The player's ship leaves with what was chosen for its class.
+pub fn fill_magazines(progress: Res<Progress>, mut setup: ResMut<Setup>) {
+    if progress.is_changed() || setup.is_changed() {
+        let chosen = progress.0.loadout(setup.player);
+        if setup.loadout != chosen {
+            setup.loadout = chosen;
+        }
+    }
+}
+
+/// Button that opens the magazines of a ship.
+pub fn spawn_opener(line: &mut ChildSpawnerCommands, f: &Style, bench: Bench) {
+    line.spawn((
+        f.action(Tone::Plain, Some(Glyph::Ammo), "Munição", None),
+        observe(move |_: On<Activate>, mut page: ResMut<Page>| *page = Page::Munitions(bench)),
+    ));
+}
+
+/// Changes the magazines, saves them and redraws the page.
+fn restock(
+    bench: Bench,
+    class: ShipClass,
+    change: impl Fn(&mut Loadout) + Send + Sync + 'static,
+) -> impl Bundle {
+    observe(
+        move |_: On<Activate>,
+              mut progress: ResMut<Progress>,
+              mut journey: ResMut<Journey>,
+              mut page: ResMut<Page>| {
+            let mut loadout = bench.loadout(class, &progress, &journey);
+            change(&mut loadout);
+            if let Bench::Squadron(index) = bench {
+                let ship = journey
+                    .0
+                    .as_mut()
+                    .and_then(|campaign| campaign.squadron.get_mut(index));
+                if let Some(ship) = ship {
+                    ship.stow(loadout);
+                }
+                journey.store();
+            } else {
+                progress.0.set_loadout(class, loadout);
+                progress.store();
+            }
+            page.set_changed();
+        },
+    )
+}
+
+pub fn spawn_page(
+    page: &mut ChildSpawnerCommands,
+    f: &Style,
+    bench: Bench,
+    class: ShipClass,
+    loadout: &Loadout,
+) {
+    page_title_to(page, f, "Munição", bench.origin());
+    let (choice, ship) = (options(class), spec(class));
+    let room = Loadout::room(class);
+    if ship.torpedoes > 0 {
+        spawn_store(page, f, "Mísseis", (loadout.bulk() / room) as f32, |list| {
+            let step = (ship.torpedoes / 16).max(1) as i32;
+            for (slot, kind) in choice.missiles.iter().enumerate() {
+                let count = loadout.missiles.lots.get(slot).map_or(0, |lot| lot.1);
+                let (picture, name, role) =
+                    (f.missile(*kind, 176.0), kind.spec().name, kind.spec().role);
+                spawn_lot(
+                    list,
+                    f,
+                    picture,
+                    name,
+                    role,
+                    &missile_facts(*kind),
+                    |line| {
+                        spawn_counter(line, f, count, move |sign| {
+                            restock(bench, class, move |loadout| {
+                                loadout.change_missile(class, slot, sign * step);
+                            })
+                        });
+                    },
+                );
+            }
+        });
+    }
+    if ship.rail_slugs > 0 {
+        let share = loadout.slugs.total() as f32 / ship.rail_slugs as f32;
+        spawn_store(page, f, "Railgun", share, |list| {
+            let step = (ship.rail_slugs / 20).max(1) as i32;
+            for (slot, kind) in choice.slugs.iter().enumerate() {
+                let count = loadout.slugs.lots.get(slot).map_or(0, |lot| lot.1);
+                let (picture, name, role) =
+                    (f.slug(*kind, 176.0), kind.spec().name, kind.spec().role);
+                spawn_lot(list, f, picture, name, role, &slug_facts(*kind), |line| {
+                    spawn_counter(line, f, count, move |sign| {
+                        restock(bench, class, move |loadout| {
+                            loadout.change_slug(class, slot, sign * step);
+                        })
+                    });
+                });
+            }
+        });
+    }
+    page.spawn(column(8.0)).with_children(|block| {
+        group_title(block, f, "Fita dos canhões automáticos");
+        block
+            .spawn(row(6.0))
+            .with_children(|line| spawn_belts(line, f, bench, class, loadout.belt));
+    });
+    if *loadout != Loadout::standard(class) {
+        page.spawn((
+            f.action(Tone::Plain, Some(Glyph::Reload), "Voltar ao padrão", None),
+            restock(bench, class, move |loadout| {
+                *loadout = Loadout::standard(class);
+            }),
+        ));
+    }
+}
+
+/// A magazine: its name, how full it is, and what is in it.
+fn spawn_store(
+    page: &mut ChildSpawnerCommands,
+    f: &Style,
+    name: &str,
+    share: f32,
+    fill: impl FnOnce(&mut ChildSpawnerCommands),
+) {
+    page.spawn(Node {
+        width: px(CONTENT),
+        ..column(4.0)
+    })
+    .with_children(|block| {
+        block
+            .spawn(Node {
+                margin: UiRect::bottom(px(3)),
+                justify_content: JustifyContent::SpaceBetween,
+                ..row(16.0)
+            })
+            .with_children(|head| {
+                group_title(head, f, name);
+                head.spawn(meter(400.0, 8.0, share, f.livery.stripe, f.livery.deep));
+            });
+        fill(block);
+    });
+}
+
+type Facts = Vec<(Glyph, String)>;
+
+/// One munition: picture, name, what it is for and what it does.
+fn spawn_lot(
+    list: &mut ChildSpawnerCommands,
+    f: &Style,
+    picture: (ImageNode, Node),
+    name: &str,
+    role: &str,
+    facts: &Facts,
+    control: impl FnOnce(&mut ChildSpawnerCommands),
+) {
+    list.spawn((
+        Node {
+            width: px(CONTENT),
+            height: px(70),
+            padding: UiRect::horizontal(px(12)),
+            ..row(16.0)
+        },
+        BackgroundColor(f.livery.deep),
+    ))
+    .with_children(|line| {
+        line.spawn(picture);
+        line.spawn(Node {
+            flex_grow: 1.0,
+            ..column(0.0)
+        })
+        .with_children(|words| {
+            words.spawn(f.bold(name, 22.0, f.livery.pale));
+            words.spawn(f.text(role, 16.0, f.livery.soft));
+        });
+        for (glyph, value) in facts {
+            line.spawn(Node {
+                width: px(68),
+                ..column(2.0)
+            })
+            .with_children(|fact| {
+                fact.spawn(f.glyph(*glyph, 16.0, f.livery.soft));
+                fact.spawn(f.bold(value, 18.0, f.livery.pale));
+            });
+        }
+        control(line);
+    });
+}
+
+fn spawn_counter<B: Bundle>(
+    line: &mut ChildSpawnerCommands,
+    f: &Style,
+    count: u32,
+    change: impl Fn(i32) -> B,
+) {
+    let button = |glyph: Glyph, sign: i32| {
+        (
+            clickable(
+                Tone::Plain,
+                Node {
+                    width: px(46),
+                    height: px(46),
+                    ..default()
+                },
+            ),
+            children![f.glyph(glyph, 20.0, f.livery.pale)],
+            change(sign),
+        )
+    };
+    line.spawn(row(0.0)).with_children(|counter| {
+        counter.spawn(button(Glyph::Minus, -1));
+        counter.spawn((
+            Node {
+                width: px(66),
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            children![f.title(&count.to_string(), 30.0, f.livery.pale)],
+        ));
+        counter.spawn(button(Glyph::Plus, 1));
+    });
+}
+
+fn spawn_belts(
+    line: &mut ChildSpawnerCommands,
+    f: &Style,
+    bench: Bench,
+    class: ShipClass,
+    loaded: Belt,
+) {
+    for belt in Belt::ALL {
+        let tone = if belt == loaded {
+            Tone::Chosen
+        } else {
+            Tone::Plain
+        };
+        let ink = f.ink(tone);
+        let node = Node {
+            width: px((CONTENT - 12.0) / 3.0),
+            height: px(82),
+            padding: UiRect::horizontal(px(12)),
+            column_gap: px(12),
+            justify_content: JustifyContent::FlexStart,
+            ..default()
+        };
+        line.spawn((
+            clickable(tone, node),
+            restock(bench, class, move |loadout| loadout.belt = belt),
+        ))
+        .with_children(|card| {
+            card.spawn(f.belt(belt, 104.0));
+            card.spawn(Node {
+                width: px(190),
+                ..column(0.0)
+            })
+            .with_children(|words| {
+                words.spawn(f.bold(belt.spec().name, 20.0, ink));
+                words.spawn(f.paragraph(belt.spec().role, 15.0, ink));
+            });
+        });
+    }
+}
+
+fn missile_facts(kind: Missile) -> Facts {
+    let spec = kind.spec();
+    vec![
+        (
+            Glyph::Range,
+            format!("{:.0} km", spec.reach(0.0, 0.0) / 1000.0),
+        ),
+        (Glyph::Pierce, format!("{:.0} mm", spec.penetration)),
+        (Glyph::Frangible, spec.fragments.to_string()),
+    ]
+}
+
+/// Only what sets a slug apart from a plain dart.
+fn slug_facts(kind: Slug) -> Facts {
+    let spec = kind.spec();
+    let change = |value: f64| {
+        let sign = if value < 1.0 { "\u{2212}" } else { "+" };
+        format!("{sign}{:.0}%", ((value - 1.0) * 100.0).abs())
+    };
+    let mut facts = Vec::new();
+    for (glyph, value) in [
+        (Glyph::Pierce, spec.penetration),
+        (Glyph::Frangible, spec.spall),
+    ] {
+        if (value - 1.0).abs() > 0.05 {
+            facts.push((glyph, change(value)));
+        }
+    }
+    if spec.fire > 0.0 {
+        facts.push((Glyph::Fire, format!("{:.0}%", spec.fire * 100.0)));
+    }
+    facts
+}

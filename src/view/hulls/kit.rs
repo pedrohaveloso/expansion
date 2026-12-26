@@ -108,6 +108,17 @@ impl<'a> Kit<'a> {
         self.flags
     }
 
+    /// Draws in a frame of its own.
+    pub fn at(&mut self, transform: Transform, build: impl FnOnce(&mut Self)) {
+        let mut held = std::mem::replace(&mut self.s, Section::new());
+        held.at(transform, |inner| {
+            std::mem::swap(inner, &mut self.s);
+            build(self);
+            std::mem::swap(inner, &mut self.s);
+        });
+        self.s = held;
+    }
+
     /// Paint of a facet, by the custom of the nation: the Coalition paints decks in bands,
     /// the Directorate keeps the belly dark, and the Front uses whatever was left.
     fn livery(&mut self, segment: usize, last: usize, normal: Vec3, stripe: bool) -> Paint {
@@ -557,13 +568,20 @@ impl<'a> Kit<'a> {
             let inward = -(center - self.anchor(center))[across].signum();
             let mut root = center;
             root[across] += inward * half[across];
-            let mut rail = Vec3::splat(0.26 * k);
+            let mut rail = Vec3::splat(0.36 * k);
             rail.z = half.z * 0.96;
             self.s.machinery.block(root, rail, 0.08 * k, p.metal);
-            for share in [-0.8f32, 0.0, 0.8] {
+            for share in [-0.9f32, 0.9] {
                 let from = root + Vec3::Z * share * half.z;
                 let to = self.anchor(from);
-                self.pipe(from, to, 0.3 * k, p.dark);
+                self.pipe(from, to, 0.5 * k, p.dark);
+            }
+            // Braces under the panel, or the wide ones look as if they followed the ship.
+            for share in [-0.9f32, 0.9] {
+                let mut from = root + Vec3::Z * share * half.z;
+                from[across] -= inward * half[across] * 0.7;
+                let to = self.anchor(from);
+                self.pipe(from, to, 0.34 * k, p.metal);
             }
         }
     }

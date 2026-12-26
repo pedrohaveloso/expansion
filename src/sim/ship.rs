@@ -1,10 +1,13 @@
 //! One ship: flight, crew, power, heat and damage control. No hit points anywhere: a ship is
 //! the sum of its modules and the people running them.
 
+use super::arms::{Belt, Method, Missile, Slug};
 use super::damage::Weapon;
+use super::hangar::{Berth, Sortie};
 use super::math::{G, Rng, look_rotation};
 use super::mission::Fate;
 use super::spec::{ModuleKind, Role, ShipSpec};
+use super::stores::{Loadout, Store};
 use super::{Event, Loss, ShipId};
 use bevy::math::{DQuat, DVec3};
 use serde::{Deserialize, Serialize};
@@ -128,8 +131,11 @@ pub struct CrewMember {
     pub name: String,
     pub role: Role,
     pub station: usize,
+    /// Where they are now; engineers walk.
     pub position: DVec3,
     pub health: Health,
+    /// Part an engineer was sent to.
+    pub job: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -193,6 +199,16 @@ pub struct Controls {
     /// Leaving the fight: the ship is gone once it is far enough from every enemy.
     pub retreat: bool,
     pub repair_focus: RepairFocus,
+    /// Part the captain wants fixed before anything else.
+    pub repair_first: Option<usize>,
+    /// Places in the magazines the next slug and missile come from.
+    pub slug: u8,
+    pub missile: u8,
+    pub fire_special: bool,
+    /// World direction for the special weapon; at the target when `None`.
+    pub special_aim: Option<DVec3>,
+    /// Orders for the two flights of a carrier.
+    pub flights: [Sortie; 2],
 }
 
 impl Default for Controls {
@@ -215,6 +231,12 @@ impl Default for Controls {
             eject_core: false,
             retreat: false,
             repair_focus: RepairFocus::Balanced,
+            repair_first: None,
+            slug: 0,
+            missile: 0,
+            fire_special: false,
+            special_aim: None,
+            flights: [Sortie::Hold; 2],
         }
     }
 }
@@ -233,6 +255,19 @@ pub struct Railgun {
     /// Ship-space aim.
     pub aim: DVec3,
     pub cooldown: f64,
+}
+
+/// State of one mount of a special weapon.
+#[derive(Debug, Clone)]
+pub struct Gadget {
+    /// Ship-space aim.
+    pub aim: DVec3,
+    pub rounds: u32,
+    pub cooldown: f64,
+    /// Rounds still to leave in the current volley.
+    pub volley: u32,
+    /// Working right now: a laser that is lit, or a pod letting go.
+    pub active: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -254,8 +289,15 @@ pub struct Ship {
     pub pdcs: Vec<Pdc>,
     pub railguns: Vec<Railgun>,
     pub tubes: Vec<f64>,
-    pub slugs: u32,
-    pub torpedoes: u32,
+    pub slugs: Store<Slug>,
+    pub torpedoes: Store<Missile>,
+    /// What the magazines held when they were full.
+    pub loadout: Loadout,
+    pub gadgets: Vec<Gadget>,
+    /// Place of a small craft in the hangar of its carrier.
+    pub berth: Option<Berth>,
+    /// Seconds until the next craft may leave this ship.
+    pub catapult: f64,
     pub decoys: u32,
     pub decoy_cooldown: f64,
     pub launch_delay: f64,
@@ -315,6 +357,7 @@ impl Ship {
                 station: member.station,
                 position: member.position,
                 health: Health::Fit,
+                job: None,
             })
             .collect();
         let pdcs = spec
@@ -335,6 +378,18 @@ impl Ship {
                 cooldown: 0.0,
             })
             .collect();
+        let gadgets = spec
+            .specials
+            .iter()
+            .map(|mount| Gadget {
+                aim: mount.axis,
+                rounds: spec.arms.special.map_or(0, |weapon| weapon.spec().rounds),
+                cooldown: 0.0,
+                volley: 0,
+                active: false,
+            })
+            .collect();
+        let loadout = Loadout::standard(spec.class);
         Self {
             id,
             name,
@@ -351,8 +406,12 @@ impl Ship {
             pdcs,
             railguns,
             tubes: vec![0.0; spec.tubes.len()],
-            slugs: spec.rail_slugs,
-            torpedoes: spec.torpedoes,
+            slugs: loadout.slugs.clone(),
+            torpedoes: loadout.missiles.clone(),
+            loadout,
+            gadgets,
+            berth: None,
+            catapult: 0.0,
             decoys: spec.decoys,
             decoy_cooldown: 0.0,
             launch_delay: 0.0,
@@ -376,6 +435,58 @@ impl Ship {
             helm_vacant: 0.0,
             spec,
         }
+    }
+
+    /// Fills the magazines the way the captain wants them.
+    pub fn load(&mut self, loadout: &Loadout) {
+        self.slugs = loadout.slugs.clone();
+        self.torpedoes = loadout.missiles.clone();
+        self.loadout = loadout.clone();
+    }
+
+    pub fn belt(&self) -> Belt {
+        self.loadout.belt
+    }
+
+    /// How full of warheads the magazines are, 0..=1.
+    pub fn racks(&self) -> f64 {
+        let full = self.loadout.missiles.total().max(1);
+        (f64::from(self.torpedoes.total()) / f64::from(full)).min(1.0)
+    }
+
+    /// Kind of missile the next launch uses.
+    pub fn missile(&self) -> Missile {
+        self.torpedoes
+            .next(self.controls.missile)
+            .unwrap_or(self.spec.arms.missile)
+    }
+
+    /// Kind of slug the next shot uses.
+    pub fn slug(&self) -> Slug {
+        self.slugs.next(self.controls.slug).unwrap_or_default()
+    }
+
+    /// Out in space, and not inside a hangar or gone.
+    pub fn is_present(&self) -> bool {
+        !self.withdrawn && !self.is_docked()
+    }
+
+    pub fn is_docked(&self) -> bool {
+        self.berth.is_some_and(|berth| berth.docked)
+    }
+
+    /// Rounds left in the special weapon; lasers run on power and never run out.
+    pub fn special_rounds(&self) -> u32 {
+        self.gadgets.iter().map(|gadget| gadget.rounds).sum()
+    }
+
+    /// Whether the special weapon could do something.
+    pub fn has_special(&self) -> bool {
+        let Some(weapon) = self.spec.arms.special else {
+            return false;
+        };
+        let fed = weapon.spec().method == Method::Laser || self.special_rounds() > 0;
+        fed && self.power() > 0.0 && self.output(ModuleKind::Special) > 0.0
     }
 
     pub fn face(&mut self, forward: DVec3) {
@@ -460,14 +571,15 @@ impl Ship {
 
     /// Whether the ship can still influence the battle.
     pub fn is_effective(&self) -> bool {
-        if self.destroyed || self.withdrawn || self.alive_crew() == 0 {
+        if self.destroyed || !self.is_present() || self.alive_crew() == 0 {
             return false;
         }
         let drive = self.main_power() * self.output(ModuleKind::Drive) > 0.0 && self.delta_v > 0.0;
-        let guns =
-            self.main_power() > 0.0 && self.slugs > 0 && self.output(ModuleKind::Railgun) > 0.0;
+        let guns = self.main_power() > 0.0
+            && self.slugs.total() > 0
+            && self.output(ModuleKind::Railgun) > 0.0;
         let tubes = self.power() > 0.0
-            && self.torpedoes > 0
+            && self.torpedoes.total() > 0
             && self.output(ModuleKind::Tube) > 0.0
             && self.output(ModuleKind::Magazine) > 0.0;
         drive || guns || tubes
@@ -504,11 +616,12 @@ impl Ship {
 
     /// Whether the captain should think about saving the crew instead of fighting on.
     pub fn is_broken(&self) -> bool {
-        let guns = self.output(ModuleKind::Railgun) > 0.0 && self.slugs > 0;
+        let guns = self.output(ModuleKind::Railgun) > 0.0 && self.slugs.total() > 0;
         let tubes = self.output(ModuleKind::Tube) > 0.0
             && self.output(ModuleKind::Magazine) > 0.0
-            && self.torpedoes > 0;
-        let toothless = !(guns || tubes || self.spec.is_civilian());
+            && self.torpedoes.total() > 0;
+        let wing = self.spec.wing.is_some() && self.output(ModuleKind::Hangar) > 0.0;
+        let toothless = !(guns || tubes || wing || self.spec.is_civilian());
         toothless || self.alive_crew() * 3 < self.crew.len()
     }
 
@@ -518,8 +631,13 @@ impl Ship {
             return;
         }
         let top_up = |now: u32, full: u32| full.min(now + (f64::from(full) * share).ceil() as u32);
-        self.slugs = top_up(self.slugs, self.spec.rail_slugs);
-        self.torpedoes = top_up(self.torpedoes, self.spec.torpedoes);
+        self.slugs.top_up(&self.loadout.slugs, share);
+        self.torpedoes.top_up(&self.loadout.missiles, share);
+        if let Some(weapon) = self.spec.arms.special {
+            for gadget in &mut self.gadgets {
+                gadget.rounds = top_up(gadget.rounds, weapon.spec().rounds);
+            }
+        }
         self.decoys = top_up(self.decoys, self.spec.decoys);
         for pdc in &mut self.pdcs {
             pdc.ammo = top_up(pdc.ammo, self.spec.pdc_rounds);
@@ -572,6 +690,7 @@ impl Ship {
             self.step_thrust(dt);
             self.step_heat(dt);
             self.step_atmosphere(dt);
+            self.walk(dt);
         }
         self.pos += self.vel * dt;
     }
@@ -750,67 +869,6 @@ impl Ship {
         self.atmosphere += (goal - self.atmosphere).clamp(-rate * dt, rate * dt);
     }
 
-    fn step_damage_control(&mut self, dt: f64, rng: &mut Rng, events: &mut Vec<Event>) {
-        let engineers = self
-            .crew
-            .iter()
-            .filter(|c| c.role == Role::Engineer)
-            .map(|c| match c.health {
-                Health::Fit => 1.0,
-                Health::Wounded => 0.4,
-                Health::Dead => 0.0,
-            })
-            .sum::<f64>();
-        let workshop = 0.4 + 0.6 * self.output(ModuleKind::Engineering);
-        let pressure = 0.6 + 0.4 * self.atmosphere;
-        let load = (1.0 - (self.acc.length() / G - 4.0).max(0.0) * 0.25).max(0.0);
-        let mut effort = engineers * workshop * pressure * load * self.workshop;
-
-        for index in 0..self.modules.len() {
-            if self.modules[index].fire <= 0.0 {
-                continue;
-            }
-            let fight = effort.min(1.5);
-            effort -= fight;
-            let module = &mut self.modules[index];
-            let growth = if self.atmosphere > 0.25 { 0.07 } else { -0.5 };
-            module.fire = (module.fire + (growth - 0.09 * fight) * dt).clamp(0.0, 1.0);
-            let burning = module.fire;
-            self.damage_module(index, burning * 1.6 * dt, rng, events);
-            for member in 0..self.crew.len() {
-                if self.crew[member].station == index && rng.chance(burning * 0.03 * dt) {
-                    self.hurt(member, false, events);
-                }
-            }
-        }
-
-        // Repairs go to one module at a time, most important first.
-        let job = self
-            .modules
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| m.integrity < 0.7 && m.fire <= 0.0)
-            .filter(|(_, m)| m.integrity > 0.0 || !m.kind.is_external())
-            .filter(|(_, m)| m.kind != ModuleKind::Reactor || m.integrity > 0.0)
-            .min_by_key(|(_, m)| repair_priority(m.kind, self.controls.repair_focus))
-            .map(|(index, _)| index);
-        if let Some(index) = job
-            && effort > 0.0
-        {
-            let before = self.modules[index].state();
-            let toughness = self.modules[index].kind.toughness();
-            self.modules[index].integrity += effort * 0.35 / toughness * dt;
-            let after = self.modules[index].state();
-            if before != after {
-                events.push(Event::ModuleRepaired {
-                    ship: self.id,
-                    module: index,
-                    state: after,
-                });
-            }
-        }
-    }
-
     /// The hull comes apart, from the part named by `cause`.
     pub fn blow_up(&mut self, cause: Loss, events: &mut Vec<Event>) {
         if self.destroyed {
@@ -861,9 +919,9 @@ impl Ship {
                 }
             }
             ModuleKind::Magazine => {
-                let loaded = f64::from(self.torpedoes) / f64::from(self.spec.torpedoes);
-                let magazines = self.spec.modules_of(ModuleKind::Magazine).count() as u32;
-                self.torpedoes -= self.torpedoes / magazines;
+                let loaded = self.racks();
+                let magazines = self.spec.modules_of(ModuleKind::Magazine).count();
+                self.torpedoes.lose(1.0 / magazines as f64);
                 // Fire and fragments can still cook off what a projectile missed.
                 if rng.chance(0.45 * loaded) {
                     self.blow_up(Loss::Magazine, events);
@@ -880,50 +938,11 @@ impl Ship {
             | ModuleKind::Radiator
             | ModuleKind::Pdc
             | ModuleKind::Railgun
-            | ModuleKind::Tube => {}
+            | ModuleKind::Tube
+            | ModuleKind::Special
+            | ModuleKind::Hangar => {}
         }
     }
-}
-
-fn repair_priority(kind: ModuleKind, focus: RepairFocus) -> u8 {
-    let favoured = match focus {
-        RepairFocus::Balanced => false,
-        RepairFocus::Mobility => matches!(
-            kind,
-            ModuleKind::Drive | ModuleKind::Thrusters | ModuleKind::Tank | ModuleKind::Bridge
-        ),
-        RepairFocus::Weapons => matches!(
-            kind,
-            ModuleKind::Railgun
-                | ModuleKind::Pdc
-                | ModuleKind::Tube
-                | ModuleKind::Magazine
-                | ModuleKind::Sensors
-        ),
-        RepairFocus::Survival => matches!(
-            kind,
-            ModuleKind::Reactor
-                | ModuleKind::Radiator
-                | ModuleKind::Quarters
-                | ModuleKind::Engineering
-        ),
-    };
-    let rank = match kind {
-        ModuleKind::Reactor => 0,
-        ModuleKind::Drive => 1,
-        ModuleKind::Bridge => 2,
-        ModuleKind::Thrusters => 3,
-        ModuleKind::Tank => 4,
-        ModuleKind::Pdc => 5,
-        ModuleKind::Railgun => 6,
-        ModuleKind::Magazine => 7,
-        ModuleKind::Tube => 8,
-        ModuleKind::Sensors => 9,
-        ModuleKind::Engineering => 10,
-        ModuleKind::Radiator => 11,
-        ModuleKind::Quarters => 12,
-    };
-    if favoured { rank } else { rank + 20 }
 }
 
 #[cfg(test)]
@@ -1091,16 +1110,16 @@ mod tests {
                     module.integrity = 0.4;
                 }
             }
-            run(&mut ship, 3.0);
-            for module in &ship.modules {
-                let fixed = module.integrity > 0.4 && module.integrity < 0.9;
-                assert_eq!(
-                    fixed,
-                    module.kind == first,
-                    "{focus:?} worked on {:?}",
-                    module.kind
-                );
-            }
+            // Time to walk there and get something done.
+            run(&mut ship, 7.0);
+            let best = ship
+                .modules
+                .iter()
+                .filter(|module| module.integrity < 0.9)
+                .max_by(|a, b| a.integrity.total_cmp(&b.integrity))
+                .expect("something was broken");
+            assert!(best.integrity > 0.42, "{focus:?}: nobody worked");
+            assert_eq!(best.kind, first, "{focus:?}");
         }
     }
 

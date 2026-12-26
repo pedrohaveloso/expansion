@@ -1,35 +1,42 @@
-//! Small pictures of every ship for the technology tree, drawn on the processor from the
-//! same models the battle uses, so they are always right and never have to be shipped.
+//! Small pictures of ships and weapons, drawn on the processor from the same models the
+//! battle uses. Those of the weapons are drawn at startup. Those of the ships take longer, so
+//! they are drawn ahead of time and shipped in `assets/portraits.png`; a test tells when a
+//! model changed and its picture did not.
 
-use super::hulls::{Section, ShipModel, Skin, arsenal, assemble, radiator};
+use super::hulls::{Section, Skin, arsenal};
+#[cfg(test)]
+use super::hulls::{ShipModel, assemble, radiator};
 use super::meshes::Builder;
-use crate::sim::arms::{Cannon, Missile, Rail};
-use crate::sim::spec::{ModuleKind, ShipClass, ShipSpec, spec};
+use super::textures::unpack;
+use super::ui::Style;
+use crate::sim::arms::{Belt, Cannon, Missile, Rail, Slug, Special};
+#[cfg(test)]
+use crate::sim::spec::{ModuleKind, Mount, ShipSpec};
+use crate::sim::spec::{ShipClass, spec};
 use bevy::asset::RenderAssetUsages;
-use bevy::image::{Image, TRANSPARENT_IMAGE_HANDLE};
-use bevy::math::{Affine3A, DVec3};
-use bevy::platform::collections::HashMap;
+use bevy::math::Affine3A;
+#[cfg(test)]
+use bevy::math::DVec3;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use std::sync::Mutex;
-use std::sync::mpsc::{Receiver, channel};
 
 /// Size of a card picture, in pixels.
-pub const CARD: UVec2 = UVec2::new(360, 144);
-/// Every card is drawn to the same scale: the longest ship of all fills one, and the others
-/// are as small beside it as they would be in a dock.
-pub fn card_scale() -> Scale {
-    let longest = ShipClass::ALL
-        .iter()
-        .map(|class| spec(*class).length)
-        .fold(0.0, f64::max) as f32;
-    // The Atlantic is also the tallest once its radiators are open, and decides the margin.
-    Scale::Metres(CARD.x as f32 * 0.8 / longest)
+pub const CARD: UVec2 = UVec2::new(300, 120);
+
+/// Share of a card a ship fills from end to end. Large ships look larger, but a corvette
+/// ten times shorter than a battleship still has to be recognised.
+fn share(class: ShipClass) -> f32 {
+    static LONGEST: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    let longest = LONGEST.get_or_init(|| {
+        let lengths = ShipClass::EVERY.iter().map(|class| spec(*class).length);
+        lengths.fold(0.0, f64::max)
+    });
+    ((spec(class).length / longest) as f32).powf(0.42)
 }
 
 /// How large a model is drawn.
 #[derive(Debug, Clone, Copy)]
-pub enum Scale {
+enum Scale {
     /// As large as fits.
     Fit,
     /// Pixels for each metre.
@@ -37,10 +44,11 @@ pub enum Scale {
 }
 
 /// Bow towards the viewer, a little from above.
-pub const FRONT: Vec3 = Vec3::new(1.0, 0.42, -0.62);
+#[cfg(test)]
+const FRONT: Vec3 = Vec3::new(1.0, 0.42, -0.62);
 
 /// Colours with their distance, and how much of each pixel is covered.
-pub struct Canvas {
+struct Canvas {
     size: UVec2,
     pixels: Vec<[f32; 3]>,
     depth: Vec<f32>,
@@ -54,6 +62,7 @@ struct Lens {
 }
 
 impl Lens {
+    #[cfg(test)]
     fn new(ship: &ShipSpec, model: &ShipModel, eye: Vec3, size: UVec2, scale: Scale) -> Self {
         // Fit what is there, not the length: some ships are tall, some are wide.
         let mut points: Vec<Vec3> = Vec::new();
@@ -70,9 +79,10 @@ impl Lens {
                 points.push(shape.center.as_vec3() + half);
             }
         }
-        for mount in ship.railguns.iter().chain(&ship.pdcs) {
+        let mounts = ship.railguns.iter().chain(&ship.pdcs).chain(&ship.specials);
+        for mount in mounts {
             points.push(mount.muzzle(DVec3::NEG_Z).as_vec3());
-            points.push((mount.position + mount.axis * 2.0).as_vec3());
+            points.push((mount.position + mount.axis * 2.6 * mount.scale.max(1.0)).as_vec3());
         }
         Self::over(&points, eye, size, scale)
     }
@@ -87,7 +97,7 @@ impl Lens {
             .fold((Vec2::INFINITY, Vec2::NEG_INFINITY), |(low, high), at| {
                 (low.min(at), high.max(at))
             });
-        let fit = (size.as_vec2() * 0.93 / (high - low)).min_element();
+        let fit = (size.as_vec2() * 0.90 / (high - low)).min_element();
         Self {
             turn,
             zoom: match scale {
@@ -166,7 +176,7 @@ impl Canvas {
     }
 
     /// Straight-alpha sRGB bytes, each pixel averaged over a square of `shrink` samples.
-    pub fn bytes(&self, shrink: u32) -> Vec<u8> {
+    fn bytes(&self, shrink: u32) -> Vec<u8> {
         let size = self.size / shrink;
         let mut bytes = Vec::with_capacity((size.x * size.y * 4) as usize);
         for y in 0..size.y {
@@ -191,14 +201,16 @@ impl Canvas {
     }
 }
 
+/// Way a gun at rest points: to the bow, or as close to it as its ring allows.
+#[cfg(test)]
+fn ahead(mount: &Mount) -> Vec3 {
+    let up = mount.axis.as_vec3();
+    (Vec3::NEG_Z - up * Vec3::NEG_Z.dot(up)).normalize_or(Vec3::NEG_Z)
+}
+
 /// Picture of a finished model, guns and radiators included.
-pub fn portrait(
-    class: ShipClass,
-    model: &ShipModel,
-    eye: Vec3,
-    size: UVec2,
-    scale: Scale,
-) -> Canvas {
+#[cfg(test)]
+fn portrait(class: ShipClass, model: &ShipModel, eye: Vec3, size: UVec2, scale: Scale) -> Canvas {
     let ship = spec(class);
     let lens = Lens::new(ship, model, eye, size, scale);
     let mut canvas = Canvas::new(size);
@@ -224,12 +236,21 @@ pub fn portrait(
         arsenal::rail(ship.arms.rail),
     );
     for mount in &ship.pdcs {
-        let up = mount.axis.as_vec3();
-        let ahead = (Vec3::NEG_Z - up * Vec3::NEG_Z.dot(up)).normalize_or(Vec3::Y);
+        let (up, ahead) = (mount.axis.as_vec3(), ahead(mount));
         let turn = Mat3::from_cols(ahead.cross(up), up, -ahead);
         let place = Affine3A::from_mat3_translation(turn, mount.position.as_vec3());
         for skin in [Skin::Hull, Skin::Machinery] {
             canvas.draw(cannon.mesh(skin), place, &lens, false, 1.0);
+        }
+    }
+    if let Some(special) = ship.arms.special {
+        let head = arsenal::special(special);
+        for mount in &ship.specials {
+            let place = super::ships::special_transform(mount, special, ahead(mount));
+            for skin in Skin::ALL {
+                let lit = skin == Skin::Glow;
+                canvas.draw(head.mesh(skin), place.compute_affine(), &lens, lit, 1.0);
+            }
         }
     }
     for mount in ship.railguns.iter().filter(|mount| mount.is_turret()) {
@@ -282,6 +303,9 @@ pub struct Armory {
     pub missiles: Vec<Image>,
     pub rails: Vec<Image>,
     pub cannons: Vec<Image>,
+    pub specials: Vec<Image>,
+    pub slugs: Vec<Image>,
+    pub belts: Vec<Image>,
 }
 
 pub fn armory() -> Armory {
@@ -297,10 +321,19 @@ pub fn armory() -> Armory {
         });
         let cannons =
             Cannon::ALL.map(|model| scope.spawn(move || gear(&arsenal::cannon(model), Scale::Fit)));
+        let specials = Special::ALL
+            .map(|model| scope.spawn(move || gear(&arsenal::special(model), Scale::Fit)));
+        let slugs = Slug::ALL
+            .map(|kind| scope.spawn(move || gear(&arsenal::slug(kind), Scale::Metres(metre))));
+        let belts =
+            Belt::ALL.map(|kind| scope.spawn(move || gear(&arsenal::belt(kind), Scale::Fit)));
         Armory {
             missiles: missiles.map(|job| job.join().unwrap_or_default()).into(),
             rails: rails.map(|job| job.join().unwrap_or_default()).into(),
             cannons: cannons.map(|job| job.join().unwrap_or_default()).into(),
+            specials: specials.map(|job| job.join().unwrap_or_default()).into(),
+            slugs: slugs.map(|job| job.join().unwrap_or_default()).into(),
+            belts: belts.map(|job| job.join().unwrap_or_default()).into(),
         }
     })
 }
@@ -319,79 +352,30 @@ fn picture(size: UVec2, bytes: Vec<u8>) -> Image {
     )
 }
 
-/// Pictures already drawn, and the ones on their way.
-#[derive(Resource, Default)]
-pub struct Portraits {
-    ready: HashMap<ShipClass, Handle<Image>>,
-    arriving: Option<Mutex<Receiver<(ShipClass, Vec<u8>)>>>,
-    asked: Vec<ShipClass>,
+/// Cards of every ship, one under the other in the order of `ShipClass::EVERY`.
+static SHEET: &[u8] = include_bytes!("../../assets/portraits.png");
+
+/// Pictures of every class, in the order of `ShipClass::EVERY`.
+pub fn cards() -> Vec<Image> {
+    let bytes = unpack(SHEET, "png").map_or_else(Vec::new, |(_, texels)| texels);
+    let size = (CARD.x * CARD.y * 4) as usize;
+    let mut cards: Vec<Image> = bytes
+        .chunks_exact(size)
+        .map(|card| picture(CARD, card.into()))
+        .collect();
+    cards.resize_with(ShipClass::EVERY.len(), || picture(CARD, vec![0; size]));
+    cards
 }
-
-impl Portraits {
-    pub fn get(&self, class: ShipClass) -> Option<Handle<Image>> {
-        self.ready.get(&class).cloned()
-    }
-
-    /// Starts drawing the classes nobody has asked for yet. They arrive a few at a time.
-    fn ask(&mut self, classes: impl Iterator<Item = ShipClass>) {
-        let mut fresh: Vec<ShipClass> = Vec::new();
-        for class in classes {
-            if !self.asked.contains(&class) && !fresh.contains(&class) {
-                fresh.push(class);
-            }
-        }
-        if fresh.is_empty() || self.arriving.is_some() {
-            return;
-        }
-        self.asked.extend(&fresh);
-        let queue = std::sync::Arc::new(Mutex::new(fresh.into_iter()));
-        let (sender, receiver) = channel();
-        let Scale::Metres(pixels) = card_scale() else {
-            return;
-        };
-        // The ship on display is being modelled at the same time; leave it some room.
-        let hands = std::thread::available_parallelism().map_or(1, |cores| cores.get().div_ceil(2));
-        for _ in 0..hands {
-            let (queue, sender) = (queue.clone(), sender.clone());
-            std::thread::spawn(move || {
-                loop {
-                    let next = queue.lock().ok().and_then(|mut queue| queue.next());
-                    let Some(class) = next else {
-                        return;
-                    };
-                    let picture = portrait(
-                        class,
-                        &assemble(class),
-                        FRONT,
-                        CARD * 2,
-                        Scale::Metres(pixels * 2.0),
-                    )
-                    .bytes(2);
-                    if sender.send((class, picture)).is_err() {
-                        return;
-                    }
-                }
-            });
-        }
-        self.arriving = Some(Mutex::new(receiver));
-    }
-}
-
-/// Picture on a card, empty until it arrives.
-#[derive(Component)]
-pub struct Portrait(pub ShipClass);
 
 /// Picture of a ship on its own, closer the smaller the ship is: away from the tree there is
 /// nothing to compare its size with.
-pub fn close_up(class: ShipClass, width: f32) -> impl Bundle {
+pub fn close_up(f: &Style, class: ShipClass, width: f32) -> impl Bundle + use<> {
     let size = CARD.as_vec2();
-    let zoom = (150.0 / spec(class).length as f32).clamp(1.0, 4.0);
-    let middle = size / 2.0;
+    let zoom = (0.86 / share(class)).clamp(1.0, 4.0);
     (
-        Portrait(class),
         ImageNode {
-            image: TRANSPARENT_IMAGE_HANDLE,
-            rect: Some(Rect::from_center_size(middle, size / zoom)),
+            image: f.ship(class),
+            rect: Some(Rect::from_center_size(size / 2.0, size / zoom)),
             ..default()
         },
         Node {
@@ -403,83 +387,75 @@ pub fn close_up(class: ShipClass, width: f32) -> impl Bundle {
     )
 }
 
-/// Orders the pictures of the cards on screen that are still empty.
-pub fn ask_portraits(mut portraits: ResMut<Portraits>, frames: Query<&Portrait>) {
-    let missing: Vec<ShipClass> = frames
-        .iter()
-        .map(|portrait| portrait.0)
-        .filter(|class| portraits.get(*class).is_none())
-        .collect();
-    if !missing.is_empty() {
-        portraits.ask(missing.into_iter());
-    }
-}
-
-pub fn hang_portraits(
-    mut portraits: ResMut<Portraits>,
-    mut images: ResMut<Assets<Image>>,
-    mut frames: Query<(&Portrait, &mut ImageNode)>,
-) {
-    let mut done = false;
-    let mut arrived = Vec::new();
-    if let Some(receiver) = &portraits.arriving
-        && let Ok(receiver) = receiver.lock()
-    {
-        loop {
-            match receiver.try_recv() {
-                Ok(picture) => arrived.push(picture),
-                Err(error) => {
-                    done = error == std::sync::mpsc::TryRecvError::Disconnected;
-                    break;
-                }
-            }
-        }
-    }
-    if done {
-        portraits.arriving = None;
-    }
-    for (class, bytes) in arrived {
-        portraits
-            .ready
-            .insert(class, images.add(picture(CARD, bytes)));
-    }
-    for (portrait, mut node) in &mut frames {
-        if let Some(picture) = portraits.ready.get(&portrait.0)
-            && node.image != *picture
-        {
-            node.image = picture.clone();
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn cards_show_ships_at_their_relative_size_and_whole() {
-        let mut widths = Vec::new();
-        for class in ShipClass::ALL {
-            let bytes = portrait(class, &assemble(class), FRONT, CARD, card_scale()).bytes(1);
-            let covered = |x: u32, y: u32| bytes[((y * CARD.x + x) * 4 + 3) as usize] > 0;
-            let all = (0..CARD.x * CARD.y).filter(|at| covered(at % CARD.x, at / CARD.x));
-            let (mut low, mut high) = (CARD.x, 0);
-            for at in all {
-                (low, high) = (low.min(at % CARD.x), high.max(at % CARD.x));
+    /// The card of a class, drawn at three times its size and shrunk.
+    fn draw_card(class: ShipClass) -> Vec<u8> {
+        let metre = CARD.x as f32 * 3.0 * 0.94 * share(class) / spec(class).length as f32;
+        // Ships are seen at an angle, which shortens them.
+        let scale = Scale::Metres(metre * 1.22);
+        let mut card = portrait(class, &assemble(class), FRONT, CARD * 3, scale).bytes(3);
+        // Fewer shades than an eye can tell apart, and a file almost half the size.
+        for pixel in card.as_chunks_mut::<4>().0 {
+            let [r, g, b, cover] = pixel;
+            *cover = (*cover >> 4) * 17;
+            for channel in [r, g, b] {
+                *channel = if *cover == 0 { 0 } else { *channel & 0xFC };
             }
-            widths.push((spec(class).length, high.saturating_sub(low)));
+        }
+        card
+    }
+
+    fn draw_cards() -> Vec<Vec<u8>> {
+        let classes = ShipClass::EVERY;
+        let mut cards = Vec::new();
+        for some in classes.chunks(8) {
+            std::thread::scope(|scope| {
+                let jobs: Vec<_> = some
+                    .iter()
+                    .map(|class| scope.spawn(move || draw_card(*class)))
+                    .collect();
+                cards.extend(jobs.into_iter().map(|job| job.join().expect("drawn")));
+            });
+        }
+        cards
+    }
+
+    /// Draws the cards again: `cargo test --lib pack_portraits -- --ignored`, whenever a hull
+    /// or a weapon changes shape.
+    #[test]
+    #[ignore = "writes assets/portraits.png"]
+    fn pack_portraits() {
+        let size = UVec2::new(CARD.x, CARD.y * ShipClass::EVERY.len() as u32);
+        let sheet = picture(size, draw_cards().concat())
+            .try_into_dynamic()
+            .expect("picture");
+        sheet.save("assets/portraits.png").expect("saved");
+    }
+
+    #[test]
+    fn shipped_cards_show_the_ships_as_they_are() {
+        let shipped = cards();
+        let mut old = Vec::new();
+        for ((class, fresh), card) in ShipClass::EVERY.into_iter().zip(draw_cards()).zip(shipped) {
+            let bytes = card.data.expect("data");
+            let gap: u64 = fresh
+                .iter()
+                .zip(&bytes)
+                .map(|(a, b)| u64::from(a.abs_diff(*b)))
+                .sum();
+            // A few pixels may round differently on another machine.
+            if gap as f64 / fresh.len() as f64 > 0.25 {
+                old.push(class);
+            }
+            let covered = |x: u32, y: u32| fresh[((y * CARD.x + x) * 4 + 3) as usize] > 0;
             let edge = (0..CARD.x).any(|x| covered(x, 0) || covered(x, CARD.y - 1))
                 || (0..CARD.y).any(|y| covered(0, y) || covered(CARD.x - 1, y));
             assert!(!edge, "{class:?} is cut off");
         }
-        for (length, width) in widths {
-            let expected = length as f32 * CARD.x as f32 / 218.0;
-            let ratio = width as f32 / expected;
-            assert!(
-                (0.6..1.45).contains(&ratio),
-                "{length} m drawn {width} pixels wide"
-            );
-        }
+        assert!(old.is_empty(), "run pack_portraits, these changed: {old:?}");
     }
 
     /// The arsenal, the pictograms and the places on one sheet, `target/gallery/kit.png`:
@@ -488,7 +464,7 @@ mod tests {
     #[ignore = "draws pictures instead of checking anything"]
     fn kit_sheet() {
         use crate::view::{glyphs, vistas};
-        const SHEET: UVec2 = UVec2::new(1960, 1560);
+        const SHEET: UVec2 = UVec2::new(1960, 1890);
         let mut sheet = [19u8, 41, 79, 255].repeat((SHEET.x * SHEET.y) as usize);
         let mut place = |picture: Image, x: usize, y: usize, size: UVec2| {
             // Only the first level: the smaller copies follow it.
@@ -509,21 +485,25 @@ mod tests {
             }
         };
         let gear = armory();
-        for (row, list) in [gear.missiles, gear.rails, gear.cannons]
+        let munitions = [gear.specials, gear.slugs, gear.belts]
+            .into_iter()
+            .flatten()
+            .collect();
+        for (row, list) in [gear.missiles, gear.rails, gear.cannons, munitions]
             .into_iter()
             .enumerate()
         {
             for (index, picture) in list.into_iter().enumerate() {
-                let y = [0, 330, 550][row] + index / 6 * 105;
+                let y = [0, 330, 550, 760][row] + index / 6 * 105;
                 place(picture, index % 6 * 325, y, GEAR);
             }
         }
         for (index, glyph) in glyphs::Glyph::ALL.iter().enumerate() {
-            let (x, y) = (index % 22 * 88 + 10, 790 + index / 22 * 88);
+            let (x, y) = (index % 22 * 88 + 10, 1090 + index / 22 * 88);
             place(glyphs::draw(*glyph), x, y, UVec2::splat(64));
         }
         for (index, view) in vistas::views().into_iter().enumerate() {
-            let (x, y) = (index % 5 * 390, 1160 + index / 5 * 200);
+            let (x, y) = (index % 5 * 390, 1470 + index / 5 * 200);
             place(view, x, y, UVec2::new(380, 190));
         }
         std::fs::create_dir_all("target/gallery").expect("folder");
@@ -547,11 +527,19 @@ mod tests {
                 "venus" => Faction::Venus,
                 _ => Faction::Saturn,
             };
-            let classes = ShipClass::tree(faction)[line.parse::<usize>().expect("line")];
+            let classes: Vec<ShipClass> = match line.parse::<usize>().expect("line") {
+                // Carriers and what they launch.
+                5 => ShipClass::EVERY
+                    .into_iter()
+                    .filter(|class| class.faction() == faction)
+                    .filter(|class| class.is_carrier() || class.is_craft())
+                    .collect(),
+                line => ShipClass::tree(faction)[line].into(),
+            };
             let eyes = [FRONT, Vec3::new(-0.8, -0.35, 0.9)];
             let jobs: Vec<_> = classes
-                .into_iter()
-                .flat_map(|class| {
+                .iter()
+                .flat_map(|&class| {
                     eyes.map(|eye| {
                         std::thread::spawn(move || {
                             portrait(class, &assemble(class), eye, TILE, Scale::Fit).bytes(1)

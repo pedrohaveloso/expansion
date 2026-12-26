@@ -7,6 +7,7 @@ use crate::sim::field::Place;
 use crate::sim::scenario::{self, OPERATIONS};
 use crate::sim::ship::Ship;
 use crate::sim::spec::{Branch, Faction, RANKS, ShipClass, spec};
+use crate::sim::stores::Loadout;
 use crate::sim::{Battle, DT, Event, ShipId, Verdict};
 use bevy::math::{DQuat, DVec3};
 use bevy::prelude::*;
@@ -57,6 +58,23 @@ impl Plan {
 
     /// Builds the battle, always the same for the same plan, and the ships of the guests.
     pub fn battle(&self) -> (Battle, Vec<ShipId>) {
+        let (mut battle, seats) = self.assemble();
+        if self.mode != Mode::Campaign && !matches!(self.mode, Mode::Lesson(_)) {
+            let flagship = &mut battle.ships[0];
+            let class = flagship.spec.class;
+            flagship.load(&self.setup.loadout.clone().or_standard(class));
+            for (seat, guest) in seats.iter().zip(&self.setup.guests) {
+                let ship = &mut battle.ships[seat.0];
+                let class = ship.spec.class;
+                ship.load(&guest.loadout.clone().or_standard(class));
+            }
+        }
+        // Guests may have brought carriers of their own.
+        battle.man_hangars();
+        (battle, seats)
+    }
+
+    fn assemble(&self) -> (Battle, Vec<ShipId>) {
         let (setup, seed) = (&self.setup, self.seed);
         let mut squadron = 1;
         let (mut battle, mut seats) = match (self.mode, &self.campaign) {
@@ -172,12 +190,15 @@ pub struct Recruit {
     pub name: String,
     pub class: ShipClass,
     pub side: u8,
+    pub loadout: Loadout,
 }
 
 /// Choices made in the menu.
 #[derive(Resource, Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Setup {
     pub player: ShipClass,
+    /// Munitions of the player's ship.
+    pub loadout: Loadout,
     /// In `Faction::ALL` order.
     pub fleets: [Fleet; 3],
     pub skill: f64,
@@ -199,6 +220,7 @@ impl Default for Setup {
     fn default() -> Self {
         let mut setup = Self {
             player: ShipClass::Gibraltar,
+            loadout: Loadout::standard(ShipClass::Gibraltar),
             fleets: Default::default(),
             skill: 0.2,
             place: Place::Saturn,
@@ -579,7 +601,8 @@ fn nearest_enemy(game: &Game) -> Option<ShipId> {
         .filter(|ship| ship.team != me.team && ship.is_effective())
         .min_by(|a, b| {
             let distance = |ship: &Ship| ship.pos.distance_squared(me.pos);
-            distance(a).total_cmp(&distance(b))
+            let small = a.berth.is_some().cmp(&b.berth.is_some());
+            small.then(distance(a).total_cmp(&distance(b)))
         })
         .map(|ship| ship.id)
 }
@@ -629,6 +652,7 @@ mod tests {
             name: name.into(),
             class,
             side,
+            loadout: Loadout::standard(class),
         }
     }
 
@@ -715,6 +739,33 @@ mod tests {
             plan.seed,
         );
         assert_eq!(battle.ships.len(), solo.ships.len());
+    }
+
+    #[test]
+    fn nobody_loads_more_than_the_magazines_hold() {
+        use crate::sim::arms::Missile;
+        let class = ShipClass::Iapetus;
+        let mut fair = Loadout::standard(class);
+        fair.change_missile(class, 0, -5);
+        let mut packed = fair.clone();
+        packed.missiles.lots[0].1 = 900;
+        let mut foreign = fair.clone();
+        foreign.missiles.lots[0].0 = Missile::Harmata;
+        for (loadout, kept) in [(fair, true), (packed, false), (foreign, false)] {
+            let mut plan = shared(Mode::Custom, None);
+            plan.setup.loadout = loadout.clone();
+            plan.setup.guests[0].class = class;
+            plan.setup.guests[0].loadout = loadout.clone();
+            let expected = if kept {
+                loadout.missiles
+            } else {
+                Loadout::standard(class).missiles
+            };
+            let (battle, seats) = plan.battle();
+            for seat in [ShipId(0), seats[0]] {
+                assert_eq!(battle.ship(seat).torpedoes, expected);
+            }
+        }
     }
 
     #[test]

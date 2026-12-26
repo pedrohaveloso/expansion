@@ -2,10 +2,14 @@
 
 use super::glyphs::{Glyph, of_branch};
 use super::ui::{DIM, Style, TEXT, TRACK, column, meter, row};
+use crate::sim::arms::Method;
 use crate::sim::spec::{ShipClass, ShipSpec, spec};
 use bevy::prelude::*;
 
 pub const ROMAN: [&str; 8] = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII"];
+
+/// Width of everything about a ship, on every page that shows one.
+pub const WIDTH: f32 = 704.0;
 
 /// Number with a decimal comma.
 fn figure(value: f64, decimals: usize) -> String {
@@ -117,14 +121,146 @@ pub fn spawn_arms(parent: &mut ChildSpawnerCommands, f: &Style, class: ShipClass
                 weapon.spawn(f.text(name, 16.0, DIM));
             });
         };
-        show(f.rail(arms.rail, 200.0), arms.rail.spec().name);
-        show(f.missile(arms.missile, 200.0), arms.missile.spec().name);
-        show(f.cannon(arms.cannon, 200.0), arms.cannon.spec().name);
+        show(f.rail(arms.rail, 180.0), arms.rail.spec().name);
+        show(f.missile(arms.missile, 180.0), arms.missile.spec().name);
+        show(f.cannon(arms.cannon, 180.0), arms.cannon.spec().name);
+    });
+}
+
+/// One line about something the ship fights with.
+struct Armament {
+    picture: (ImageNode, Node),
+    name: String,
+    role: String,
+    /// How it compares with the best there is.
+    share: Option<f32>,
+    facts: Figures,
+}
+
+const PICTURE: f32 = 128.0;
+const FACT: f32 = 60.0;
+
+fn armament(f: &Style, ship: &ShipSpec, shares: &[f32; 6]) -> Vec<Armament> {
+    let arms = ship.arms;
+    // Turrets go without saying; a gun that needs the whole ship to aim does not.
+    let gun_role = if ship.has_turrets() {
+        arms.rail.spec().role.to_string()
+    } else {
+        format!("Fixa na proa. {}", arms.rail.spec().role)
+    };
+    let [guns, missiles, defence] = figures(ship);
+    let mut lines = vec![
+        Armament {
+            picture: f.rail(arms.rail, PICTURE),
+            name: format!("{} × {}", ship.railguns.len(), arms.rail.spec().name),
+            role: gun_role,
+            share: Some(shares[3]),
+            facts: guns,
+        },
+        Armament {
+            picture: f.missile(arms.missile, PICTURE),
+            name: format!("Míssil {}", arms.missile.spec().name),
+            role: arms.missile.spec().role.to_string(),
+            share: Some(shares[4]),
+            facts: missiles,
+        },
+        Armament {
+            picture: f.cannon(arms.cannon, PICTURE),
+            name: format!("{} × {}", ship.pdcs.len(), arms.cannon.spec().name),
+            role: arms.cannon.spec().role.to_string(),
+            share: Some(shares[5]),
+            facts: defence,
+        },
+    ];
+    if let Some(special) = arms.special {
+        let weapon = special.spec();
+        let count = ship.specials.len();
+        let mut facts = vec![(
+            Glyph::Range,
+            format!("{} km", figure(weapon.range / 1000.0, 1)),
+        )];
+        match weapon.method {
+            // Light pays in heat instead of ammunition.
+            Method::Laser => {}
+            Method::Mines(mine) => {
+                facts[0].1 = format!("{} km", figure(mine.spec().ambush / 1000.0, 1));
+                facts.push((Glyph::Frangible, mine.spec().fragments.to_string()));
+            }
+            Method::Howitzer | Method::Rockets => {
+                facts.push((
+                    Glyph::Pierce,
+                    format!("{} mm", figure(weapon.penetration, 0)),
+                ));
+                facts.push((Glyph::Reload, format!("{} s", figure(weapon.reload, 1))));
+            }
+        }
+        if weapon.rounds > 0 {
+            facts.push((Glyph::Ammo, (weapon.rounds * count as u32).to_string()));
+        }
+        lines.push(Armament {
+            picture: f.special(special, PICTURE),
+            name: format!("{count} × {}", weapon.name),
+            role: weapon.role.to_string(),
+            share: None,
+            facts,
+        });
+    }
+    if let Some(wing) = ship.wing {
+        let craft = spec(wing.class);
+        lines.push(Armament {
+            picture: craft_picture(f, wing.class, PICTURE),
+            name: format!("{} × {}", wing.count, craft.name),
+            role: "Duas esquadrilhas, Alfa e Bravo".into(),
+            share: None,
+            facts: vec![
+                (Glyph::Strain, format!("{} g", figure(craft.max_g, 1))),
+                (Glyph::Tube, craft.torpedoes.to_string()),
+            ],
+        });
+    }
+    lines
+}
+
+/// Craft in the space of a weapon picture.
+pub fn craft_picture(f: &Style, class: ShipClass, width: f32) -> (ImageNode, Node) {
+    let card = super::portraits::CARD.as_vec2();
+    let zoom = 2.6;
+    let (mut image, node) = super::ui::photo(f.ship(class), width, width * 0.3);
+    let part = Vec2::new(card.x, card.x * 0.3) / zoom;
+    image.rect = Some(Rect::from_center_size(card / 2.0, part));
+    (image, node)
+}
+
+fn spawn_armament(parent: &mut ChildSpawnerCommands, f: &Style, arm: Armament) {
+    parent.spawn(row(14.0)).with_children(|line| {
+        line.spawn(arm.picture);
+        line.spawn(Node {
+            flex_grow: 1.0,
+            ..column(2.0)
+        })
+        .with_children(|words| {
+            words.spawn(f.bold(&arm.name, 20.0, TEXT));
+            words.spawn(f.text(&arm.role, 15.0, DIM));
+            if let Some(share) = arm.share {
+                words.spawn(meter(150.0, 4.0, share, f.livery.stripe, TRACK));
+            }
+        });
+        for (glyph, value) in arm.facts {
+            line.spawn(Node {
+                width: px(FACT),
+                ..column(3.0)
+            })
+            .with_children(|fact| {
+                fact.spawn(f.glyph(glyph, 16.0, DIM));
+                fact.spawn(f.bold(&value, 17.0, TEXT));
+            });
+        }
     });
 }
 
 /// Hull and weapons in full.
-pub fn spawn_details(parent: &mut ChildSpawnerCommands, f: &Style, class: ShipClass, width: f32) {
+pub fn spawn_details(parent: &mut ChildSpawnerCommands, f: &Style, class: ShipClass) {
+    let width = WIDTH;
     let ship = spec(class);
     let shares = ratings(ship);
     let bright = f.livery.stripe;
@@ -164,54 +300,8 @@ pub fn spawn_details(parent: &mut ChildSpawnerCommands, f: &Style, class: ShipCl
             });
         }
     });
-    let arms = ship.arms;
-    let picture = width * 0.19;
-    let mounting = if ship.has_turrets() {
-        "em torre"
-    } else {
-        "fixa na proa"
-    };
-    let rows = [
-        (
-            f.rail(arms.rail, picture),
-            format!("{} × {}", ship.railguns.len(), arms.rail.spec().name),
-            format!("{}, {mounting}", arms.rail.spec().role),
-        ),
-        (
-            f.missile(arms.missile, picture),
-            format!("Míssil {}", arms.missile.spec().name),
-            arms.missile.spec().role.to_string(),
-        ),
-        (
-            f.cannon(arms.cannon, picture),
-            format!("{} × {}", ship.pdcs.len(), arms.cannon.spec().name),
-            arms.cannon.spec().role.to_string(),
-        ),
-    ];
-    for ((weapon, facts), share) in rows.into_iter().zip(figures(ship)).zip(&shares[3..]) {
-        let (image, name, role) = weapon;
-        parent.spawn(row(16.0)).with_children(|line| {
-            line.spawn(image);
-            line.spawn(Node {
-                width: px(width - picture - 32.0 - 4.0 * 82.0),
-                ..column(3.0)
-            })
-            .with_children(|words| {
-                words.spawn(f.bold(&name, 20.0, TEXT));
-                words.spawn(f.text(&role, 15.0, DIM));
-                words.spawn(meter(150.0, 4.0, *share, bright, TRACK));
-            });
-            for (glyph, value) in facts {
-                line.spawn(Node {
-                    width: px(66),
-                    ..column(3.0)
-                })
-                .with_children(|fact| {
-                    fact.spawn(f.glyph(glyph, 16.0, DIM));
-                    fact.spawn(f.bold(&value, 17.0, TEXT));
-                });
-            }
-        });
+    for line in armament(f, ship, &shares) {
+        spawn_armament(parent, f, line);
     }
     parent.spawn(row(8.0)).with_children(|line| {
         for (glyph, value) in [

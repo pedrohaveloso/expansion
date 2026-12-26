@@ -5,8 +5,9 @@ use super::campaign::Journey;
 use super::game::{MAX_SHIPS, Mode, Plan, Screen, Setup, launch};
 use super::glyphs::{self, Glyph};
 use super::lessons::LESSONS;
+use super::munitions::{self, Bench, spawn_opener};
 use super::online::Online;
-use super::portraits::{Portraits, close_up};
+use super::portraits::close_up;
 use super::records::Records;
 use super::settings::spawn_form;
 use super::sheet;
@@ -68,23 +69,40 @@ pub enum Page {
     Online,
     Career,
     Tree(Errand),
+    /// What a ship carries into battle.
+    Munitions(Bench),
+}
+
+/// Every page is painted on the same plate, with the same margins, so nothing moves when
+/// one gives way to another. The first page and the campaign map are the exceptions.
+pub const PLATE_WIDTH: f32 = 1122.0;
+const MARGIN: Vec2 = Vec2::new(48.0, 36.0);
+/// Width left for what a page shows.
+pub const CONTENT: f32 = PLATE_WIDTH - 2.0 * MARGIN.x;
+
+/// Where the ship of a page is described, over the space beside the plate.
+pub fn sheet_node() -> Node {
+    Node {
+        position_type: PositionType::Absolute,
+        right: px(40),
+        bottom: px(MARGIN.y),
+        width: px(sheet::WIDTH),
+        ..column(14.0)
+    }
 }
 
 /// Width of the painted plate on a page, at the usual size of the interface.
-pub fn plate_width(page: Page) -> f32 {
-    match page {
-        Page::Home => 600.0,
-        Page::Training | Page::Settings => 780.0,
-        Page::Online => 940.0,
-        Page::Campaign => 1000.0,
-        Page::Operations(_) | Page::Survival | Page::Custom | Page::Career => 1010.0,
-        Page::Tree(_) => 1108.0,
+fn plate_width(page: Page) -> f32 {
+    if page == Page::Home {
+        600.0
+    } else {
+        PLATE_WIDTH
     }
 }
 
 impl Page {
     /// Pages reached by `numbered`.
-    pub const COUNT: usize = 10;
+    pub const COUNT: usize = 11;
 
     pub fn numbered(number: usize) -> Self {
         match number {
@@ -97,13 +115,14 @@ impl Page {
             7 => Self::Online,
             8 => Self::Career,
             9 => Self::Tree(Errand::Browse),
+            10 => Self::Munitions(Bench::Ship(Errand::Browse)),
             _ => Self::Home,
         }
     }
 }
 
 #[derive(Component)]
-struct MenuRoot;
+pub struct MenuRoot;
 
 /// Skips the menu, for `--demo` runs.
 #[derive(Resource, Default)]
@@ -118,7 +137,13 @@ impl Plugin for MenuPlugin {
             .init_resource::<Page>()
             .add_systems(
                 Update,
-                (show_page, show_ship, clear_stage, orbit, start_keys)
+                (
+                    show_page,
+                    (await_ship, show_ship, clear_stage).chain(),
+                    orbit,
+                    start_keys,
+                    munitions::fill_magazines,
+                )
                     .run_if(in_state(Screen::Menu)),
             );
     }
@@ -212,7 +237,7 @@ fn skill_group(line: &mut ChildSpawnerCommands, f: &Style, setup: &Setup) {
 
 /// Every place as a view, and a line about the chosen one. Every page but the busiest has room for tall views.
 fn place_group(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, tall: bool) {
-    const WIDTH: f32 = 178.0;
+    const WIDTH: f32 = (CONTENT - 4.0 * 6.0) / 5.0;
     let height = if tall { 124.0 } else { 70.0 };
     // The view is twice as wide as it is tall; what does not fit is left out evenly.
     let shape = height / (WIDTH - 6.0);
@@ -230,7 +255,7 @@ fn place_group(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, tall: 
                 flex_wrap: FlexWrap::Wrap,
                 column_gap: px(6),
                 row_gap: px(6),
-                width: px(914),
+                width: px(CONTENT),
                 ..default()
             })
             .with_children(|grid| {
@@ -523,7 +548,7 @@ fn spawn_operations(
         flex_wrap: FlexWrap::Wrap,
         column_gap: px(6),
         row_gap: px(6),
-        width: px(914),
+        width: px(CONTENT),
         ..default()
     })
     .with_children(|grid| {
@@ -531,7 +556,7 @@ fn spawn_operations(
             let picked = index == chosen;
             let ink = f.ink(tone_of(picked));
             let node = Node {
-                width: px(224),
+                width: px((CONTENT - 3.0 * 6.0) / 4.0),
                 height: px(76),
                 padding: UiRect::horizontal(px(14)),
                 column_gap: px(12),
@@ -637,6 +662,7 @@ fn spawn_career(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, progr
     page.spawn(column(12.0)).with_children(|list| {
         for faction in Faction::ALL {
             let owned = progress.0.owned_of(faction);
+            let total = crate::lineage::board(faction).len();
             list.spawn(row(18.0)).with_children(|line| {
                 line.spawn(f.flag(faction, 66.0));
                 line.spawn((
@@ -649,7 +675,7 @@ fn spawn_career(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, progr
                 line.spawn(meter(
                     250.0,
                     8.0,
-                    owned as f32 / 40.0,
+                    owned as f32 / total as f32,
                     f.livery.stripe,
                     f.livery.deep,
                 ));
@@ -658,7 +684,7 @@ fn spawn_career(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, progr
                         width: px(64),
                         ..default()
                     },
-                    children![f.bold(&format!("{owned}/40"), 20.0, f.livery.soft)],
+                    children![f.bold(&format!("{owned}/{total}"), 20.0, f.livery.soft)],
                 ));
                 line.spawn(f.glyph(Glyph::Research, 22.0, f.livery.stripe));
                 line.spawn(f.bold(
@@ -768,7 +794,7 @@ fn spawn_fleets(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup) {
             });
             line.spawn(Node {
                 flex_wrap: FlexWrap::Wrap,
-                width: px(690),
+                width: px(802),
                 column_gap: px(6),
                 row_gap: px(6),
                 align_items: AlignItems::Center,
@@ -814,7 +840,7 @@ fn spawn_chip(ships: &mut ChildSpawnerCommands, f: &Style, class: ShipClass, cou
             BackgroundColor(f.livery.deep),
         ))
         .with_children(|chip| {
-            chip.spawn(close_up(class, 90.0));
+            chip.spawn(close_up(f, class, 90.0));
             let label = match count {
                 1 => spec(class).name.to_string(),
                 count => format!("{count} × {}", spec(class).name),
@@ -879,38 +905,24 @@ fn spawn_ship_sheet(
     errand: Errand,
     full: bool,
 ) {
-    let width = 800.0;
-    root.spawn(Node {
-        position_type: PositionType::Absolute,
-        right: px(48),
-        bottom: px(40),
-        width: px(width),
-        ..column(if full { 14.0 } else { 22.0 })
-    })
-    .with_children(|sheet| {
-        sheet
-            .spawn(Node {
-                width: percent(100),
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::SpaceBetween,
-                ..default()
-            })
-            .with_children(|line| {
-                sheet::spawn_name(line, f, class);
-                let label = match errand {
-                    Errand::Career => "Trocar ou pesquisar",
-                    _ => "Trocar",
-                };
-                line.spawn((
-                    f.action(Tone::Plain, Some(Glyph::Swap), label, None),
-                    goto(Page::Tree(errand)),
-                ));
-            });
+    root.spawn(sheet_node()).with_children(|sheet| {
+        sheet::spawn_name(sheet, f, class);
         if full {
-            sheet::spawn_details(sheet, f, class, width);
+            sheet::spawn_details(sheet, f, class);
         } else {
             sheet::spawn_arms(sheet, f, class);
         }
+        sheet.spawn(row(14.0)).with_children(|line| {
+            let label = match errand {
+                Errand::Career => "Trocar ou pesquisar",
+                _ => "Trocar de nave",
+            };
+            line.spawn((
+                f.action(Tone::Plain, Some(Glyph::Swap), label, None),
+                goto(Page::Tree(errand)),
+            ));
+            spawn_opener(line, f, Bench::Ship(errand));
+        });
     });
 }
 
@@ -922,7 +934,12 @@ fn ship_errand(page: Page) -> Option<Errand> {
         Page::Operations(index) => Some(Errand::Operations(index)),
         Page::Survival => Some(Errand::Survival),
         Page::Custom => Some(Errand::Custom),
-        Page::Training | Page::Campaign | Page::Settings | Page::Online | Page::Tree(_) => None,
+        Page::Training
+        | Page::Campaign
+        | Page::Settings
+        | Page::Online
+        | Page::Tree(_)
+        | Page::Munitions(_) => None,
     }
 }
 
@@ -930,6 +947,7 @@ fn ship_errand(page: Page) -> Option<Errand> {
 fn livery_of(page: Page, setup: &Setup, browsing: &Browsing, journey: &Journey) -> Livery {
     let faction = match (page, &journey.0) {
         (Page::Tree(_), _) => browsing.0.faction(),
+        (Page::Munitions(bench), _) => bench.class(setup, browsing, journey).faction(),
         (Page::Campaign, Some(campaign)) => campaign
             .squadron
             .first()
@@ -940,7 +958,7 @@ fn livery_of(page: Page, setup: &Setup, browsing: &Browsing, journey: &Journey) 
 }
 
 /// Rebuilds the page whenever something about it changes.
-fn show_page(
+pub fn show_page(
     mut commands: Commands,
     page: Res<Page>,
     mut style: ResMut<Style>,
@@ -950,7 +968,6 @@ fn show_page(
     setup: Res<Setup>,
     progress: Res<Progress>,
     browsing: Res<Browsing>,
-    portraits: Res<Portraits>,
     depth: Res<Depth>,
     opening: Res<super::campaign::Opening>,
     roots: Query<Entity, With<MenuRoot>>,
@@ -990,7 +1007,7 @@ fn show_page(
                 Page::Custom => spawn_custom(plate, f, &setup),
                 Page::Settings => {
                     page_title(plate, f, "Configurações");
-                    spawn_form(plate, f, 684.0, 58.0);
+                    spawn_form(plate, f, CONTENT, 58.0);
                 }
                 Page::Online => {
                     super::online::spawn_page(plate, f, &online, &setup, &progress);
@@ -1004,10 +1021,21 @@ fn show_page(
                     browsing.0,
                     errand,
                     online.is_open_choice(),
-                    &portraits,
                     depth.0,
                 ),
+                Page::Munitions(bench) => {
+                    let class = bench.class(&setup, &browsing, &journey);
+                    let loadout = bench.loadout(class, &progress, &journey);
+                    munitions::spawn_page(plate, f, bench, class, &loadout);
+                }
             });
+            if let Page::Munitions(bench) = *page {
+                let class = bench.class(&setup, &browsing, &journey);
+                root.spawn(sheet_node()).with_children(|notes| {
+                    sheet::spawn_name(notes, f, class);
+                    sheet::spawn_details(notes, f, class);
+                });
+            }
             if let Some(errand) = ship_errand(*page) {
                 spawn_ship_sheet(root, f, setup.player, errand, *page != Page::Home);
             }
@@ -1074,14 +1102,7 @@ fn spawn_plate<'a>(
         Node {
             width,
             height: percent(100),
-            padding: UiRect::axes(
-                px(if matches!(page, Page::Tree(_)) {
-                    34.0
-                } else {
-                    48.0
-                }),
-                px(36),
-            ),
+            padding: UiRect::axes(px(MARGIN.x), px(MARGIN.y)),
             overflow: Overflow::clip(),
             align_items: AlignItems::FlexStart,
             ..column(18.0)
@@ -1110,6 +1131,7 @@ fn start_keys(
     if keys.just_pressed(KeyCode::Escape) && *page != Page::Home {
         *page = match *page {
             Page::Tree(errand) => errand.origin(),
+            Page::Munitions(bench) => bench.origin(),
             _ => Page::Home,
         };
         return;
@@ -1128,6 +1150,7 @@ fn start_keys(
         | Page::Settings
         | Page::Online
         | Page::Tree(_)
+        | Page::Munitions(_)
         | Page::Custom => return,
     };
     if may_start(mode, &setup, &progress).is_ok() {
@@ -1148,7 +1171,7 @@ fn show_ship(
         return;
     }
     if !yard.classes.contains_key(&class) {
-        // Still being modelled; keep the previous ship on display.
+        // Still being modelled; `await_ship` stands in for it.
         return;
     }
     *shown = Some(class);
@@ -1161,13 +1184,129 @@ fn show_ship(
         .insert((Display, DespawnOnExit(Screen::Menu)));
 }
 
+/// The picture of a ship, in its place until the ship itself is ready.
+#[derive(Component)]
+struct Awaited(ShipClass);
+
+/// Mark running along the line under it.
+#[derive(Component)]
+struct Runner;
+
+const WAIT: Vec2 = Vec2::new(620.0, 248.0);
+const TRACK: f32 = 220.0;
+
+fn await_ship(
+    mut commands: Commands,
+    time: Res<Time>,
+    page: Res<Page>,
+    journey: Res<Journey>,
+    style: Res<Style>,
+    stage: Res<OnStage>,
+    yard: Res<Shipyard>,
+    awaited: Query<(Entity, &Awaited)>,
+    mut pictures: Query<&mut ImageNode, With<Awaited>>,
+    mut runners: Query<&mut Node, With<Runner>>,
+) {
+    let class = stage.0;
+    let waiting = !yard.classes.contains_key(&class) && !is_crowded(*page, &journey);
+    let mut shown = false;
+    for (entity, picture) in &awaited {
+        if waiting && picture.0 == class {
+            shown = true;
+        } else {
+            commands.entity(entity).despawn();
+        }
+    }
+    let beat = time.elapsed_secs();
+    for mut picture in &mut pictures {
+        let light = 0.26 + 0.10 * (beat * 4.0).sin();
+        picture.color = style.livery.soft.with_alpha(light);
+    }
+    for mut runner in &mut runners {
+        runner.left = percent((beat * 0.9).fract() * 130.0 - 30.0);
+    }
+    if !waiting || shown {
+        return;
+    }
+    let free = plate_width(*page);
+    commands
+        .spawn((
+            DespawnOnExit(Screen::Menu),
+            Pickable::IGNORE,
+            Awaited(class),
+            ImageNode {
+                image: style.ship(class),
+                color: style.livery.soft.with_alpha(0.26),
+                ..default()
+            },
+            Node {
+                position_type: PositionType::Absolute,
+                left: percent(50),
+                top: percent((1.0 - stage_height(*page)) * 50.0),
+                width: px(WAIT.x),
+                height: px(WAIT.y),
+                margin: UiRect {
+                    left: px(free / 2.0 - WAIT.x / 2.0),
+                    top: px(-WAIT.y / 2.0),
+                    ..default()
+                },
+                ..default()
+            },
+        ))
+        .with_children(|picture| {
+            picture
+                .spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px((WAIT.x - TRACK) / 2.0),
+                        bottom: px(-14),
+                        width: px(TRACK),
+                        height: px(4),
+                        overflow: Overflow::clip(),
+                        ..default()
+                    },
+                    BackgroundColor(style.livery.lift),
+                ))
+                .with_child((
+                    Runner,
+                    Node {
+                        position_type: PositionType::Absolute,
+                        width: percent(30),
+                        height: percent(100),
+                        ..default()
+                    },
+                    BackgroundColor(style.livery.stripe),
+                ));
+        });
+}
+
+/// Where the middle of the ship goes, from -1 to 1 up the window: above the notes, if the
+/// page has any.
+fn stage_height(page: Page) -> f32 {
+    match page {
+        Page::Home => 0.14,
+        Page::Training | Page::Campaign | Page::Settings => 0.0,
+        Page::Online
+        | Page::Operations(_)
+        | Page::Survival
+        | Page::Custom
+        | Page::Career
+        | Page::Munitions(_)
+        | Page::Tree(_) => 0.42,
+    }
+}
+
 fn clear_stage(
     page: Res<Page>,
     journey: Res<Journey>,
+    stage: Res<OnStage>,
+    yard: Res<Shipyard>,
     mut displays: Query<&mut Visibility, With<Display>>,
 ) {
+    // The camera already looks for the next ship: the previous one would be out of scale.
+    let stale = !yard.classes.contains_key(&stage.0);
     for mut visibility in &mut displays {
-        visibility.set_if_neq(if is_crowded(*page, &journey) {
+        visibility.set_if_neq(if stale || is_crowded(*page, &journey) {
             Visibility::Hidden
         } else {
             Visibility::Inherited
@@ -1197,17 +1336,7 @@ fn orbit(
     let room = half * lens.aspect_ratio * (1.0 - taken);
     // The near end of a ship turned towards the camera needs more than its length.
     let distance = length * (0.50 / room + 0.42) * table.zoom;
-    // Where its middle goes, from -1 to 1 up the window: above the notes, if there are any.
-    let up = match *page {
-        Page::Home => 0.14,
-        Page::Training | Page::Campaign | Page::Settings => 0.0,
-        Page::Online
-        | Page::Operations(_)
-        | Page::Survival
-        | Page::Custom
-        | Page::Career
-        | Page::Tree(_) => 0.42,
-    };
+    let up = stage_height(*page);
     let eye = Quat::from_rotation_y(table.yaw) * Quat::from_rotation_x(-table.pitch) * Vec3::Z;
     *transform = Transform::from_translation(eye * distance).looking_at(Vec3::ZERO, Vec3::Y);
     let shift = transform.left() * half * distance * lens.aspect_ratio * taken

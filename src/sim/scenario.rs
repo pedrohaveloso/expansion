@@ -86,6 +86,7 @@ impl Operation {
         (self.build)(&mut setting);
         let mut battle = setting.battle;
         battle.director.skill = skill;
+        battle.man_hangars();
         battle.lock_weapons(WEAPONS_LOCK);
         battle
     }
@@ -104,6 +105,7 @@ pub fn endless(player: ShipClass, skill: f64, place: Place, seed: u64) -> Battle
     };
     setting.flagship(DVec3::ZERO, DVec3::NEG_Z);
     setting.battle.scatter_rocks(20, 11_000.0);
+    setting.battle.man_hangars();
     setting.battle
 }
 
@@ -153,6 +155,7 @@ impl Battle {
             .ships
             .iter()
             .filter(|ship| ship.team != self.ships[0].team && !ship.spec.is_civilian())
+            .filter(|ship| ship.berth.is_none())
             .filter(|ship| ship.spec.class.tier() < 2)
             .map(|ship| (ship.team, ship.spec.class))
             .collect();
@@ -423,8 +426,9 @@ mod tests {
                 assert_eq!(battle.ships[0].spec.class, player, "{}", operation.title);
                 assert_eq!(battle.ships[0].team, 0);
                 assert_eq!(battle.verdict(), Verdict::Ongoing, "{}", operation.title);
-                for (index, ship) in battle.ships.iter().enumerate() {
-                    for other in &battle.ships[index + 1..] {
+                let out: Vec<_> = battle.ships.iter().filter(|s| s.is_present()).collect();
+                for (index, ship) in out.iter().enumerate() {
+                    for other in &out[index + 1..] {
                         let gap = ship.pos.distance(other.pos);
                         let room = ship.spec.radius + other.spec.radius;
                         assert!(

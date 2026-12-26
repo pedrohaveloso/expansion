@@ -10,7 +10,7 @@ const O: (f32, f32) = (0.0, 0.0);
 const OCT: Form = Form::Octagon;
 
 /// Two spaced plates across the bow: the first breaks up what the second has to stop.
-fn shield(y: &mut Kit, at: (f32, f32), form: Form, z: [f32; 2], w: f32, h: f32) {
+pub(super) fn shield(y: &mut Kit, at: (f32, f32), form: Form, z: [f32; 2], w: f32, h: f32) {
     let p = y.p;
     let [z0, z1] = z;
     let gap = z0 + (z1 - z0) * 0.45;
@@ -37,7 +37,7 @@ fn shield(y: &mut Kit, at: (f32, f32), form: Form, z: [f32; 2], w: f32, h: f32) 
 }
 
 /// Pressure drum with its collars.
-fn drum(y: &mut Kit, at: (f32, f32), z: [f32; 2], w: f32, h: f32) {
+pub(super) fn drum(y: &mut Kit, at: (f32, f32), z: [f32; 2], w: f32, h: f32) {
     let ease = ((z[1] - z[0]) * 0.12).min(1.6 * y.k);
     y.skin(
         at,
@@ -54,7 +54,7 @@ fn drum(y: &mut Kit, at: (f32, f32), z: [f32; 2], w: f32, h: f32) {
 }
 
 /// Engine housing that necks down to the bell.
-fn stern(y: &mut Kit, at: (f32, f32), z: [f32; 2], w: f32, h: f32, tail: f32) {
+pub(super) fn stern(y: &mut Kit, at: (f32, f32), z: [f32; 2], w: f32, h: f32, tail: f32) {
     let ease = ((z[1] - z[0]) * 0.18).min(2.4 * y.k);
     y.skin(
         at,
@@ -70,7 +70,7 @@ fn stern(y: &mut Kit, at: (f32, f32), z: [f32; 2], w: f32, h: f32, tail: f32) {
 }
 
 /// Gussets from the rim of a shield back to the hull behind it.
-fn gussets(y: &mut Kit, count: usize, rim: (f32, f32), foot: (f32, f32), thick: f32) {
+pub(super) fn gussets(y: &mut Kit, count: usize, rim: (f32, f32), foot: (f32, f32), thick: f32) {
     let step = std::f32::consts::TAU / count as f32;
     for spot in 0..count {
         let out = Vec2::from_angle((spot as f32 + 0.5) * step);
@@ -1514,6 +1514,35 @@ pub(super) fn panama(y: &mut Kit) {
                 p.accent,
             );
         }
+    }
+    // The gates of the lock: two leaves that meet in an edge towards the enemy.
+    for x in SIDES {
+        let leaf = |u0: f32, u1: f32| {
+            [
+                v(x * 0.2, u0, -35.6),
+                v(x * 10.8, u0, -30.0),
+                v(x * 10.8, u1, -30.0),
+                v(x * 0.2, u1, -35.6),
+            ]
+        };
+        for (step, tone) in [p.second, p.main, p.second].into_iter().enumerate() {
+            let low = -10.4 + step as f32 * 7.0;
+            y.plate(&leaf(low, low + 6.6), 2.2, tone);
+        }
+        for u in [-7.0f32, 0.0, 7.0] {
+            y.beam(
+                v(x * 2.0, u, -32.4),
+                v(x * 10.6, u, -28.4),
+                Vec2::new(0.7, 0.9),
+                p.accent,
+            );
+        }
+        y.beam(
+            v(x * 4.0, 0.0, -29.0),
+            v(x * 3.0, 0.0, -9.0),
+            Vec2::new(0.9, 0.9),
+            p.metal,
+        );
     }
     drum(y, O, [-10.0, 12.0], 7.0, 7.0);
     stern(y, O, [11.0, 38.0], 8.0, 8.0, 0.82);

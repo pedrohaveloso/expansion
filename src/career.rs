@@ -1,8 +1,10 @@
 //! The career: battles earn research, and research opens the next ship of a line. Rules
 //! only; the pages that show it are in `view::tree`.
 
+use crate::lineage::parents;
 use crate::sim::math::Rng;
 use crate::sim::spec::{Branch, Faction, RANKS, ShipClass};
+use crate::sim::stores::Loadout;
 use crate::sim::{Battle, ShipId, Verdict};
 use serde::{Deserialize, Serialize};
 
@@ -24,6 +26,8 @@ pub struct Career {
     pub battles: u32,
     /// Ship used last, picked again when the game opens.
     pub ship: ShipClass,
+    /// Munitions chosen for each class; the others go with the standard ones.
+    loadouts: Vec<(ShipClass, Loadout)>,
     /// What the last battle earned, for the report.
     #[serde(skip)]
     pub last: Option<(Faction, u32)>,
@@ -36,88 +40,10 @@ impl Default for Career {
             owned: Faction::ALL.map(first_ship).into(),
             battles: 0,
             ship: first_ship(Faction::Earth),
+            loadouts: Vec::new(),
             last: None,
         }
     }
-}
-
-/// Columns of the tree, from left to right. The trunk everybody starts on is in the middle,
-/// so its offshoots reach both sides.
-pub const COLUMNS: [Branch; 5] = [
-    Branch::Escort,
-    Branch::Missiles,
-    Branch::Line,
-    Branch::Gunnery,
-    Branch::Assault,
-];
-
-use ShipClass as C;
-
-/// Offshoots: ships that also lead to another kind, one rank up and one column aside.
-const OFFSHOOTS: [(ShipClass, ShipClass); 34] = [
-    // Coalition: the corvette is the mother of everything, and the cruiser does it again.
-    (C::Gibraltar, C::Corinth),
-    (C::Gibraltar, C::Torres),
-    (C::Palk, C::Dover),
-    (C::Aegean, C::Bahama),
-    (C::Bosporus, C::Panama),
-    (C::Cook, C::Andaman),
-    (C::Ionian, C::Marmara),
-    (C::Adriatic, C::Coral),
-    (C::Adriatic, C::Caspian),
-    (C::Marmara, C::Weddell),
-    (C::Malacca, C::Sargasso),
-    (C::Arctic, C::Austral),
-    // Directorate: scouts lead to stealth, and everything else ends in a long barrel.
-    (C::Artemis, C::Nokomis),
-    (C::Sif, C::Innini),
-    (C::Akna, C::Hecate),
-    (C::Eistla, C::Freyja),
-    (C::Leda, C::Sedna),
-    (C::Themis, C::Ozza),
-    (C::Danu, C::Fortuna),
-    (C::Danu, C::Latona),
-    (C::Latona, C::Nike),
-    (C::Ishtar, C::Lada),
-    (C::Ishtar, C::Aphrodite),
-    // Free Front: any hull can become any other with enough welding.
-    (C::Pandora, C::Prometheus),
-    (C::Pandora, C::Anthe),
-    (C::Daphnis, C::Atlas),
-    (C::Siarnaq, C::Hyperion),
-    (C::Mimas, C::Narvi),
-    (C::Erriapus, C::Kiviuq),
-    (C::Tarvos, C::Calypso),
-    (C::Dione, C::Iapetus),
-    (C::Enceladus, C::Thrymr),
-    (C::Titan, C::Fenrir),
-    (C::Titan, C::Fornjot),
-];
-
-/// Places where a line does not continue straight down: only the offshoot leads there.
-const BREAKS: [(ShipClass, ShipClass); 7] = [
-    (C::Magellan, C::Bahama),
-    (C::Andaman, C::Coral),
-    (C::Lavinia, C::Sedna),
-    (C::Sekhmet, C::Aphrodite),
-    (C::Pallene, C::Narvi),
-    (C::Polydeuces, C::Calypso),
-    (C::Ymir, C::Fenrir),
-];
-
-/// Ships that open the way to this one. Having any of them is enough.
-pub fn parents(class: ShipClass) -> Vec<ShipClass> {
-    let line = ShipClass::tree(class.faction())[class.branch() as usize];
-    let above = class
-        .rank()
-        .checked_sub(2)
-        .map(|step| line[step])
-        .filter(|parent| !BREAKS.contains(&(*parent, class)));
-    let aside = OFFSHOOTS
-        .iter()
-        .filter(|(_, child)| *child == class)
-        .map(|(parent, _)| *parent);
-    above.into_iter().chain(aside).collect()
 }
 
 /// The ship every captain of a nation starts with.
@@ -171,6 +97,25 @@ impl Career {
         }
     }
 
+    /// What a class takes into battle.
+    pub fn loadout(&self, class: ShipClass) -> Loadout {
+        self.loadouts
+            .iter()
+            .find(|(other, _)| *other == class)
+            .map_or_else(
+                || Loadout::standard(class),
+                |(_, loadout)| loadout.clone().or_standard(class),
+            )
+    }
+
+    /// Remembers the choice for a class, or forgets it when it is the standard one.
+    pub fn set_loadout(&mut self, class: ShipClass, loadout: Loadout) {
+        self.loadouts.retain(|(other, _)| *other != class);
+        if loadout != Loadout::standard(class) && loadout.fits(class) {
+            self.loadouts.push((class, loadout));
+        }
+    }
+
     /// Spends the research. `false` when the ship is not within reach.
     pub fn develop(&mut self, class: ShipClass) -> bool {
         let Gate::Open(price) = self.gate(class) else {
@@ -196,7 +141,14 @@ pub fn reward(battle: &Battle, ship: ShipId, verdict: Verdict) -> u32 {
     let kills: usize = tally
         .kills
         .iter()
-        .map(|id| battle.ship(*id).spec.class.rank() * 10 + 40)
+        .map(|id| {
+            let class = battle.ship(*id).spec.class;
+            if class.is_craft() {
+                15
+            } else {
+                class.rank() * 10 + 40
+            }
+        })
         .sum();
     let service = 12.0 + 10.0 * (battle.time / 60.0).min(6.0);
     let deeds = kills as f64
@@ -226,7 +178,7 @@ pub fn lineup(player: ShipClass, guests: &[ShipClass], seed: u64) -> [Vec<ShipCl
     let size = SIDE.max(guests.len() + 2);
     // A round of every line before any repeats, so no team is all of one kind.
     let team = |nation: Faction, count: usize, rng: &mut Rng| -> Vec<ShipClass> {
-        let mut lines = Branch::ALL;
+        let mut lines = Branch::LINES;
         for index in (1..lines.len()).rev() {
             lines.swap(index, rng.index(index + 1));
         }
@@ -282,63 +234,55 @@ mod tests {
         let mut career = Career::default();
         for faction in Faction::ALL {
             career.earn(faction, 1_000_000);
-            // Offshoots cross the lines, so walk down rank by rank.
-            for rank in 1..=RANKS {
-                for class in ShipClass::of(faction).filter(|class| class.rank() == rank) {
-                    assert!(career.owns(class) || career.develop(class), "{class:?}");
-                }
+            // Down the board, row by row.
+            let mut places: Vec<_> = crate::lineage::board(faction).iter().collect();
+            places.sort_by_key(|place| place.row);
+            for class in places.into_iter().map(|place| place.class) {
+                assert!(career.owns(class) || career.develop(class), "{class:?}");
             }
-            assert_eq!(career.owned_of(faction), 40);
-        }
-    }
-
-    fn column(class: ShipClass) -> usize {
-        let found = COLUMNS.iter().position(|branch| *branch == class.branch());
-        found.expect("every line has a column")
-    }
-
-    #[test]
-    fn offshoots_go_one_step_down_and_aside_without_crossing() {
-        for &(parent, child) in &OFFSHOOTS {
-            assert_eq!(parent.faction(), child.faction(), "{parent:?} {child:?}");
-            assert_eq!(parent.rank() + 1, child.rank(), "{parent:?} {child:?}");
-            assert_eq!(
-                column(parent).abs_diff(column(child)),
-                1,
-                "{parent:?} {child:?}"
-            );
-            let crossed = OFFSHOOTS.iter().any(|&(a, b)| {
-                a.faction() == parent.faction()
-                    && a.rank() == parent.rank()
-                    && column(a) == column(child)
-                    && column(b) == column(parent)
-            });
-            assert!(!crossed, "{parent:?} to {child:?} crosses another");
-        }
-        for (parent, child) in BREAKS {
-            assert_eq!(parent.branch(), child.branch());
-            assert_eq!(parent.rank() + 1, child.rank());
-            assert!(!parents(child).is_empty(), "{child:?} hangs from nothing");
+            assert_eq!(career.owned_of(faction), 42);
         }
     }
 
     #[test]
     fn either_of_two_parents_opens_a_ship() {
+        use ShipClass as C;
         let mut career = Career::default();
         career.earn(Faction::Earth, 10_000);
         // The corvette alone opens three kinds of ship.
-        for class in [C::Baltic, C::Corinth, C::Torres] {
+        for class in [C::Baltic, C::Palk, C::Bass] {
             assert!(matches!(career.gate(class), Gate::Open(_)), "{class:?}");
         }
-        assert_eq!(career.gate(C::Bahama), Gate::Behind);
-        assert!(career.develop(C::Corinth) && career.develop(C::Magellan));
+        let ways = [
+            [C::Kiel, C::Dardanelles, C::Suez],
+            [C::Bass, C::Torres, C::Bosporus],
+        ];
+        for way in ways {
+            let mut career = career.clone();
+            assert_eq!(career.gate(C::Panama), Gate::Behind);
+            assert!(way.into_iter().all(|class| career.develop(class)));
+            assert!(matches!(career.gate(C::Panama), Gate::Open(_)), "{way:?}");
+        }
+    }
+
+    #[test]
+    fn munitions_are_remembered_for_each_class() {
+        let class = ShipClass::Adriatic;
+        let mut career = Career::default();
+        let standard = career.loadout(class);
+        let mut mine = standard.clone();
+        mine.change_missile(class, 0, -3);
+        career.set_loadout(class, mine.clone());
+        assert_eq!(career.loadout(class), mine);
         assert_eq!(
-            career.gate(C::Bahama),
-            Gate::Behind,
-            "the line breaks there"
+            career.loadout(ShipClass::Akna),
+            Loadout::standard(ShipClass::Akna)
         );
-        assert!(career.develop(C::Baltic) && career.develop(C::Aegean));
-        assert!(matches!(career.gate(C::Bahama), Gate::Open(_)));
+        // What the class cannot carry is not kept, and the standard one takes no room.
+        career.set_loadout(class, Loadout::standard(ShipClass::Akna));
+        assert_eq!(career.loadout(class), standard);
+        career.set_loadout(class, standard);
+        assert_eq!(career.loadouts.len(), 0);
     }
 
     #[test]
@@ -406,6 +350,11 @@ mod tests {
             owned: ShipClass::ALL.into(),
             battles: 41,
             ship: ShipClass::Titan,
+            loadouts: vec![(ShipClass::Adriatic, {
+                let mut loadout = Loadout::standard(ShipClass::Adriatic);
+                loadout.change_missile(ShipClass::Adriatic, 0, -4);
+                loadout
+            })],
             last: None,
         }
     }

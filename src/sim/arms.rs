@@ -28,6 +28,10 @@ pub enum Missile {
     Marreta,
     Cascalho,
     Picareta,
+    // Mines: left behind to wait, not fired from tubes.
+    Ourico,
+    Caravela,
+    Abrolho,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -61,6 +65,10 @@ pub struct MissileSpec {
     pub weave: f64,
     /// What it breaks into on the way in, and how many.
     pub splits: Option<(Missile, usize)>,
+    /// Room it takes in a magazine; the smallest of all takes 0.8.
+    pub bulk: f64,
+    /// Distance at which it wakes up, for the ones that lie in wait, metres.
+    pub ambush: f64,
 }
 
 const fn missile(name: &'static str, faction: Faction, role: &'static str) -> MissileSpec {
@@ -81,10 +89,32 @@ const fn missile(name: &'static str, faction: Faction, role: &'static str) -> Mi
         signature: 1.0,
         weave: 60.0,
         splits: None,
+        bulk: 1.5,
+        ambush: 0.0,
     }
 }
 
-static MISSILES: [MissileSpec; 18] = [
+const fn mine(name: &'static str, faction: Faction, role: &'static str) -> MissileSpec {
+    MissileSpec {
+        acceleration: 30.0 * G,
+        closing: 1400.0,
+        delta_v: 5000.0,
+        life: 8.0,
+        hardness: 3.0,
+        penetration: 620.0,
+        damage: 40.0,
+        fragments: 34,
+        fuse: 30.0,
+        wits: 0.5,
+        signature: 0.6,
+        weave: 80.0,
+        ambush: 3_600.0,
+        bulk: 2.0,
+        ..missile(name, faction, role)
+    }
+}
+
+static MISSILES: [MissileSpec; 21] = [
     MissileSpec {
         acceleration: 24.0 * G,
         closing: 1700.0,
@@ -94,7 +124,8 @@ static MISSILES: [MissileSpec; 18] = [
         penetration: 420.0,
         damage: 28.0,
         fragments: 20,
-        ..missile("Brisa", Faction::Earth, "Curto alcance, leve")
+        bulk: 1.0,
+        ..missile("Brisa", Faction::Earth, "Serve de perto e pesa pouco")
     },
     missile("Minuano", Faction::Earth, "Uso geral"),
     MissileSpec {
@@ -104,7 +135,12 @@ static MISSILES: [MissileSpec; 18] = [
         life: 34.0,
         hardness: 4.0,
         penetration: 500.0,
-        ..missile("Mistral", Faction::Earth, "Longo alcance")
+        bulk: 1.8,
+        ..missile(
+            "Mistral",
+            Faction::Earth,
+            "Vai mais longe que os outros da Coalizão",
+        )
     },
     MissileSpec {
         acceleration: 18.0 * G,
@@ -116,7 +152,8 @@ static MISSILES: [MissileSpec; 18] = [
         fragments: 40,
         fuse: 34.0,
         weave: 35.0,
-        ..missile("Siroco", Faction::Earth, "Pesado, contra naves grandes")
+        bulk: 2.6,
+        ..missile("Siroco", Faction::Earth, "Quebra naves grandes")
     },
     MissileSpec {
         acceleration: 28.0 * G,
@@ -126,7 +163,8 @@ static MISSILES: [MissileSpec; 18] = [
         hardness: 5.0,
         penetration: 560.0,
         wits: 0.75,
-        ..missile("Zonda", Faction::Earth, "Buscador que ignora iscas")
+        bulk: 1.7,
+        ..missile("Zonda", Faction::Earth, "Raramente cai em iscas")
     },
     MissileSpec {
         acceleration: 22.0 * G,
@@ -138,7 +176,8 @@ static MISSILES: [MissileSpec; 18] = [
         damage: 40.0,
         wits: 0.4,
         splits: Some((Missile::Brisa, 4)),
-        ..missile("Harmatã", Faction::Earth, "Longo alcance, abre em 4 ogivas")
+        bulk: 3.0,
+        ..missile("Harmatã", Faction::Earth, "Vai longe e abre em 4 ogivas")
     },
     MissileSpec {
         acceleration: 34.0 * G,
@@ -150,7 +189,12 @@ static MISSILES: [MissileSpec; 18] = [
         damage: 26.0,
         fragments: 18,
         weave: 110.0,
-        ..missile("Naja", Faction::Venus, "Curto alcance, muito ágil")
+        bulk: 0.9,
+        ..missile(
+            "Naja",
+            Faction::Venus,
+            "Faz curvas fechadas a curta distância",
+        )
     },
     MissileSpec {
         acceleration: 36.0 * G,
@@ -162,7 +206,8 @@ static MISSILES: [MissileSpec; 18] = [
         damage: 31.0,
         fragments: 22,
         weave: 100.0,
-        ..missile("Urutu", Faction::Venus, "Uso geral, rápido")
+        bulk: 1.2,
+        ..missile("Urutu", Faction::Venus, "Serve para tudo e voa rápido")
     },
     MissileSpec {
         acceleration: 46.0 * G,
@@ -174,11 +219,8 @@ static MISSILES: [MissileSpec; 18] = [
         damage: 30.0,
         fragments: 14,
         weave: 130.0,
-        ..missile(
-            "Áspide",
-            Faction::Venus,
-            "O mais rápido, pouco tempo de reação",
-        )
+        bulk: 1.4,
+        ..missile("Áspide", Faction::Venus, "Chega antes que a defesa reaja")
     },
     MissileSpec {
         acceleration: 25.0 * G,
@@ -188,7 +230,8 @@ static MISSILES: [MissileSpec; 18] = [
         penetration: 500.0,
         signature: 0.5,
         wits: 0.3,
-        ..missile("Serpe", Faction::Venus, "Furtivo, detectado tarde")
+        bulk: 1.4,
+        ..missile("Serpe", Faction::Venus, "O radar só o vê de perto")
     },
     MissileSpec {
         acceleration: 30.0 * G,
@@ -200,7 +243,8 @@ static MISSILES: [MissileSpec; 18] = [
         damage: 40.0,
         wits: 0.35,
         weave: 90.0,
-        ..missile("Basilisco", Faction::Venus, "Longo alcance e veloz")
+        bulk: 2.0,
+        ..missile("Basilisco", Faction::Venus, "Vai longe e voa rápido")
     },
     MissileSpec {
         acceleration: 32.0 * G,
@@ -214,7 +258,8 @@ static MISSILES: [MissileSpec; 18] = [
         signature: 0.7,
         wits: 0.5,
         weave: 100.0,
-        ..missile("Surucucu", Faction::Venus, "Perfurante, contra couraçados")
+        bulk: 2.4,
+        ..missile("Surucucu", Faction::Venus, "Fura couraçados")
     },
     MissileSpec {
         acceleration: 21.0 * G,
@@ -225,6 +270,7 @@ static MISSILES: [MissileSpec; 18] = [
         penetration: 340.0,
         damage: 24.0,
         fragments: 22,
+        bulk: 0.8,
         ..missile("Rebite", Faction::Saturn, "Pequeno e numeroso")
     },
     MissileSpec {
@@ -234,7 +280,8 @@ static MISSILES: [MissileSpec; 18] = [
         hardness: 5.0,
         penetration: 500.0,
         fragments: 28,
-        ..missile("Arpão", Faction::Saturn, "Uso geral, resistente")
+        bulk: 1.4,
+        ..missile("Arpão", Faction::Saturn, "Aguenta mais tiros antes de cair")
     },
     MissileSpec {
         acceleration: 22.0 * G,
@@ -244,6 +291,7 @@ static MISSILES: [MissileSpec; 18] = [
         penetration: 1250.0,
         damage: 38.0,
         fragments: 8,
+        bulk: 1.6,
         ..missile("Broca", Faction::Saturn, "Fura qualquer blindagem")
     },
     MissileSpec {
@@ -256,10 +304,11 @@ static MISSILES: [MissileSpec; 18] = [
         fragments: 56,
         fuse: 55.0,
         weave: 20.0,
+        bulk: 3.2,
         ..missile(
             "Marreta",
             Faction::Saturn,
-            "Lento, enorme, difícil de abater",
+            "Voa devagar, mas é difícil de abater",
         )
     },
     MissileSpec {
@@ -268,6 +317,7 @@ static MISSILES: [MissileSpec; 18] = [
         life: 26.0,
         hardness: 6.0,
         splits: Some((Missile::Rebite, 6)),
+        bulk: 2.6,
         ..missile(
             "Cascalho",
             Faction::Saturn,
@@ -284,7 +334,38 @@ static MISSILES: [MissileSpec; 18] = [
         damage: 38.0,
         fragments: 30,
         wits: 0.25,
-        ..missile("Picareta", Faction::Saturn, "O de maior alcance")
+        bulk: 2.0,
+        ..missile(
+            "Picareta",
+            Faction::Saturn,
+            "Vai mais longe que todos os outros",
+        )
+    },
+    mine(
+        "Ouriço",
+        Faction::Earth,
+        "Espera parada e salta sobre quem passa",
+    ),
+    MissileSpec {
+        acceleration: 34.0 * G,
+        hardness: 1.5,
+        damage: 34.0,
+        fragments: 24,
+        signature: 0.2,
+        ambush: 4_600.0,
+        ..mine(
+            "Caravela",
+            Faction::Venus,
+            "Quase invisível e de olho comprido",
+        )
+    },
+    MissileSpec {
+        hardness: 6.0,
+        penetration: 480.0,
+        fragments: 60,
+        fuse: 48.0,
+        ambush: 2_900.0,
+        ..mine("Abrolho", Faction::Saturn, "Casco grosso e muito estilhaço")
     },
 ];
 
@@ -294,6 +375,7 @@ pub const IGNITION: f64 = 0.9;
 pub const EJECTION: f64 = 45.0;
 
 impl Missile {
+    /// Everything a tube can fire.
     pub const ALL: [Self; 18] = [
         Self::Brisa,
         Self::Minuano,
@@ -330,6 +412,8 @@ impl Penetrator {
             penetration: 70.0,
             damage: 3.6,
             radius: 0.15,
+            spall: 1.0,
+            fire: 0.0,
         }
     }
 }
@@ -344,6 +428,8 @@ impl MissileSpec {
             penetration: self.penetration,
             damage: self.damage,
             radius: 1.3,
+            spall: 1.0,
+            fire: 0.0,
         }
     }
 
@@ -456,7 +542,11 @@ static RAILS: [RailSpec; 12] = [
         damage: 62.0,
         bore: 1.4,
         heat: 0.09,
-        ..rail("Cidadela 240 mm", Faction::Earth, "Lenta, atravessa tudo")
+        ..rail(
+            "Cidadela 240 mm",
+            Faction::Earth,
+            "Recarrega devagar e atravessa tudo",
+        )
     },
     RailSpec {
         speed: 17_500.0,
@@ -482,7 +572,7 @@ static RAILS: [RailSpec; 12] = [
         bore: 0.7,
         spread: 0.000_08,
         heat: 0.062,
-        ..rail("Estoque 95 mm", Faction::Venus, "Longa distância")
+        ..rail("Estoque 95 mm", Faction::Venus, "Acerta de longe")
     },
     RailSpec {
         speed: 26_000.0,
@@ -491,11 +581,7 @@ static RAILS: [RailSpec; 12] = [
         bore: 0.8,
         spread: 0.000_05,
         heat: 0.085,
-        ..rail(
-            "Rapieira 110 mm",
-            Faction::Venus,
-            "A mais veloz, quase sem desvio",
-        )
+        ..rail("Rapieira 110 mm", Faction::Venus, "O tiro quase não desvia")
     },
     RailSpec {
         speed: 10_500.0,
@@ -526,7 +612,7 @@ static RAILS: [RailSpec; 12] = [
         ..rail(
             "Britadeira",
             Faction::Saturn,
-            "Cartucho de 9 projéteis, de perto",
+            "Dispara 9 projéteis de uma vez",
         )
     },
     RailSpec {
@@ -563,14 +649,17 @@ impl Rail {
 
 impl RailSpec {
     /// One projectile at muzzle speed.
-    pub fn penetrator(&self, origin: DVec3, dir: DVec3) -> Penetrator {
+    pub fn penetrator(&self, slug: Slug, origin: DVec3, dir: DVec3) -> Penetrator {
+        let slug = slug.spec();
         Penetrator {
             weapon: Weapon::Slug,
             origin,
             dir,
-            penetration: self.penetration,
-            damage: self.damage,
-            radius: self.bore,
+            penetration: self.penetration * slug.penetration,
+            damage: self.damage * slug.damage,
+            radius: self.bore * slug.bore,
+            spall: slug.spall,
+            fire: slug.fire,
         }
     }
 }
@@ -649,7 +738,7 @@ static CANNONS: [CannonSpec; 9] = [
         damage: 3.2,
         range: 6200.0,
         burst: 1.2,
-        ..cannon("Baluarte 76 mm", Faction::Earth, "Contra naves, de longe")
+        ..cannon("Baluarte 76 mm", Faction::Earth, "Acerta naves de longe")
     },
     CannonSpec {
         speed: 2900.0,
@@ -683,7 +772,7 @@ static CANNONS: [CannonSpec; 9] = [
         penetration: 110.0,
         damage: 2.2,
         range: 6000.0,
-        ..cannon("Vespão 50 mm", Faction::Venus, "Contra naves, com precisão")
+        ..cannon("Vespão 50 mm", Faction::Venus, "Acerta naves com precisão")
     },
     CannonSpec {
         speed: 2200.0,
@@ -719,7 +808,11 @@ static CANNONS: [CannonSpec; 9] = [
         damage: 6.0,
         range: 5200.0,
         burst: 2.0,
-        ..cannon("Marrão 105 mm", Faction::Saturn, "Curto, pesado, demolidor")
+        ..cannon(
+            "Marrão 105 mm",
+            Faction::Saturn,
+            "Demole o que estiver perto",
+        )
     },
 ];
 
@@ -742,14 +835,17 @@ impl Cannon {
 }
 
 impl CannonSpec {
-    pub fn penetrator(&self, origin: DVec3, dir: DVec3) -> Penetrator {
+    pub fn penetrator(&self, belt: Belt, origin: DVec3, dir: DVec3) -> Penetrator {
+        let belt = belt.spec();
         Penetrator {
             weapon: Weapon::Pdc,
             origin,
             dir,
-            penetration: self.penetration,
-            damage: self.damage,
+            penetration: self.penetration * belt.penetration,
+            damage: self.damage * belt.damage,
             radius: 0.1,
+            spall: 1.0,
+            fire: 0.0,
         }
     }
 
@@ -759,12 +855,421 @@ impl CannonSpec {
     }
 }
 
-/// What a class carries.
+/// What a class carries. The missile is the one it was designed around; the magazines may
+/// hold others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Arsenal {
     pub missile: Missile,
     pub rail: Rail,
     pub cannon: Cannon,
+    pub special: Option<Special>,
+}
+
+/// What a railgun throws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum Slug {
+    #[default]
+    Dart,
+    /// A longer, thinner rod.
+    Lance,
+    /// Comes apart once it is inside.
+    Frangible,
+    /// Burns whatever holds air or propellant.
+    Incendiary,
+}
+
+/// Changes a munition makes to what the gun does by itself.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SlugSpec {
+    pub name: &'static str,
+    pub role: &'static str,
+    pub penetration: f64,
+    pub damage: f64,
+    /// Radius around the path that kills people.
+    pub bore: f64,
+    /// Splinters behind the armour, relative to a plain dart.
+    pub spall: f64,
+    /// Chance of leaving a fire in each part it crosses.
+    pub fire: f64,
+}
+
+impl Slug {
+    pub const ALL: [Self; 4] = [Self::Dart, Self::Lance, Self::Frangible, Self::Incendiary];
+
+    pub fn spec(self) -> SlugSpec {
+        let dart = SlugSpec {
+            name: "Dardo",
+            role: "Serve para tudo",
+            penetration: 1.0,
+            damage: 1.0,
+            bore: 1.0,
+            spall: 1.0,
+            fire: 0.0,
+        };
+        match self {
+            Self::Dart => dart,
+            Self::Lance => SlugSpec {
+                name: "Lança",
+                role: "Fura mais e estraga menos",
+                penetration: 1.4,
+                damage: 0.72,
+                bore: 0.7,
+                spall: 0.7,
+                ..dart
+            },
+            Self::Frangible => SlugSpec {
+                name: "Estilhaçante",
+                role: "Despedaça por dentro, mas para em blindagem grossa",
+                penetration: 0.6,
+                damage: 1.35,
+                bore: 1.5,
+                spall: 2.2,
+                ..dart
+            },
+            Self::Incendiary => SlugSpec {
+                name: "Incendiário",
+                role: "Põe fogo em compartimentos e tanques",
+                penetration: 0.82,
+                damage: 0.85,
+                spall: 0.9,
+                fire: 0.55,
+                ..dart
+            },
+        }
+    }
+}
+
+/// What the defence cannons are fed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum Belt {
+    #[default]
+    Mixed,
+    /// Bursts near missiles.
+    Proximity,
+    /// Solid tungsten for ships.
+    Tungsten,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BeltSpec {
+    pub name: &'static str,
+    pub role: &'static str,
+    pub penetration: f64,
+    pub damage: f64,
+    /// Added to the burst radius against missiles, metres.
+    pub burst: f64,
+}
+
+impl Belt {
+    pub const ALL: [Self; 3] = [Self::Mixed, Self::Proximity, Self::Tungsten];
+
+    pub fn spec(self) -> BeltSpec {
+        match self {
+            Self::Mixed => BeltSpec {
+                name: "Mista",
+                role: "Um pouco de cada",
+                penetration: 1.0,
+                damage: 1.0,
+                burst: 0.0,
+            },
+            Self::Proximity => BeltSpec {
+                name: "Proximidade",
+                role: "Explode perto do míssil e mal arranha naves",
+                penetration: 0.45,
+                damage: 0.9,
+                burst: 1.1,
+            },
+            Self::Tungsten => BeltSpec {
+                name: "Tungstênio",
+                role: "Fura naves, mas só derruba míssil em acerto cheio",
+                penetration: 1.5,
+                damage: 0.95,
+                burst: -0.3,
+            },
+        }
+    }
+}
+
+/// Weapons only some ships carry, one kind each, fired with their own key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Special {
+    Farol,
+    Prisma,
+    Macarico,
+    Trovao,
+    Clava,
+    Pilao,
+    Granizo,
+    Enxame,
+    Chuvisco,
+    Ourico,
+    Caravela,
+    Abrolho,
+}
+
+/// How a special weapon works.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Method {
+    /// Light, at once and without ammunition, paid for in heat.
+    Laser,
+    /// Heavy shells that burst beside the target.
+    Howitzer,
+    /// Unguided rockets, a whole pod at a time.
+    Rockets,
+    /// Missiles that wait.
+    Mines(Missile),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SpecialSpec {
+    pub name: &'static str,
+    pub faction: Faction,
+    pub role: &'static str,
+    pub method: Method,
+    /// Per mount; nothing for lasers.
+    pub rounds: u32,
+    /// Seconds between shots, or between pods for rockets.
+    pub reload: f64,
+    /// Rounds in one go.
+    pub volley: u32,
+    /// m/s
+    pub speed: f64,
+    /// Farthest useful shot, metres.
+    pub range: f64,
+    pub spread: f64,
+    pub penetration: f64,
+    pub damage: f64,
+    /// Splinters of a shell or rocket.
+    pub fragments: usize,
+    /// Distance from the hull, or from a missile, at which a shell bursts, metres.
+    pub fuse: f64,
+    /// Added to the heat of the ship by a shot, or by a second of light.
+    pub heat: f64,
+}
+
+const fn laser(name: &'static str, faction: Faction, role: &'static str) -> SpecialSpec {
+    SpecialSpec {
+        name,
+        faction,
+        role,
+        method: Method::Laser,
+        rounds: 0,
+        reload: 0.0,
+        volley: 1,
+        speed: 3.0e8,
+        range: 7_000.0,
+        spread: 0.0,
+        penetration: 6.0,
+        // Hardness of a missile burned through in a second, at point-blank range.
+        damage: 5.0,
+        fragments: 0,
+        fuse: 0.0,
+        heat: 0.030,
+    }
+}
+
+const fn howitzer(name: &'static str, faction: Faction, role: &'static str) -> SpecialSpec {
+    SpecialSpec {
+        method: Method::Howitzer,
+        rounds: 36,
+        reload: 3.4,
+        speed: 4_200.0,
+        range: 11_000.0,
+        spread: 0.0016,
+        penetration: 260.0,
+        damage: 10.0,
+        fragments: 16,
+        fuse: 16.0,
+        heat: 0.012,
+        ..laser(name, faction, role)
+    }
+}
+
+const fn rockets(name: &'static str, faction: Faction, role: &'static str) -> SpecialSpec {
+    SpecialSpec {
+        method: Method::Rockets,
+        rounds: 36,
+        reload: 9.0,
+        volley: 6,
+        speed: 1_900.0,
+        range: 4_800.0,
+        spread: 0.0085,
+        penetration: 330.0,
+        damage: 10.5,
+        fragments: 8,
+        fuse: 0.0,
+        heat: 0.004,
+        ..laser(name, faction, role)
+    }
+}
+
+const fn mines(
+    name: &'static str,
+    faction: Faction,
+    kind: Missile,
+    role: &'static str,
+) -> SpecialSpec {
+    SpecialSpec {
+        method: Method::Mines(kind),
+        rounds: 8,
+        reload: 4.0,
+        speed: 25.0,
+        range: 3_600.0,
+        ..laser(name, faction, role)
+    }
+}
+
+static SPECIALS: [SpecialSpec; 12] = [
+    laser(
+        "Farol 2 MW",
+        Faction::Earth,
+        "Queima mísseis sem gastar munição",
+    ),
+    SpecialSpec {
+        range: 9_500.0,
+        damage: 5.6,
+        heat: 0.036,
+        ..laser(
+            "Prisma 3 MW",
+            Faction::Venus,
+            "Alcança mais longe e esquenta mais",
+        )
+    },
+    SpecialSpec {
+        range: 4_600.0,
+        damage: 8.0,
+        penetration: 14.0,
+        heat: 0.032,
+        ..laser(
+            "Maçarico 5 MW",
+            Faction::Saturn,
+            "Corta com mais força a curta distância",
+        )
+    },
+    howitzer(
+        "Trovão 203 mm",
+        Faction::Earth,
+        "Granadas que explodem ao lado do alvo",
+    ),
+    SpecialSpec {
+        reload: 2.4,
+        speed: 5_400.0,
+        spread: 0.0011,
+        penetration: 220.0,
+        damage: 7.5,
+        fragments: 11,
+        rounds: 44,
+        ..howitzer(
+            "Clava 155 mm",
+            Faction::Venus,
+            "Dispara rápido e quase sem desvio",
+        )
+    },
+    SpecialSpec {
+        reload: 5.2,
+        speed: 3_200.0,
+        spread: 0.0022,
+        penetration: 340.0,
+        damage: 15.0,
+        fragments: 28,
+        fuse: 26.0,
+        rounds: 28,
+        range: 8_500.0,
+        ..howitzer(
+            "Pilão 280 mm",
+            Faction::Saturn,
+            "Demora, mas espalha muito estilhaço",
+        )
+    },
+    rockets(
+        "Granizo 122 mm",
+        Faction::Earth,
+        "Solta 6 foguetes sem guiagem",
+    ),
+    SpecialSpec {
+        volley: 8,
+        rounds: 48,
+        speed: 2_500.0,
+        spread: 0.0075,
+        penetration: 240.0,
+        damage: 6.5,
+        ..rockets(
+            "Enxame 90 mm",
+            Faction::Venus,
+            "Solta 8 foguetes mais rápidos",
+        )
+    },
+    SpecialSpec {
+        volley: 10,
+        rounds: 50,
+        reload: 12.0,
+        spread: 0.0130,
+        fragments: 14,
+        ..rockets(
+            "Chuvisco 140 mm",
+            Faction::Saturn,
+            "Solta 10 foguetes que cobrem uma área",
+        )
+    },
+    mines(
+        "Ouriço",
+        Faction::Earth,
+        Missile::Ourico,
+        "Salta sobre quem passa perto",
+    ),
+    mines(
+        "Caravela",
+        Faction::Venus,
+        Missile::Caravela,
+        "Quase não aparece no radar",
+    ),
+    mines(
+        "Abrolho",
+        Faction::Saturn,
+        Missile::Abrolho,
+        "Resiste a tiros e espalha mais estilhaço",
+    ),
+];
+
+impl Special {
+    pub const ALL: [Self; 12] = [
+        Self::Farol,
+        Self::Prisma,
+        Self::Macarico,
+        Self::Trovao,
+        Self::Clava,
+        Self::Pilao,
+        Self::Granizo,
+        Self::Enxame,
+        Self::Chuvisco,
+        Self::Ourico,
+        Self::Caravela,
+        Self::Abrolho,
+    ];
+
+    pub fn spec(self) -> &'static SpecialSpec {
+        &SPECIALS[self as usize]
+    }
+}
+
+impl SpecialSpec {
+    /// A shell or rocket striking the hull.
+    pub fn penetrator(&self, origin: DVec3, dir: DVec3) -> Penetrator {
+        Penetrator {
+            weapon: match self.method {
+                Method::Laser => Weapon::Laser,
+                Method::Rockets => Weapon::Rocket,
+                Method::Howitzer | Method::Mines(_) => Weapon::Shell,
+            },
+            origin,
+            dir,
+            penetration: self.penetration,
+            damage: self.damage,
+            radius: 0.5,
+            spall: 1.0,
+            fire: 0.0,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -781,6 +1286,13 @@ mod tests {
         }
         for (index, cannon) in Cannon::ALL.into_iter().enumerate() {
             assert_eq!(cannon as usize, index);
+        }
+        for (index, special) in Special::ALL.into_iter().enumerate() {
+            assert_eq!(special as usize, index);
+            if let Method::Mines(kind) = special.spec().method {
+                assert_eq!(kind.spec().name, special.spec().name);
+                assert!(kind.spec().ambush > 0.0);
+            }
         }
     }
 

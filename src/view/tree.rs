@@ -1,16 +1,19 @@
-//! The technology trees: five lines of eight ships for each nation. One page serves both to
-//! research ships and to pick one for a battle.
+//! The technology trees, one board of ships and eras for each nation. One page serves both to
+//! research ships and to pick one for a battle. What stands where is decided in `lineage`.
 
 use super::game::{MAX_SHIPS, Mode, Setup};
 use super::glyphs::{Glyph, of_branch};
-use super::menu::{Page, page_title_to, plate_width};
-use super::portraits::{Portrait, Portraits, ask_portraits, hang_portraits};
+use super::menu::{CONTENT, PLATE_WIDTH, Page, page_title_to, sheet_node};
+use super::munitions::{Bench, spawn_opener};
+use super::portraits::CARD as PICTURE;
 use super::sheet::{self, ROMAN};
-use super::ui::{BAD, GOOD, Style, TEXT, Tone, WARN, clickable, column, row};
-use crate::career::{COLUMNS, Career, FILE, Gate, parents};
+use super::ui::{BAD, DIM, GOOD, Style, TEXT, Tone, WARN, clickable, row};
+use super::vistas::SIZE as VIEW;
+use crate::career::{Career, FILE, Gate};
+use crate::lineage::{self, COLUMNS, Era, Place, ROWS, parents};
+use crate::sim::field;
 use crate::sim::spec::{Faction, ShipClass, spec};
 use crate::store;
-use bevy::image::TRANSPARENT_IMAGE_HANDLE;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
@@ -86,7 +89,7 @@ pub struct Browsing(pub ShipClass);
 
 /// Where the tree ends and the ship on display begins, from the left of the window.
 fn viewer(scale: &UiScale) -> f32 {
-    plate_width(Page::Tree(Errand::Browse)) * scale.0
+    PLATE_WIDTH * scale.0
 }
 
 /// How the ship on display is being held.
@@ -168,9 +171,14 @@ pub struct OnStage(pub ShipClass);
 /// A ship on the tree.
 #[derive(Component)]
 struct Cell {
+    class: ShipClass,
     gate: Gate,
     chosen: bool,
 }
+
+/// Ship likely to be asked for next.
+#[derive(Resource, Default, PartialEq, Eq)]
+pub struct Anticipated(pub Option<ShipClass>);
 
 /// The tree, when it is taller than the window.
 #[derive(Component)]
@@ -191,20 +199,21 @@ impl Plugin for TreePlugin {
         app.insert_resource(Progress(store::load::<Career>(FILE).unwrap_or_default()))
             .insert_resource(Browsing(first))
             .insert_resource(OnStage(first))
-            .init_resource::<Portraits>()
             .init_resource::<Depth>()
+            .init_resource::<Anticipated>()
             .init_resource::<Turntable>()
             .add_systems(
-                PreUpdate,
+                Update,
                 (follow_choice, set_stage)
                     .chain()
+                    .before(super::menu::show_page)
                     .run_if(in_state(super::game::Screen::Menu)),
             )
             .add_systems(
                 Update,
-                (light_cells, turn_wheel, spin).run_if(in_state(super::game::Screen::Menu)),
-            )
-            .add_systems(Update, (hang_portraits, ask_portraits));
+                (light_cells, anticipate, turn_wheel, spin)
+                    .run_if(in_state(super::game::Screen::Menu)),
+            );
     }
 }
 
@@ -213,11 +222,17 @@ fn follow_choice(
     page: Res<Page>,
     setup: Res<Setup>,
     mut browsing: ResMut<Browsing>,
+    mut depth: ResMut<Depth>,
     mut was_open: Local<bool>,
 ) {
-    let open = matches!(*page, Page::Tree(_));
-    if open && !*was_open && !matches!(*page, Page::Tree(Errand::Fleet)) {
-        browsing.0 = setup.player;
+    // A ship's munitions are a detour: the tree is still where it was.
+    let open = matches!(*page, Page::Tree(_) | Page::Munitions(Bench::Tree(_)));
+    if open && !*was_open {
+        if !matches!(*page, Page::Tree(Errand::Fleet)) {
+            browsing.0 = setup.player;
+        }
+        let row = lineage::place(browsing.0).map_or(0, |place| place.row);
+        depth.0 = (top(browsing.0.faction(), row) - 170.0).max(0.0);
     }
     *was_open = open;
 }
@@ -228,10 +243,9 @@ fn set_stage(
     browsing: Res<Browsing>,
     mut stage: ResMut<OnStage>,
 ) {
-    let class = if matches!(*page, Page::Tree(_)) {
-        browsing.0
-    } else {
-        setup.player
+    let class = match *page {
+        Page::Tree(_) | Page::Munitions(Bench::Tree(_)) => browsing.0,
+        _ => setup.player,
     };
     stage.set_if_neq(OnStage(class));
 }
@@ -244,7 +258,6 @@ pub fn spawn_page(
     browsing: ShipClass,
     errand: Errand,
     open_room: bool,
-    portraits: &Portraits,
     scroll: f32,
 ) {
     let free = errand.is_free(open_room);
@@ -268,15 +281,17 @@ pub fn spawn_page(
         Scroll,
         ScrollPosition(Vec2::new(0.0, scroll)),
         Node {
+            width: px(CONTENT),
             flex_direction: FlexDirection::Column,
             overflow: Overflow::scroll_y(),
             flex_grow: 1.0,
+            flex_basis: px(0),
             min_height: px(0),
             ..default()
         },
     ))
     .with_children(|tree| {
-        spawn_columns(tree, f, portraits, career, setup, browsing, errand, free);
+        spawn_board(tree, f, career, setup, browsing, errand, free);
     });
 }
 
@@ -320,150 +335,198 @@ fn spawn_nations(
     }
 }
 
-const RANK: f32 = 40.0;
-const CARD: Vec2 = Vec2::new(190.0, 90.0);
-/// Space between a ship and the next one down, where the line runs.
-const STEM: f32 = 18.0;
-const GAP: f32 = 10.0;
+const CARD: Vec2 = Vec2::new(138.0, 88.0);
+/// From one column to the next.
+const PITCH: f32 = (CONTENT - CARD.x) / (COLUMNS as f32 - 1.0);
+/// Space under a row of ships, where the lines run.
+const GAP: f32 = 26.0;
+/// Heading of an era.
+const HEAD: f32 = 50.0;
 
-/// Line from a ship to one it leads to, straight down or with a bend halfway.
-fn spawn_link(stems: &mut ChildSpawnerCommands, from: usize, to: usize, color: Color, open: bool) {
-    const THICK: f32 = 4.0;
-    let center = |column: usize| RANK + GAP + column as f32 * (CARD.x + GAP) + CARD.x / 2.0;
-    let mut bar = |left: f32, top: f32, width: f32, height: f32| {
-        stems.spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                left: px(left),
-                top: px(top),
-                width: px(width),
-                height: px(height),
-                ..default()
-            },
-            BackgroundColor(color),
-            // Open ways are drawn over closed ones where they share a stretch.
-            ZIndex(i32::from(open)),
-        ));
-    };
-    // Offshoots leave and arrive beside the straight line, not on top of it.
-    let aside = (to as f32 - from as f32) * 16.0;
-    let (start, end) = (center(from) + aside, center(to) - aside);
-    if from == to {
-        bar(start - THICK / 2.0, 0.0, THICK, STEM);
-        return;
-    }
-    let bend = STEM / 2.0 - THICK / 2.0;
-    bar(start - THICK / 2.0, 0.0, THICK, bend);
-    bar(
-        start.min(end) - THICK / 2.0,
-        bend,
-        (end - start).abs() + THICK,
-        THICK,
-    );
-    bar(end - THICK / 2.0, bend, THICK, STEM - bend);
+/// Where a row of ships begins, from the top of the board.
+fn top(faction: Faction, row: usize) -> f32 {
+    let heads = lineage::eras(faction)
+        .iter()
+        .filter(|era| era.row <= row)
+        .count();
+    heads as f32 * HEAD + row as f32 * (CARD.y + GAP)
 }
 
-/// The tree itself: a column for each line, going down from the first rank to the last.
-fn spawn_columns(
+fn left(column: usize) -> f32 {
+    column as f32 * PITCH
+}
+
+/// The skies each nation fought under, era by era.
+fn skies(faction: Faction) -> [field::Place; 5] {
+    use field::Place::{Belt, Comet, Earth, Graveyard, Jupiter, Mars, Moon, Rings, Saturn, Venus};
+    match faction {
+        Faction::Earth => [Earth, Moon, Mars, Belt, Jupiter],
+        Faction::Venus => [Venus, Moon, Comet, Mars, Saturn],
+        Faction::Saturn => [Rings, Belt, Saturn, Graveyard, Jupiter],
+    }
+}
+
+fn block(left: f32, top: f32, width: f32, height: f32) -> Node {
+    Node {
+        position_type: PositionType::Absolute,
+        left: px(left),
+        top: px(top),
+        width: px(width),
+        height: px(height),
+        ..default()
+    }
+}
+
+/// The board of a nation: eras from the oldest down, and the ships of each with the lines
+/// that tell what became of them.
+fn spawn_board(
     tree: &mut ChildSpawnerCommands,
     f: &Style,
-    portraits: &Portraits,
     career: &Career,
     setup: &Setup,
     browsing: ShipClass,
     errand: Errand,
     free: bool,
 ) {
-    let lines = ShipClass::tree(browsing.faction());
+    let faction = browsing.faction();
+    let board = lineage::board(faction);
     tree.spawn(Node {
-        margin: UiRect::bottom(px(8)),
-        ..row(GAP)
+        width: px(CONTENT),
+        height: px(top(faction, ROWS - 1) + CARD.y + 12.0),
+        flex_shrink: 0.0,
+        ..default()
     })
-    .with_children(|heads| {
-        heads.spawn(Node {
-            width: px(RANK),
-            ..default()
-        });
-        for branch in COLUMNS {
-            let tint = if browsing.branch() == branch {
-                f.livery.stripe
+    .with_children(|sheet| {
+        let eras = lineage::eras(faction);
+        for (index, era) in eras.iter().enumerate() {
+            let next = eras.get(index + 1).map_or(ROWS, |next| next.row);
+            let from = top(faction, era.row) - HEAD;
+            let until = top(faction, next - 1) + CARD.y + GAP * 0.4;
+            spawn_era(sheet, f, *era, skies(faction)[index], from, until);
+        }
+        for place in board {
+            for parent in place.parents {
+                if let Some(parent) = lineage::place(*parent) {
+                    let open = free || career.owns(parent.class);
+                    spawn_link(sheet, f, parent, place, open, place.class == browsing);
+                }
+            }
+        }
+        for place in board {
+            let class = place.class;
+            let count = if errand == Errand::Fleet {
+                setup.count(class)
             } else {
-                f.livery.pale
+                0
             };
-            heads
-                .spawn(Node {
-                    width: px(CARD.x),
-                    ..row(8.0)
-                })
-                .with_children(|head| {
-                    head.spawn(f.glyph(of_branch(branch), 22.0, tint));
-                    head.spawn(f.bold(branch.name(), 22.0, tint));
-                });
+            spawn_card(sheet, f, career, place, class == browsing, free, count);
         }
     });
-    for (step, rank) in ROMAN.into_iter().enumerate() {
-        if step > 0 {
-            tree.spawn(Node {
-                width: percent(100),
-                height: px(STEM),
-                flex_shrink: 0.0,
-                ..default()
-            })
-            .with_children(|stems| {
-                for (column, branch) in COLUMNS.into_iter().enumerate() {
-                    for parent in parents(lines[branch as usize][step]) {
-                        let from = COLUMNS.iter().position(|line| *line == parent.branch());
-                        let open = free || career.owns(parent);
-                        let color = if open { f.livery.stripe } else { f.livery.lift };
-                        spawn_link(stems, from.unwrap_or(column), column, color, open);
-                    }
-                }
-            });
-        }
-        tree.spawn(Node {
-            flex_shrink: 0.0,
-            ..row(GAP)
-        })
-        .with_children(|cards| {
-            cards
-                .spawn(Node {
-                    width: px(RANK),
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                })
-                .with_child(f.title(rank, 26.0, f.livery.soft));
-            for branch in COLUMNS {
-                let class = lines[branch as usize][step];
-                let count = if errand == Errand::Fleet {
-                    setup.count(class)
-                } else {
-                    0
-                };
-                spawn_card(
-                    cards,
-                    f,
-                    portraits,
-                    career,
-                    class,
-                    class == browsing,
-                    free,
-                    count,
-                );
-            }
+}
+
+/// Band of an era: its sky, fading behind the ships, with its name and years on top.
+fn spawn_era(
+    sheet: &mut ChildSpawnerCommands,
+    f: &Style,
+    era: Era,
+    sky: field::Place,
+    from: f32,
+    until: f32,
+) {
+    let paint = &f.livery;
+    let height = until - from;
+    // The view is twice as wide as it is tall; the band shows as much of it as fits.
+    let shape = height / CONTENT;
+    let tall = (VIEW.x * shape).min(VIEW.y);
+    let wide = tall / shape;
+    let rect = Rect::from_center_size(VIEW / 2.0, Vec2::new(wide, tall));
+    sheet.spawn((
+        ImageNode {
+            image: f.place(sky),
+            rect: Some(rect),
+            color: Color::WHITE.with_alpha(0.30),
+            ..default()
+        },
+        block(0.0, from, CONTENT, height),
+        BackgroundColor(paint.deep),
+    ));
+    sheet
+        .spawn((
+            Node {
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::SpaceBetween,
+                padding: UiRect::horizontal(px(12)),
+                ..block(0.0, from, CONTENT, HEAD - 12.0)
+            },
+            // Lines pass behind the name.
+            ZIndex(3),
+            BackgroundColor(paint.deep.with_alpha(0.92)),
+        ))
+        .with_children(|line| {
+            line.spawn(f.title(era.name, 25.0, paint.pale));
+            line.spawn(f.bold(&format!("{} a {}", era.from, era.until), 19.0, paint.stripe));
         });
+}
+
+/// Line from a ship to one it led to: down from the first, across in the gap under it, and
+/// down the column of the second.
+fn spawn_link(
+    sheet: &mut ChildSpawnerCommands,
+    f: &Style,
+    from: &Place,
+    to: &Place,
+    open: bool,
+    chosen: bool,
+) {
+    let faction = from.class.faction();
+    let color = match (chosen, open) {
+        (true, _) => f.livery.pale,
+        (false, true) => f.livery.stripe,
+        (false, false) => f.livery.lift.lighter(0.06),
+    };
+    let thick = if chosen { 5.0 } else { 4.0 };
+    let mut bar = |a: Vec2, b: Vec2| {
+        let low = a.min(b) - thick / 2.0;
+        let size = (a - b).abs() + thick;
+        sheet.spawn((
+            block(low.x, low.y, size.x, size.y),
+            BackgroundColor(color),
+            // Open ways are drawn over closed ones where they share a stretch.
+            ZIndex(i32::from(open) + 2 * i32::from(chosen)),
+        ));
+    };
+    // Offshoots leave and arrive beside the straight line, not on top of it.
+    let shift = match to.column.cmp(&from.column) {
+        std::cmp::Ordering::Less => -18.0,
+        std::cmp::Ordering::Equal => 0.0,
+        std::cmp::Ordering::Greater => 18.0,
+    };
+    let start = Vec2::new(
+        left(from.column) + CARD.x / 2.0 + shift,
+        top(faction, from.row) + CARD.y,
+    );
+    let end = Vec2::new(left(to.column) + CARD.x / 2.0 - shift, top(faction, to.row));
+    if from.column == to.column {
+        bar(start, end);
+        return;
     }
+    // Lines that share a gap take turns, by the column they come from.
+    let bend = start.y + GAP * (0.28 + 0.44 * (from.column % 3) as f32 / 2.0);
+    bar(start, Vec2::new(start.x, bend));
+    bar(Vec2::new(start.x, bend), Vec2::new(end.x, bend));
+    bar(Vec2::new(end.x, bend), end);
 }
 
 fn spawn_card(
-    cards: &mut ChildSpawnerCommands,
+    sheet: &mut ChildSpawnerCommands,
     f: &Style,
-    portraits: &Portraits,
     career: &Career,
-    class: ShipClass,
+    place: &Place,
     chosen: bool,
     free: bool,
     count: usize,
 ) {
+    let class = place.class;
     let gate = if free {
         Gate::Owned
     } else {
@@ -474,8 +537,8 @@ fn spawn_card(
     let (tint, light) = match gate {
         _ if chosen => (f.ink(Tone::Chosen), Color::WHITE),
         Gate::Owned => (paint.pale, Color::WHITE),
-        Gate::Open(_) | Gate::Short(..) => (paint.pale, Color::srgba(0.75, 0.80, 0.88, 0.85)),
-        Gate::Behind => (paint.soft, Color::srgba(0.5, 0.56, 0.64, 0.5)),
+        Gate::Open(_) | Gate::Short(..) => (paint.pale, Color::srgba(0.80, 0.84, 0.92, 0.9)),
+        Gate::Behind => (paint.soft, Color::srgba(0.55, 0.60, 0.68, 0.6)),
     };
     let note = match gate {
         _ if count > 0 => Some((Glyph::Follow, count.to_string())),
@@ -486,17 +549,26 @@ fn spawn_card(
     };
     // A ship that can be researched right now wears the bright band.
     let ready = matches!(gate, Gate::Open(_)) || count > 0;
-    cards
+    let node = block(
+        left(place.column),
+        top(class.faction(), place.row),
+        CARD.x,
+        CARD.y,
+    );
+    sheet
         .spawn((
-            Cell { gate, chosen },
+            Cell {
+                class,
+                gate,
+                chosen,
+            },
             Button,
             Hovered::default(),
+            ZIndex(4),
             Node {
-                width: px(CARD.x),
-                height: px(CARD.y),
                 border: UiRect::all(px(if ready { 3.0 } else { 0.0 })),
                 overflow: Overflow::clip(),
-                ..default()
+                ..node
             },
             BorderColor::all(paint.stripe),
             BackgroundColor(paint.field),
@@ -508,6 +580,7 @@ fn spawn_card(
             ),
         ))
         .with_children(|card| {
+            let edge = if ready { 0.0 } else { 3.0 };
             let corner = |left: Val, right: Val, top: Val, bottom: Val| Node {
                 position_type: PositionType::Absolute,
                 left,
@@ -516,31 +589,58 @@ fn spawn_card(
                 bottom,
                 ..row(4.0)
             };
+            let width = CARD.x - 6.0;
             card.spawn((
-                Portrait(class),
                 ImageNode {
-                    image: portraits.get(class).unwrap_or(TRANSPARENT_IMAGE_HANDLE),
+                    image: f.ship(class),
                     color: light,
                     ..default()
                 },
                 Node {
-                    width: px(180),
-                    height: px(72),
-                    ..corner(px(2), Val::Auto, px(12), Val::Auto)
+                    width: px(width),
+                    height: px(width * PICTURE.y as f32 / PICTURE.x as f32),
+                    ..corner(px(edge), Val::Auto, px(edge + 16.0), Val::Auto)
                 },
             ));
-            card.spawn(corner(px(8), Val::Auto, px(3), Val::Auto))
-                .with_child(f.bold(spec(class).name, 19.0, tint));
+            card.spawn(corner(px(edge + 4.0), Val::Auto, px(edge - 1.0), Val::Auto))
+                .with_child(f.bold(spec(class).name, 17.0, tint));
+            card.spawn(corner(px(edge + 4.0), Val::Auto, Val::Auto, px(edge)))
+                .with_children(|line| {
+                    line.spawn(f.glyph(of_branch(class.branch()), 13.0, tint));
+                    line.spawn(f.bold(ROMAN[class.rank() - 1], 14.0, tint));
+                });
             if let Some((glyph, words)) = note {
-                card.spawn(corner(Val::Auto, px(7), Val::Auto, px(3)))
+                card.spawn(corner(Val::Auto, px(edge + 4.0), Val::Auto, px(edge)))
                     .with_children(|line| {
-                        line.spawn(f.glyph(glyph, 14.0, tint));
+                        line.spawn(f.glyph(glyph, 13.0, tint));
                         if !words.is_empty() {
-                            line.spawn(f.bold(&words, 17.0, tint));
+                            line.spawn(f.bold(&words, 15.0, tint));
                         }
                     });
             }
         });
+}
+
+/// Starts modelling the ship under the pointer, so it is ready by the time it is chosen.
+fn anticipate(
+    time: Res<Time>,
+    cells: Query<(&Cell, &Hovered)>,
+    mut resting: Local<Option<(ShipClass, f32)>>,
+    mut next: ResMut<Anticipated>,
+) {
+    /// Seconds of rest that tell interest from passing by.
+    const REST: f32 = 0.12;
+    let under = cells
+        .iter()
+        .find(|(_, hovered)| hovered.get())
+        .map(|(cell, _)| cell.class);
+    let rested = match (*resting, under) {
+        (Some((before, rest)), Some(class)) if before == class => rest + time.delta_secs(),
+        _ => 0.0,
+    };
+    *resting = under.map(|class| (class, rested));
+    let wanted = under.filter(|_| rested > REST);
+    next.set_if_neq(Anticipated(wanted));
 }
 
 fn turn_wheel(
@@ -599,24 +699,30 @@ pub fn spawn_notes(
     errand: Errand,
     open_room: bool,
 ) {
-    const WIDTH: f32 = 730.0;
     let free = errand.is_free(open_room);
-    root.spawn(Node {
-        position_type: PositionType::Absolute,
-        right: px(28),
-        bottom: px(34),
-        width: px(WIDTH),
-        ..column(14.0)
-    })
-    .with_children(|notes| {
+    root.spawn(sheet_node()).with_children(|notes| {
         sheet::spawn_name(notes, f, class);
-        sheet::spawn_details(notes, f, class, WIDTH);
+        if let Some(place) = lineage::place(class) {
+            notes.spawn((
+                Node {
+                    width: px(sheet::WIDTH),
+                    ..default()
+                },
+                children![f.paragraph(&format!("{}. {}", place.year, place.story), 17.0, DIM)],
+            ));
+        }
+        sheet::spawn_details(notes, f, class);
         notes
             .spawn(Node {
                 height: px(52),
                 ..row(14.0)
             })
-            .with_children(|line| spawn_deed(line, f, career, setup, class, errand, free));
+            .with_children(|line| {
+                spawn_deed(line, f, career, setup, class, errand, free);
+                if errand != Errand::Fleet && (free || career.owns(class)) {
+                    spawn_opener(line, f, Bench::Tree(errand));
+                }
+            });
     });
 }
 

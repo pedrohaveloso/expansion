@@ -1,8 +1,8 @@
 //! Tactical chart: the battlefield from outside, with a grid at the flagship's level. Click
 //! and drag to send the ship somewhere; the drag sets the height.
 
-use super::camera::{Assist, Helm, MainCamera};
-use super::game::{Game, Screen, step_battle};
+use super::camera::{Assist, Helm, MainCamera, Trigger, send_flight};
+use super::game::{Game, Hold, Screen, step_battle};
 use super::ui::{DIM, FOE, FRIEND, GOOD, WARN};
 use super::world::BEACON_LAYER;
 use crate::sim::ESCAPE_RANGE;
@@ -40,6 +40,14 @@ impl Default for Chart {
 }
 
 impl Chart {
+    pub fn close(&mut self, hold: &mut Hold) {
+        self.open = false;
+        self.pick = None;
+        if self.stopped_time {
+            hold.tactical = false;
+        }
+    }
+
     /// Camera pose relative to the ship at the middle of the chart.
     pub fn view(&self) -> Transform {
         let turn = Quat::from_rotation_y(self.yaw) * Quat::from_rotation_x(-self.pitch);
@@ -81,11 +89,7 @@ fn toggle(keys: Res<ButtonInput<KeyCode>>, mut chart: ResMut<Chart>, mut game: R
     let blocked = game.hold.menu || game.reported || game.is_out();
     let close = blocked || keys.just_pressed(KeyCode::KeyM);
     if chart.open && close {
-        chart.open = false;
-        chart.pick = None;
-        if chart.stopped_time {
-            game.hold.tactical = false;
-        }
+        chart.close(&mut game.hold);
     } else if !chart.open && !blocked && keys.just_pressed(KeyCode::KeyM) {
         chart.open = true;
         // Time to think; Enter lets the clock run with the chart open.
@@ -142,12 +146,14 @@ fn place_order(
         return;
     };
     if mouse.just_pressed(MouseButton::Left) {
-        // Clicking a ship selects it instead.
+        // Clicking a ship selects it instead, or sends a flight to it.
+        let sending = helm.trigger == Trigger::Wing;
         let near = game
             .battle
             .ships
             .iter()
-            .filter(|ship| ship.team != game.me().team && ship.is_effective())
+            .filter(|ship| ship.team != game.me().team || sending)
+            .filter(|ship| ship.is_effective())
             .filter_map(|ship| {
                 let at = camera
                     .world_to_viewport(view, game.place(game.position(ship)))
@@ -156,7 +162,11 @@ fn place_order(
             })
             .min_by(|a, b| a.0.total_cmp(&b.0));
         if let Some((_, id)) = near.filter(|(gap, _)| *gap < 26.0) {
-            game.target = Some(id);
+            if sending {
+                send_flight(&mut game, &helm, id);
+            } else {
+                game.target = Some(id);
+            }
             return;
         }
         let ray = camera.viewport_to_world(view, cursor).ok();

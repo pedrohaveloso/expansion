@@ -72,6 +72,9 @@ pub(super) fn gibraltar() -> ShipSpec {
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
+        specials: Vec::new(),
+        bays: l.bays,
+        wing: None,
     }
 }
 
@@ -154,6 +157,9 @@ pub(super) fn adriatic() -> ShipSpec {
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
+        specials: Vec::new(),
+        bays: l.bays,
+        wing: None,
     }
 }
 
@@ -218,6 +224,9 @@ pub(super) fn bosporus() -> ShipSpec {
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
+        specials: Vec::new(),
+        bays: l.bays,
+        wing: None,
     }
 }
 
@@ -312,6 +321,9 @@ pub(super) fn atlantic() -> ShipSpec {
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
+        specials: Vec::new(),
+        bays: l.bays,
+        wing: None,
     }
 }
 
@@ -378,6 +390,9 @@ pub(super) fn bering() -> ShipSpec {
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
+        specials: Vec::new(),
+        bays: l.bays,
+        wing: None,
     }
 }
 
@@ -449,6 +464,9 @@ pub(super) fn magellan() -> ShipSpec {
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
+        specials: Vec::new(),
+        bays: l.bays,
+        wing: None,
     }
 }
 
@@ -521,6 +539,9 @@ pub(super) fn hormuz() -> ShipSpec {
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
+        specials: Vec::new(),
+        bays: l.bays,
+        wing: None,
     }
 }
 
@@ -595,6 +616,9 @@ pub(super) fn indian() -> ShipSpec {
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
+        specials: Vec::new(),
+        bays: l.bays,
+        wing: None,
     }
 }
 
@@ -1891,6 +1915,8 @@ pub(super) fn panama() -> ShipSpec {
     l.hull([0.0, -14.0, -14.0], [17.0, 3.4, 22.0], 107.0);
     l.hull([14.0, 0.0, -14.0], [3.4, 11.0, 22.0], 107.0);
     l.hull([-14.0, 0.0, -14.0], [3.4, 11.0, 22.0], 107.0);
+    // Lock gates across the bow: the thickest plate of the class.
+    l.hull([0.0, 0.0, -30.0], [10.6, 10.6, 3.0], 190.0);
     l.hull([0.0, 0.0, 14.0], [8.0, 8.0, 24.0], 66.0);
     l.module(K::Bridge, [0.0, 14.0, -20.0], [4.4, 2.2, 3.0]);
     l.module(K::Quarters, [0.0, 14.0, -8.0], [5.0, 2.2, 3.4]);

@@ -2,12 +2,12 @@
 //! `DESIGN.md` explains the choices.
 
 use super::glyphs::{self, Glyph};
-use super::portraits::armory;
+use super::portraits::{armory, cards};
 use super::vistas;
 use super::world::{Palette, faction_index};
-use crate::sim::arms::{Cannon, Missile, Rail};
+use crate::sim::arms::{Belt, Cannon, Missile, Rail, Slug, Special};
 use crate::sim::field::Place;
-use crate::sim::spec::Faction;
+use crate::sim::spec::{Faction, ShipClass};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::text::FontFeatureTag;
@@ -78,9 +78,13 @@ pub struct Style {
     glyphs: Vec<Handle<Image>>,
     flags: [Handle<Image>; 3],
     places: Vec<Handle<Image>>,
+    ships: Vec<Handle<Image>>,
     missiles: Vec<Handle<Image>>,
     rails: Vec<Handle<Image>>,
     cannons: Vec<Handle<Image>>,
+    specials: Vec<Handle<Image>>,
+    slugs: Vec<Handle<Image>>,
+    belts: Vec<Handle<Image>>,
     pub livery: Livery,
 }
 
@@ -93,7 +97,14 @@ pub fn load_style(
     let body = include_bytes!("../../assets/fonts/BarlowSemiCondensed-Medium.ttf");
     let label = include_bytes!("../../assets/fonts/BarlowCondensed-SemiBold.ttf");
     let display = include_bytes!("../../assets/fonts/BarlowCondensed-Bold.ttf");
-    let gear = armory();
+    let (gear, ships, views) = std::thread::scope(|scope| {
+        let (ships, views) = (scope.spawn(cards), scope.spawn(vistas::views));
+        (
+            armory(),
+            ships.join().unwrap_or_default(),
+            views.join().unwrap_or_default(),
+        )
+    });
     let mut hang = |pictures: Vec<Image>| -> Vec<Handle<Image>> {
         pictures
             .into_iter()
@@ -111,10 +122,14 @@ pub fn load_style(
                 .collect(),
         ),
         flags: palette.flags.clone(),
-        places: hang(vistas::views()),
+        places: hang(views),
+        ships: hang(ships),
         missiles: hang(gear.missiles),
         rails: hang(gear.rails),
         cannons: hang(gear.cannons),
+        specials: hang(gear.specials),
+        slugs: hang(gear.slugs),
+        belts: hang(gear.belts),
         livery: Livery::of(Faction::Earth),
     });
 }
@@ -174,6 +189,11 @@ impl Style {
         self.places[index.unwrap_or(0)].clone()
     }
 
+    /// Card of a class, over nothing.
+    pub fn ship(&self, class: ShipClass) -> Handle<Image> {
+        self.ships[class as usize].clone()
+    }
+
     pub fn missile(&self, model: Missile, width: f32) -> (ImageNode, Node) {
         photo(self.missiles[model as usize].clone(), width, width * 0.3)
     }
@@ -184,6 +204,18 @@ impl Style {
 
     pub fn cannon(&self, model: Cannon, width: f32) -> (ImageNode, Node) {
         photo(self.cannons[model as usize].clone(), width, width * 0.3)
+    }
+
+    pub fn special(&self, model: Special, width: f32) -> (ImageNode, Node) {
+        photo(self.specials[model as usize].clone(), width, width * 0.3)
+    }
+
+    pub fn slug(&self, kind: Slug, width: f32) -> (ImageNode, Node) {
+        photo(self.slugs[kind as usize].clone(), width, width * 0.3)
+    }
+
+    pub fn belt(&self, kind: Belt, width: f32) -> (ImageNode, Node) {
+        photo(self.belts[kind as usize].clone(), width, width * 0.3)
     }
 
     /// Text colour that reads on a button of this tone.

@@ -6,6 +6,7 @@ use crate::sim::ai::Order;
 use crate::sim::field::Rock;
 use crate::sim::replica::{Console, Newcomer, News, Report};
 use crate::sim::spec::ShipClass;
+use crate::sim::stores::Loadout;
 use crate::sim::{ShipId, Verdict};
 use crate::view::game::{Mode, Setup};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -20,24 +21,18 @@ const NAME_LENGTH: usize = 16;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ToHost {
     /// Always first. Its shape must never change, so versions can tell each other apart.
-    Hello {
-        protocol: u32,
-        name: String,
-    },
+    Hello { protocol: u32, name: String },
     Choice {
         class: ShipClass,
         side: u8,
+        loadout: Loadout,
     },
     /// The hulls of this battle are ready to be drawn.
-    Ready {
-        battle: u32,
-    },
+    Ready { battle: u32 },
     /// Instruction to the automatic captains of the same side.
     Order(Order),
     /// Back to the lobby; the ship goes to an automatic captain.
-    Leave {
-        battle: u32,
-    },
+    Leave { battle: u32 },
 }
 
 /// The controls of a guest at one step. Sent once and never repeated: a newer one follows.

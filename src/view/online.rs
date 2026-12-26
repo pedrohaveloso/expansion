@@ -19,9 +19,10 @@ use crate::net::wire::{
 };
 use crate::sim::ai::{Order, Pilot};
 use crate::sim::field::Rock;
-use crate::sim::replica::{MAX_ROSTER, Newcomer};
+use crate::sim::replica::Newcomer;
 use crate::sim::scenario::OPERATIONS;
-use crate::sim::spec::{ShipClass, spec};
+use crate::sim::spec::{Faction, ShipClass, spec};
+use crate::sim::stores::Loadout;
 use crate::sim::{Battle, Event, ShipId};
 use crate::store;
 use bevy::clipboard::Clipboard;
@@ -62,6 +63,7 @@ struct Person {
     name: String,
     class: ShipClass,
     side: u8,
+    loadout: Loadout,
     line: Option<(f64, bool)>,
     /// Chose to leave the battle under way, so it does not call them back.
     left: bool,
@@ -89,8 +91,8 @@ struct Visit {
     retrying: bool,
     lobby: Option<Box<Lobby>>,
     table: Option<Guest>,
-    /// Class and side as last sent.
-    told: Option<(ShipClass, u8)>,
+    /// Class, side and munitions as last sent.
+    told: Option<(ShipClass, u8, Loadout)>,
     side: u8,
     ready: bool,
     /// The battle was built but is not on screen yet.
@@ -404,6 +406,7 @@ fn gather(
                     name: person.name.clone(),
                     class: person.class,
                     side: person.side,
+                    loadout: person.loadout.clone(),
                 })
                 .collect();
             if setup.guests != guests || setup.captain != online.profile.name {
@@ -533,14 +536,23 @@ impl Room {
                     name: clean_name(&name),
                     class: ShipClass::Gibraltar,
                     side: 0,
+                    loadout: Loadout::standard(crate::career::first_ship(Faction::Earth)),
                     line: None,
                     left: false,
                 });
             }
-            ToHost::Choice { class, side } => {
-                if let Some(person) = self.people.iter_mut().find(|person| person.id == id) {
+            ToHost::Choice {
+                class,
+                side,
+                loadout,
+            } => {
+                // Craft and mission ships are nobody's to choose.
+                if let Some(person) = self.people.iter_mut().find(|person| person.id == id)
+                    && ShipClass::ALL.contains(&class)
+                {
                     person.class = class;
                     person.side = side.min(2);
+                    person.loadout = loadout.or_standard(class);
                 }
             }
             ToHost::Ready { battle } => {
@@ -706,8 +718,7 @@ impl Visit {
             && (1_000.0..200_000.0).contains(&setup.distance)
             && setup.rocks <= 200
             && start.rocks.len() <= 200
-            && start.rocks.iter().all(Rock::is_sound)
-            && start.joined.iter().all(Newcomer::is_sound);
+            && start.rocks.iter().all(Rock::is_sound);
         if !sound || !sane {
             return None;
         }
@@ -718,18 +729,9 @@ impl Visit {
             seed: start.seed,
         };
         let (mut battle, _) = plan.battle();
-        if battle.ships.len() + start.joined.len() > MAX_ROSTER {
-            return None;
-        }
         battle.rocks = start.rocks;
-        for newcomer in start.joined {
-            battle.add_ship(
-                newcomer.class,
-                newcomer.name,
-                newcomer.team,
-                newcomer.pos,
-                None,
-            );
+        if !start.joined.into_iter().all(|ship| battle.welcome(ship)) {
+            return None;
         }
         if start.ship.0 >= battle.ships.len() {
             return None;
@@ -904,6 +906,7 @@ fn mode_of(page: Page) -> Option<Mode> {
         Page::Campaign => Some(Mode::Campaign),
         Page::Career => Some(Mode::Career),
         Page::Tree(errand) => errand.mode(),
+        Page::Munitions(bench) => mode_of(bench.origin()),
         Page::Home | Page::Training | Page::Settings | Page::Online => None,
     }
 }
@@ -934,15 +937,19 @@ fn share_room(
             } else {
                 crate::career::first_ship(setup.player.faction())
             };
-            let choice = (class, visit.side);
-            if visit.connected && visit.told != Some(choice) {
-                visit.told = Some(choice);
-                let (class, side) = choice;
+            let choice = (class, visit.side, progress.0.loadout(class));
+            if visit.connected && visit.told.as_ref() != Some(&choice) {
+                visit.told = Some(choice.clone());
+                let (class, side, loadout) = choice;
                 say(
                     &visit.link,
                     HOST,
                     Lane::Steady,
-                    &ToHost::Choice { class, side },
+                    &ToHost::Choice {
+                        class,
+                        side,
+                        loadout,
+                    },
                 );
             }
         }
@@ -1282,7 +1289,7 @@ fn spawn_seat(
             },
             children![f.bold(&player.name, 23.0, tint)],
         ));
-        seat.spawn(close_up(player.class, 130.0));
+        seat.spawn(close_up(f, player.class, 130.0));
         seat.spawn((
             Node {
                 width: px(120),
@@ -1544,6 +1551,7 @@ fn spawn_visit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sim::replica::MAX_ROSTER;
     use crate::store::published;
     use bevy::math::DVec3;
     use std::time::Duration;

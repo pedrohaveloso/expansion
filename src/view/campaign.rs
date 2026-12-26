@@ -3,6 +3,7 @@
 use super::game::{Game, Mode, Plan, Screen, Setup, launch, step_battle};
 use super::glyphs::{Glyph, of_module, of_refit, of_stop};
 use super::menu::{Page, page_title};
+use super::munitions::Bench;
 use super::portraits::close_up;
 use super::ui::{BAD, GOOD, Style, Tone, WARN, clickable, column, meter, row};
 use crate::campaign::{
@@ -21,7 +22,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub struct Journey(pub Option<Campaign>);
 
 impl Journey {
-    fn store(&self) {
+    pub fn store(&self) {
         let result = match &self.0 {
             Some(campaign) => store::save(FILE, campaign),
             None => store::forget(FILE),
@@ -560,7 +561,7 @@ fn spawn_goods(
     stand.with_children(|line| {
         match goods.picture {
             Picture::Ship(class) => {
-                line.spawn(close_up(class, 120.0));
+                line.spawn(close_up(f, class, 120.0));
             }
             Picture::Glyph(glyph) => {
                 line.spawn(f.glyph(glyph, 34.0, f.livery.stripe.with_alpha(fade)));
@@ -608,89 +609,111 @@ fn spawn_ship(
             BackgroundColor(paint.deep),
         ))
         .with_children(|sheet| {
-            sheet.spawn(close_up(layout.class, 180.0));
-            sheet.spawn(column(7.0)).with_children(|facts| {
-                facts.spawn(row(10.0)).with_children(|name| {
-                    if index == 0 {
-                        name.spawn(f.glyph(Glyph::Career, 20.0, paint.stripe));
-                    }
-                    name.spawn(f.bold(&ship.name, 22.0, paint.pale));
-                    name.spawn(f.text(layout.name, 17.0, paint.soft));
-                    for refit in &ship.refits {
-                        name.spawn(f.glyph(of_refit(*refit), 18.0, paint.stripe));
-                    }
-                });
-                facts.spawn(row(16.0)).with_children(|line| {
-                    spawn_condition(line, f, ship);
-                    spawn_crew(line, f, ship);
-                });
-                facts.spawn(row(18.0)).with_children(|line| {
-                    let arms = layout.arms;
-                    for (picture, left, full) in [
-                        (f.rail(arms.rail, 70.0), ship.slugs, layout.rail_slugs),
-                        (
-                            f.missile(arms.missile, 70.0),
-                            ship.torpedoes,
-                            layout.torpedoes,
-                        ),
-                        (
-                            {
-                                let glyph = f.glyph_image(Glyph::Decoy);
-                                super::ui::photo(glyph, 18.0, 18.0)
-                            },
-                            ship.decoys,
-                            layout.decoys,
-                        ),
-                    ] {
-                        line.spawn(row(6.0)).with_children(|store| {
-                            store.spawn(picture);
-                            let tint = if left * 4 < full { WARN } else { paint.pale };
-                            store.spawn(f.bold(&format!("{left}/{full}"), 18.0, tint));
-                        });
-                    }
-                });
-                facts.spawn(row(6.0)).with_children(|line| {
-                    if in_port {
-                        let services: [(Glyph, &str, u32, fn(&mut Campaign, usize)); 3] = [
+            sheet.spawn(close_up(f, layout.class, 180.0));
+            sheet
+                .spawn(Node {
+                    flex_shrink: 1.0,
+                    ..column(7.0)
+                })
+                .with_children(|facts| {
+                    facts.spawn(row(10.0)).with_children(|name| {
+                        if index == 0 {
+                            name.spawn(f.glyph(Glyph::Career, 20.0, paint.stripe));
+                        }
+                        name.spawn(f.bold(&ship.name, 22.0, paint.pale));
+                        name.spawn(f.text(layout.name, 17.0, paint.soft));
+                        for refit in &ship.refits {
+                            name.spawn(f.glyph(of_refit(*refit), 18.0, paint.stripe));
+                        }
+                    });
+                    facts.spawn(row(16.0)).with_children(|line| {
+                        spawn_condition(line, f, ship);
+                        spawn_crew(line, f, ship);
+                    });
+                    facts.spawn(row(18.0)).with_children(|line| {
+                        let arms = layout.arms;
+                        let (slugs, missiles) = ship.capacity();
+                        for (picture, left, full) in [
+                            (f.rail(arms.rail, 70.0), ship.slugs, slugs),
+                            (f.missile(arms.missile, 70.0), ship.torpedoes, missiles),
                             (
-                                Glyph::Wrench,
-                                "Reparar",
-                                ship.repair_cost(),
-                                Campaign::repair,
+                                {
+                                    let glyph = f.glyph_image(Glyph::Decoy);
+                                    super::ui::photo(glyph, 18.0, 18.0)
+                                },
+                                ship.decoys,
+                                layout.decoys,
                             ),
-                            (Glyph::Ammo, "Rearmar", ship.rearm_cost(), Campaign::rearm),
-                            (
-                                Glyph::Crew,
-                                "Recrutar",
-                                ship.recruit_cost(),
-                                Campaign::recruit,
-                            ),
-                        ];
-                        for (glyph, name, price, service) in services {
-                            if price > 0 {
-                                let afford = campaign.supplies >= price;
+                        ] {
+                            line.spawn(row(6.0)).with_children(|store| {
+                                store.spawn(picture);
+                                // Ships saved before magazines had a mixture may hold more.
+                                let full = full.max(left);
+                                let tint = if left * 4 < full { WARN } else { paint.pale };
+                                store.spawn(f.bold(&format!("{left}/{full}"), 18.0, tint));
+                            });
+                        }
+                    });
+                    facts
+                        .spawn(Node {
+                            width: px(WIDTH - 180.0 - 50.0),
+                            flex_wrap: FlexWrap::Wrap,
+                            row_gap: px(6),
+                            ..row(6.0)
+                        })
+                        .with_children(|line| {
+                            if in_port {
+                                let services: [(Glyph, &str, u32, fn(&mut Campaign, usize)); 3] = [
+                                    (
+                                        Glyph::Wrench,
+                                        "Reparar",
+                                        ship.repair_cost(),
+                                        Campaign::repair,
+                                    ),
+                                    (Glyph::Ammo, "Rearmar", ship.rearm_cost(), Campaign::rearm),
+                                    (
+                                        Glyph::Crew,
+                                        "Recrutar",
+                                        ship.recruit_cost(),
+                                        Campaign::recruit,
+                                    ),
+                                ];
+                                for (glyph, name, price, service) in services {
+                                    if price > 0 {
+                                        let afford = campaign.supplies >= price;
+                                        spawn_service(
+                                            line,
+                                            f,
+                                            glyph,
+                                            name,
+                                            Some(price),
+                                            afford,
+                                            move |c| {
+                                                service(c, index);
+                                            },
+                                        );
+                                    }
+                                }
+                            }
+                            if campaign.phase != Phase::Fighting {
+                                spawn_magazines(line, f, index);
+                            }
+                            if index > 0 && campaign.phase != Phase::Fighting {
+                                let glyph = Glyph::Career;
                                 spawn_service(
                                     line,
                                     f,
                                     glyph,
-                                    name,
-                                    Some(price),
-                                    afford,
+                                    "Assumir comando",
+                                    None,
+                                    true,
                                     move |c| {
-                                        service(c, index);
+                                        c.promote(index);
                                     },
                                 );
                             }
-                        }
-                    }
-                    if index > 0 && campaign.phase != Phase::Fighting {
-                        let glyph = Glyph::Career;
-                        spawn_service(line, f, glyph, "Assumir comando", None, true, move |c| {
-                            c.promote(index);
                         });
-                    }
                 });
-            });
         });
 }
 
@@ -738,6 +761,27 @@ fn spawn_crew(line: &mut ChildSpawnerCommands, f: &Style, ship: &ShipRecord) {
             people.spawn(f.bold(&format!("+{drill:.0}%"), 16.0, f.livery.stripe));
         }
     });
+}
+
+/// Way to what a ship of the squadron carries.
+fn spawn_magazines(line: &mut ChildSpawnerCommands, f: &Style, index: usize) {
+    line.spawn((
+        clickable(
+            Tone::Plain,
+            Node {
+                height: px(34),
+                padding: UiRect::horizontal(px(10)),
+                ..row(8.0)
+            },
+        ),
+        children![
+            f.glyph(Glyph::Ammo, 16.0, f.livery.pale),
+            f.bold("Munição", 18.0, f.livery.pale)
+        ],
+        observe(move |_: On<Activate>, mut page: ResMut<Page>| {
+            *page = Page::Munitions(Bench::Squadron(index));
+        }),
+    ));
 }
 
 fn spawn_service(

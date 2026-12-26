@@ -5,6 +5,8 @@
 //! damage: that comes from the original, together with the corrections that keep both
 //! battles in step.
 
+use super::arms::{Missile, Slug};
+use super::hangar::{Berth, Sortie};
 use super::ordnance::{Decoy, Round, Torpedo};
 use super::ship::{Controls, Core, Health, PdcMode, RepairFocus, Ship};
 use super::spec::{ModuleKind, Role, ShipClass};
@@ -39,6 +41,11 @@ pub struct Console {
     pdc_aim: Option<Vec3>,
     pdc_mode: PdcMode,
     repair_focus: RepairFocus,
+    repair_first: Option<u16>,
+    slug: u8,
+    missile: u8,
+    special_aim: Option<Vec3>,
+    flights: [Sortie; 2],
     /// One bit per switch, in the order of `switches`.
     switches: u8,
 }
@@ -53,6 +60,7 @@ impl From<&Controls> for Console {
             controls.vented,
             controls.eject_core,
             controls.retreat,
+            controls.fire_special,
         ];
         Self {
             heading: controls.heading.as_vec3(),
@@ -65,6 +73,13 @@ impl From<&Controls> for Console {
             pdc_aim: controls.pdc_aim.map(DVec3::as_vec3),
             pdc_mode: controls.pdc_mode,
             repair_focus: controls.repair_focus,
+            repair_first: controls
+                .repair_first
+                .and_then(|module| u16::try_from(module).ok()),
+            slug: controls.slug,
+            missile: controls.missile,
+            special_aim: controls.special_aim.map(DVec3::as_vec3),
+            flights: controls.flights,
             switches: switches
                 .iter()
                 .enumerate()
@@ -81,6 +96,7 @@ impl Console {
     const VENTED: u8 = 1 << 4;
     const EJECT_CORE: u8 = 1 << 5;
     const RETREAT: u8 = 1 << 6;
+    const FIRE_SPECIAL: u8 = 1 << 7;
 
     /// Nothing that comes over the wire is trusted: directions are normalised, amounts are
     /// clamped and ships that do not exist are dropped.
@@ -116,13 +132,23 @@ impl Console {
             eject_core: has(Self::EJECT_CORE),
             retreat: has(Self::RETREAT),
             repair_focus: self.repair_focus,
+            repair_first: self.repair_first.map(usize::from),
+            slug: self.slug,
+            missile: self.missile,
+            fire_special: has(Self::FIRE_SPECIAL),
+            special_aim: self.special_aim.and_then(direction),
+            flights: self.flights.map(|sortie| sortie.checked(ships)),
         }
     }
 
     /// Keeps the triggers of an older order that is skipped because a newer one is due too.
     #[must_use]
     pub fn with_triggers_of(mut self, older: &Self) -> Self {
-        let triggers = Self::FIRE_RAIL | Self::FIRE_TORPEDO | Self::DROP_DECOY | Self::EJECT_CORE;
+        let triggers = Self::FIRE_RAIL
+            | Self::FIRE_TORPEDO
+            | Self::DROP_DECOY
+            | Self::EJECT_CORE
+            | Self::FIRE_SPECIAL;
         self.switches |= older.switches & triggers;
         self
     }
@@ -173,12 +199,15 @@ impl Motion {
 pub struct Condition {
     /// Integrity and fire of each module, in 1/255.
     modules: Vec<(u8, u8)>,
-    crew: Vec<(Role, Health)>,
+    crew: Vec<Hand>,
     pdcs: Vec<u32>,
     railguns: Vec<f32>,
     tubes: Vec<f32>,
-    slugs: u32,
-    torpedoes: u32,
+    slugs: Vec<(Slug, u32)>,
+    torpedoes: Vec<(Missile, u32)>,
+    /// Rounds and cooldown of each special mount.
+    gadgets: Vec<(u32, f32)>,
+    berth: Option<Berth>,
     decoys: u32,
     delta_v: f32,
     heat: f32,
@@ -195,6 +224,13 @@ pub struct Condition {
     tally: Tally,
 }
 
+/// One person aboard: what they do, how they are, where they are going and where they stand,
+/// in tenths of a metre.
+type Hand = (Role, Health, Option<u16>, [i16; 3]);
+
+/// Longest list of munitions a copy accepts.
+const MOST_LOTS: usize = 8;
+
 /// Rounds up, so a part hanging by a thread does not arrive destroyed.
 fn squeeze(share: f64) -> u8 {
     (share.clamp(0.0, 1.0) * 255.0).ceil() as u8
@@ -209,7 +245,15 @@ impl Condition {
                 .iter()
                 .map(|module| (squeeze(module.integrity), squeeze(module.fire)))
                 .collect(),
-            crew: ship.crew.iter().map(|c| (c.role, c.health)).collect(),
+            crew: ship
+                .crew
+                .iter()
+                .map(|c| {
+                    let job = c.job.and_then(|job| u16::try_from(job).ok());
+                    let at = (c.position * 10.0).to_array().map(|axis| axis as i16);
+                    (c.role, c.health, job, at)
+                })
+                .collect(),
             pdcs: ship.pdcs.iter().map(|pdc| pdc.ammo).collect(),
             railguns: ship
                 .railguns
@@ -217,8 +261,14 @@ impl Condition {
                 .map(|gun| gun.cooldown as f32)
                 .collect(),
             tubes: ship.tubes.iter().map(|tube| *tube as f32).collect(),
-            slugs: ship.slugs,
-            torpedoes: ship.torpedoes,
+            slugs: ship.slugs.lots.clone(),
+            torpedoes: ship.torpedoes.lots.clone(),
+            gadgets: ship
+                .gadgets
+                .iter()
+                .map(|gadget| (gadget.rounds, gadget.cooldown as f32))
+                .collect(),
+            berth: ship.berth,
             decoys: ship.decoys,
             delta_v: ship.delta_v as f32,
             heat: ship.heat as f32,
@@ -236,13 +286,21 @@ impl Condition {
         }
     }
 
-    fn write(&self, ship: &mut Ship) {
+    /// `ships` is how many there are here: a berth may only name one of them.
+    fn write(&self, ship: &mut Ship, ships: usize) {
         for (module, (integrity, fire)) in ship.modules.iter_mut().zip(&self.modules) {
             module.integrity = f64::from(*integrity) / 255.0;
             module.fire = f64::from(*fire) / 255.0;
         }
-        for (member, (role, health)) in ship.crew.iter_mut().zip(&self.crew) {
+        let parts = ship.modules.len();
+        for (member, (role, health, job, at)) in ship.crew.iter_mut().zip(&self.crew) {
             (member.role, member.health) = (*role, *health);
+            member.job = job.map(usize::from).filter(|job| *job < parts);
+            let place = DVec3::from(at.map(|axis| f64::from(axis) / 10.0));
+            // Small differences are only the walk since the report was written.
+            if member.position.distance(place) > 2.5 {
+                member.position = place;
+            }
         }
         for (pdc, ammo) in ship.pdcs.iter_mut().zip(&self.pdcs) {
             pdc.ammo = *ammo;
@@ -253,8 +311,21 @@ impl Condition {
         for (tube, cooldown) in ship.tubes.iter_mut().zip(&self.tubes) {
             *tube = f64::from(*cooldown);
         }
-        ship.slugs = self.slugs;
-        ship.torpedoes = self.torpedoes;
+        ship.slugs.lots = self.slugs.iter().take(MOST_LOTS).copied().collect();
+        ship.torpedoes.lots = self.torpedoes.iter().take(MOST_LOTS).copied().collect();
+        for (gadget, (rounds, cooldown)) in ship.gadgets.iter_mut().zip(&self.gadgets) {
+            (gadget.rounds, gadget.cooldown) = (*rounds, f64::from(*cooldown).clamp(0.0, 60.0));
+        }
+        // Craft stay craft and ships stay ships; only where they are changes.
+        if let (Some(mine), Some(theirs)) = (&mut ship.berth, self.berth)
+            && theirs.carrier.0 < ships
+        {
+            *mine = Berth {
+                flight: theirs.flight % 2,
+                turnaround: theirs.turnaround.clamp(0.0, 600.0),
+                ..theirs
+            };
+        }
         ship.decoys = self.decoys;
         ship.delta_v = f64::from(self.delta_v);
         ship.heat = f64::from(self.heat);
@@ -302,6 +373,8 @@ pub struct Newcomer {
     pub name: String,
     pub team: u8,
     pub pos: DVec3,
+    /// For craft that came with a carrier.
+    pub berth: Option<Berth>,
 }
 
 impl Newcomer {
@@ -311,11 +384,13 @@ impl Newcomer {
             name: ship.name.clone(),
             team: ship.team,
             pos: ship.pos,
+            berth: ship.berth,
         }
     }
 
-    pub fn is_sound(&self) -> bool {
-        self.pos.is_finite()
+    /// `ships` is how many there are before it: a carrier always comes before its craft.
+    pub fn is_sound(&self, ships: usize) -> bool {
+        self.pos.is_finite() && self.berth.is_none_or(|berth| berth.carrier.0 < ships)
     }
 }
 
@@ -373,6 +448,7 @@ impl Battle {
         for ship in &mut self.ships {
             ship.coast(DT);
         }
+        self.step_hangars();
         self.step_collisions();
         self.step_decoys();
         let mut torpedoes = std::mem::take(&mut self.torpedoes);
@@ -382,9 +458,10 @@ impl Battle {
         self.torpedoes = torpedoes;
         self.step_rounds();
         for index in 0..self.ships.len() {
-            if !self.ships[index].destroyed && !self.ships[index].withdrawn {
+            if !self.ships[index].destroyed && self.ships[index].is_present() {
                 self.aim_pdcs(index);
                 self.fire_railguns(index);
+                self.step_special(index);
             }
         }
     }
@@ -409,8 +486,8 @@ impl Battle {
             // Guns we fired after the report was written are not loaded, whatever it says.
             let ahead = self.replica == Some(*id)
                 && (self.unconfirmed_shots > 0 || report.tick < self.guns_ahead);
-            let guns = ahead.then(|| (ship.railguns.clone(), ship.slugs));
-            condition.write(ship);
+            let guns = ahead.then(|| (ship.railguns.clone(), ship.slugs.clone()));
+            condition.write(ship, count);
             if let Some((railguns, slugs)) = guns {
                 (ship.railguns, ship.slugs) = (railguns, slugs);
             } else {
@@ -478,20 +555,27 @@ impl Battle {
         self.torpedoes = current;
     }
 
+    /// Adds a ship the original already has. False when it makes no sense here.
+    pub fn welcome(&mut self, newcomer: Newcomer) -> bool {
+        let sound = newcomer.is_sound(self.ships.len()) && self.ships.len() < MAX_ROSTER;
+        if sound {
+            let id = self.add_ship(
+                newcomer.class,
+                newcomer.name,
+                newcomer.team,
+                newcomer.pos,
+                None,
+            );
+            self.ships[id.0].berth = newcomer.berth;
+        }
+        sound
+    }
+
     /// Applies news that left the original at `tick`. Returns the event to show, if any.
     pub fn hear(&mut self, news: News, tick: u64) -> Option<Event> {
         match news {
             News::Joined(newcomer) => {
-                if !newcomer.is_sound() || self.ships.len() >= MAX_ROSTER {
-                    return None;
-                }
-                self.add_ship(
-                    newcomer.class,
-                    newcomer.name,
-                    newcomer.team,
-                    newcomer.pos,
-                    None,
-                );
+                self.welcome(newcomer);
                 None
             }
             News::Shot {
@@ -563,6 +647,7 @@ impl Battle {
         self.rounds.push(Round {
             id: self.next_round,
             weapon: Weapon::Slug,
+            slug: Slug::Dart,
             owner,
             team: self.ships[owner.0].team,
             pos,
@@ -605,7 +690,11 @@ impl Event {
                 .is_some_and(|ship| module < ship.modules.len())
         };
         match self {
-            Self::RailFired { .. } => false,
+            // Copies pull their own triggers.
+            Self::RailFired { .. } | Self::SpecialFired { .. } => false,
+            Self::CraftLaunched { ship, craft } | Self::CraftLanded { ship, craft } => {
+                known(ship) && known(craft)
+            }
             Self::TorpedoLaunched { ship, target } => known(ship) && known(target),
             Self::Impact { ship, by, impact } => {
                 known(by)

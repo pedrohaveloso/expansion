@@ -28,20 +28,6 @@ impl Faction {
         }
     }
 
-    pub fn description(self) -> &'static str {
-        match self {
-            Self::Earth => {
-                "Terra e Lua. Cascos largos, escudo de proa espesso e muita defesa de ponto."
-            }
-            Self::Venus => {
-                "Cidades aerostáticas de Vênus. Naves esguias, rápidas e com o melhor canhão."
-            }
-            Self::Saturn => {
-                "Luas e estaleiros de Saturno. Treliça e tanques à mostra, porões cheios de mísseis."
-            }
-        }
-    }
-
     pub fn ship_names(self) -> &'static [&'static str] {
         match self {
             Self::Earth => &[
@@ -84,7 +70,7 @@ impl Faction {
     }
 }
 
-/// What a line of development is after. Every nation has all five.
+/// What a line of development is after. Every nation has all of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Branch {
     Escort,
@@ -92,10 +78,21 @@ pub enum Branch {
     Missiles,
     Line,
     Assault,
+    Carrier,
 }
 
 impl Branch {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
+        Self::Escort,
+        Self::Gunnery,
+        Self::Missiles,
+        Self::Line,
+        Self::Assault,
+        Self::Carrier,
+    ];
+
+    /// The ones with a ship at every rank. Carriers only come at the end.
+    pub const LINES: [Self; 5] = [
         Self::Escort,
         Self::Gunnery,
         Self::Missiles,
@@ -110,18 +107,7 @@ impl Branch {
             Self::Missiles => "Mísseis",
             Self::Line => "Linha",
             Self::Assault => "Assalto",
-        }
-    }
-
-    pub fn description(self) -> &'static str {
-        match self {
-            Self::Escort => {
-                "Rápidas e cheias de canhões de defesa. Abatem mísseis e protegem as outras."
-            }
-            Self::Gunnery => "A nave é um canhão. Railguns melhores e mais munição, pouca defesa.",
-            Self::Missiles => "Paióis fundos e muitos tubos. Vencem de longe e sofrem de perto.",
-            Self::Line => "O meio-termo: um pouco de tudo, sem um ponto fraco evidente.",
-            Self::Assault => "Blindagem e canhões pesados. Lentas, feitas para chegar perto.",
+            Self::Carrier => "Porta-naves",
         }
     }
 }
@@ -129,29 +115,40 @@ impl Branch {
 /// Classes along each line of development.
 pub const RANKS: usize = 8;
 const CLASSES: usize = 3 * 5 * RANKS;
+/// Carriers of each nation, one for each of the last ranks.
+const DECKS: usize = 2;
 
 /// Declares the classes in the order of the trees: nation, line and rank all follow from it.
 /// The identifier is what saves keep and must not change; the name shown beside it may.
 macro_rules! fleet {
-    ($([$([$($class:ident $name:literal,)+])+])+; $($extra:ident $label:literal,)+) => {
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+    (
+        $([$([$($class:ident $name:literal,)+])+])+;
+        $([$($deck:ident $title:literal,)+])+;
+        $($extra:ident $label:literal,)+
+    ) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
         pub enum ShipClass {
             $($($($class,)+)+)+
+            $($($deck,)+)+
             $($extra,)+
         }
 
         impl ShipClass {
             /// Everything on the trees.
-            pub const ALL: [Self; CLASSES] = [$($($(Self::$class,)+)+)+];
+            pub const ALL: [Self; CLASSES + 3 * DECKS] =
+                [$($($(Self::$class,)+)+)+ $($(Self::$deck,)+)+];
 
-            /// The trees plus the ships only missions use.
-            pub const EVERY: [Self; CLASSES + 2] = [$($($(Self::$class,)+)+)+ $(Self::$extra,)+];
+            /// The trees plus the craft carriers launch and the ships only missions use.
+            pub const EVERY: [Self; CLASSES + 3 * DECKS + 5] =
+                [$($($(Self::$class,)+)+)+ $($(Self::$deck,)+)+ $(Self::$extra,)+];
 
             const TREES: [[[Self; RANKS]; 5]; 3] = [$([$([$(Self::$class,)+],)+],)+];
+            const CARRIERS: [[Self; DECKS]; 3] = [$([$(Self::$deck,)+],)+];
 
             pub fn name(self) -> &'static str {
                 match self {
                     $($($(Self::$class => $name,)+)+)+
+                    $($(Self::$deck => $title,)+)+
                     $(Self::$extra => $label,)+
                 }
             }
@@ -159,7 +156,7 @@ macro_rules! fleet {
     };
 }
 
-// One row per line, in the order of `Branch::ALL`, from the first rank to the last.
+// One row per line, in the order of `Branch::LINES`, from the first rank to the last.
 fleet! {
     [
         [Bering "Bering", Dover "Dover", Skagerrak "Escagerraque", Cook "Cook", Hormuz "Ormuz", Malacca "Málaca", Sunda "Sunda", Tasman "Tasmânia",]
@@ -183,6 +180,14 @@ fleet! {
         [Loge "Loge", Hati "Hati", Mimas "Mimas", Skoll "Skoll", Bestla "Bestla", Bergelmir "Bergelmir", Thrymr "Thrymr", Aegir "Aegir",]
     ]
     ;
+    [Labrador "Labrador", Mediterranean "Mediterrâneo",]
+    [Juno "Juno", Vesta "Vesta",]
+    [Farbauti "Farbauti", Hyrrokkin "Hyrrokkin",]
+    ;
+    // What flies from their decks.
+    Petrel "Petrel",
+    Harpy "Harpia",
+    Tick "Carrapato",
     // An unarmed ore carrier, and an armed depot that turns but does not travel.
     Hauler "Reia",
     Depot "Febe",
@@ -191,7 +196,10 @@ fleet! {
 impl ShipClass {
     pub fn faction(self) -> Faction {
         match self {
-            Self::Hauler | Self::Depot => Faction::Saturn,
+            Self::Hauler | Self::Depot | Self::Tick => Faction::Saturn,
+            Self::Petrel => Faction::Earth,
+            Self::Harpy => Faction::Venus,
+            _ if self.is_carrier() => Faction::ALL[(self as usize - CLASSES) / DECKS],
             _ => Faction::ALL[self as usize / (5 * RANKS)],
         }
     }
@@ -200,27 +208,45 @@ impl ShipClass {
     pub fn branch(self) -> Branch {
         match self {
             Self::Hauler | Self::Depot => Branch::Line,
-            _ => Branch::ALL[self as usize / RANKS % 5],
+            Self::Petrel | Self::Harpy | Self::Tick => Branch::Escort,
+            _ if self.is_carrier() => Branch::Carrier,
+            _ => Branch::LINES[self as usize / RANKS % 5],
         }
     }
 
     /// Place along its line, from 1.
     pub fn rank(self) -> usize {
         match self {
+            Self::Petrel | Self::Harpy | Self::Tick => 1,
             Self::Hauler => 3,
             Self::Depot => RANKS,
+            _ if self.is_carrier() => RANKS - DECKS + (self as usize - CLASSES) % DECKS + 1,
             _ => self as usize % RANKS + 1,
         }
     }
 
-    /// The five lines of a nation.
+    pub fn is_carrier(self) -> bool {
+        (CLASSES..CLASSES + 3 * DECKS).contains(&(self as usize))
+    }
+
+    /// Small craft that live in the hangar of a carrier.
+    pub fn is_craft(self) -> bool {
+        matches!(self, Self::Petrel | Self::Harpy | Self::Tick)
+    }
+
+    /// The five full lines of a nation.
     pub fn tree(faction: Faction) -> &'static [[Self; RANKS]; 5] {
         &Self::TREES[faction as usize]
     }
 
     /// Every class of a nation on its tree.
     pub fn of(faction: Faction) -> impl Iterator<Item = Self> + Clone {
-        Self::tree(faction).iter().flatten().copied()
+        let carriers = Self::CARRIERS[faction as usize].iter();
+        Self::tree(faction)
+            .iter()
+            .flatten()
+            .chain(carriers)
+            .copied()
     }
 
     /// Backbone of a faction's fleet: light, second light or medium, heavy and capital.
@@ -262,6 +288,9 @@ pub enum ModuleKind {
     Pdc,
     Railgun,
     Tube,
+    /// Mount of a special weapon.
+    Special,
+    Hangar,
 }
 
 impl ModuleKind {
@@ -280,13 +309,15 @@ impl ModuleKind {
             Self::Pdc => "Canhão de defesa",
             Self::Railgun => "Railgun",
             Self::Tube => "Tubo de míssil",
+            Self::Special => "Arma especial",
+            Self::Hangar => "Hangar",
         }
     }
 
     /// Grammatical gender of `name`, for messages that agree with it.
     pub fn is_feminine(self) -> bool {
         match self {
-            Self::Bridge | Self::Railgun => true,
+            Self::Bridge | Self::Railgun | Self::Special => true,
             Self::Engineering
             | Self::Quarters
             | Self::Reactor
@@ -297,7 +328,8 @@ impl ModuleKind {
             | Self::Thrusters
             | Self::Radiator
             | Self::Pdc
-            | Self::Tube => false,
+            | Self::Tube
+            | Self::Hangar => false,
         }
     }
 
@@ -315,7 +347,9 @@ impl ModuleKind {
             | Self::Radiator
             | Self::Pdc
             | Self::Railgun
-            | Self::Tube => false,
+            | Self::Tube
+            | Self::Special
+            | Self::Hangar => false,
         }
     }
 
@@ -328,10 +362,11 @@ impl ModuleKind {
             Self::Tank => 30.0,
             Self::Magazine => 32.0,
             Self::Sensors | Self::Thrusters => 10.0,
-            Self::Radiator => 14.0,
+            Self::Radiator | Self::Special => 14.0,
             Self::Pdc => 11.0,
             Self::Railgun => 26.0,
             Self::Tube => 16.0,
+            Self::Hangar => 48.0,
         }
     }
 
@@ -341,15 +376,22 @@ impl ModuleKind {
             Self::Reactor | Self::Drive => 40.0,
             Self::Railgun | Self::Magazine | Self::Tube => 25.0,
             Self::Tank => 14.0,
-            Self::Pdc | Self::Thrusters | Self::Sensors => 12.0,
-            Self::Bridge | Self::Engineering | Self::Quarters | Self::Radiator => 6.0,
+            Self::Pdc | Self::Special | Self::Thrusters | Self::Sensors => 12.0,
+            Self::Bridge | Self::Engineering | Self::Quarters | Self::Radiator | Self::Hangar => {
+                6.0
+            }
         }
     }
 
     /// Mounted outside the armour: hit directly, and lost for good once destroyed.
     pub fn is_external(self) -> bool {
         match self {
-            Self::Radiator | Self::Pdc | Self::Sensors | Self::Thrusters | Self::Drive => true,
+            Self::Radiator
+            | Self::Pdc
+            | Self::Special
+            | Self::Sensors
+            | Self::Thrusters
+            | Self::Drive => true,
             Self::Bridge
             | Self::Engineering
             | Self::Quarters
@@ -357,7 +399,8 @@ impl ModuleKind {
             | Self::Tank
             | Self::Magazine
             | Self::Railgun
-            | Self::Tube => false,
+            | Self::Tube
+            | Self::Hangar => false,
         }
     }
 }
@@ -467,6 +510,18 @@ pub struct ShipSpec {
     pub pdcs: Vec<Mount>,
     pub railguns: Vec<Mount>,
     pub tubes: Vec<Mount>,
+    /// Mounts of `arms.special`.
+    pub specials: Vec<Mount>,
+    /// Hangar doors, and what waits behind them.
+    pub bays: Vec<Mount>,
+    pub wing: Option<Wing>,
+}
+
+/// Craft a carrier brings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Wing {
+    pub class: ShipClass,
+    pub count: usize,
 }
 
 impl ShipSpec {
@@ -511,7 +566,9 @@ impl ShipSpec {
     /// Barrels that point into their own hull hold their fire.
     pub fn is_in_the_way(&self, mount: &Mount, dir: DVec3) -> bool {
         // From just outside the mount, or from the pivot of a turret, to the far side.
-        let from = if mount.is_turret() && mount.reach > 4.0 {
+        let from = if self.modules[mount.module].kind == ModuleKind::Special {
+            mount.position + mount.axis * 0.95 * mount.scale
+        } else if mount.is_turret() && mount.reach > 4.0 {
             mount.position
         } else {
             mount.position + mount.axis * 1.2 + dir * 1.4
@@ -529,7 +586,12 @@ impl ShipSpec {
                     module.kind,
                     ModuleKind::Tank | ModuleKind::Drive | ModuleKind::Radiator
                 );
-                solid && index != mount.module && blocks(&module.shape)
+                let shape = if module.kind == ModuleKind::Radiator {
+                    with_booms(&module.shape)
+                } else {
+                    module.shape
+                };
+                solid && index != mount.module && blocks(&shape)
             })
     }
 
@@ -545,6 +607,17 @@ impl ShipSpec {
 /// Drawings of every class, made once.
 static DRAWINGS: LazyLock<Vec<ShipSpec>> =
     LazyLock::new(|| ShipClass::EVERY.into_iter().map(yards::draw).collect());
+
+/// A radiator together with the booms that hold it, which reach from its inner edge to the
+/// hull.
+fn with_booms(panel: &Box3) -> Box3 {
+    const REACH: f64 = 2.4;
+    let mut whole = *panel;
+    let across = usize::from(panel.half.x < panel.half.y);
+    whole.half[across] += REACH / 2.0;
+    whole.center[across] -= REACH / 2.0 * panel.center[across].signum();
+    whole
+}
 
 pub fn spec(class: ShipClass) -> &'static ShipSpec {
     &DRAWINGS[class as usize]

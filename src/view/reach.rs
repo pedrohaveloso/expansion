@@ -14,6 +14,10 @@ const WIDTH: f32 = 340.0;
 #[derive(Component)]
 struct Band;
 
+/// The missile the band is about.
+#[derive(Component)]
+struct Picture;
+
 #[derive(Component, Clone, Copy)]
 enum Part {
     Sure,
@@ -42,7 +46,7 @@ impl Plugin for ReachPlugin {
 pub fn current(game: &Game) -> Option<Reach> {
     let me = game.me();
     let target = game.battle.ship(game.target?);
-    let armed = me.torpedoes > 0 && me.output(ModuleKind::Tube) > 0.0;
+    let armed = me.torpedoes.total() > 0 && me.output(ModuleKind::Tube) > 0.0;
     (armed && target.team != me.team && target.is_effective()).then(|| missile_reach(me, target))
 }
 
@@ -94,7 +98,7 @@ pub fn spawn_band(panel: &mut ChildSpawnerCommands, f: &Style, missile: Missile)
                 ..row(10.0)
             })
             .with_children(|line| {
-                line.spawn(f.missile(missile, 120.0));
+                line.spawn((Picture, f.missile(missile, 120.0)));
                 line.spawn((f.bold("", 17.0, GOOD), Line::Advice));
             });
             band.spawn((
@@ -117,6 +121,8 @@ pub fn spawn_band(panel: &mut ChildSpawnerCommands, f: &Style, missile: Missile)
 
 fn update(
     game: Res<Game>,
+    style: Res<Style>,
+    mut picture: Single<&mut ImageNode, With<Picture>>,
     mut band: Single<&mut Node, (With<Band>, Without<Part>)>,
     mut parts: Query<(&Part, &mut Node), Without<Band>>,
     mut lines: Query<(&Line, &mut Text, &mut TextColor)>,
@@ -133,6 +139,10 @@ fn update(
     let Some(reach) = reach else {
         return;
     };
+    let (wanted, _) = style.missile(game.me().missile(), 1.0);
+    if picture.image != wanted.image {
+        picture.image = wanted.image;
+    }
     // The band always holds both the whole reach and the target.
     let full = reach.most.max(reach.distance) * 1.08;
     let along = |metres: f64| (metres / full) as f32 * WIDTH;

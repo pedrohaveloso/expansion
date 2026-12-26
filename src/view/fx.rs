@@ -6,6 +6,7 @@ use super::hulls::{pod_nozzles, pod_scale};
 use super::noise::hash;
 use super::ships::{Scars, ShipView, Shipyard, add_scar};
 use super::world::{BEACON_LAYER, Palette, SpriteBatch};
+use crate::sim::arms::{Method, Missile};
 use crate::sim::damage::{Impact, Outcome, Weapon};
 use crate::sim::ship::{Core, Ship};
 use crate::sim::spec::{Faction, ModuleKind};
@@ -308,6 +309,89 @@ fn react(
                     }
                 }
             }
+            Event::SpecialFired { ship, gun } => {
+                let shooter = game.battle.ship(*ship);
+                let Some(weapon) = shooter.spec.arms.special else {
+                    continue;
+                };
+                let mount = shooter.spec.specials[*gun];
+                let aim = shooter.gadgets[*gun].aim;
+                let muzzle = mount.position + mount.axis * 0.9 * mount.scale + aim * mount.reach;
+                let muzzle = game.on_screen(shooter.to_world(muzzle), shooter.vel);
+                let dir = shooter.rot * aim;
+                let fire = Vec3::new(1.0, 0.68, 0.34);
+                match weapon.spec().method {
+                    Method::Howitzer => {
+                        fx.puff(
+                            muzzle,
+                            shooter.vel,
+                            [11.0, 3.0],
+                            0.14,
+                            fire * 16.0,
+                            Look::Glow,
+                        );
+                        fx.sparks(muzzle, shooter.vel, dir, 12, 130.0, fire * 6.0);
+                        for _ in 0..5 {
+                            let push = dir * 45.0 + fx.direction() * 12.0;
+                            let smoke = Vec3::splat(0.42);
+                            fx.puff(
+                                muzzle,
+                                shooter.vel + push,
+                                [1.0, 9.0],
+                                0.9,
+                                smoke,
+                                Look::Smoke,
+                            );
+                        }
+                        if *ship == game.player {
+                            shake.add(0.5);
+                        }
+                    }
+                    Method::Rockets => {
+                        fx.puff(
+                            muzzle,
+                            shooter.vel,
+                            [3.4, 1.0],
+                            0.12,
+                            fire * 9.0,
+                            Look::Glow,
+                        );
+                        let push = shooter.vel - dir * 30.0;
+                        let smoke = Vec3::new(0.62, 0.60, 0.58);
+                        fx.puff(muzzle, push, [0.6, 5.0], 0.8, smoke, Look::Smoke);
+                        if *ship == game.player {
+                            shake.add(0.08);
+                        }
+                    }
+                    Method::Mines(_) => {
+                        let gas = Vec3::splat(0.5);
+                        fx.puff(
+                            muzzle,
+                            shooter.vel + dir * 12.0,
+                            [0.6, 4.0],
+                            0.9,
+                            gas,
+                            Look::Smoke,
+                        );
+                    }
+                    Method::Laser => {}
+                }
+            }
+            Event::CraftLaunched { craft, .. } => {
+                let ship = game.battle.ship(*craft);
+                for _ in 0..7 {
+                    let push = fx.direction() * 9.0 - ship.forward() * 8.0;
+                    let steam = Vec3::splat(0.55);
+                    fx.puff(
+                        ship.pos,
+                        ship.vel + push,
+                        [0.8, 6.0],
+                        1.2,
+                        steam,
+                        Look::Smoke,
+                    );
+                }
+            }
             Event::TorpedoKilled { pos, vel } => {
                 fx.explosion(game.on_screen(*pos, *vel), *vel, 7.0);
             }
@@ -331,7 +415,10 @@ fn react(
                 );
                 if *ship == game.player {
                     shake.add(match impact.weapon {
+                        Weapon::Laser => 0.0,
                         Weapon::Pdc | Weapon::Fragment => 0.05,
+                        Weapon::Rocket => 0.35,
+                        Weapon::Shell => 0.7,
                         Weapon::Slug => 1.3,
                         Weapon::Torpedo => 1.8,
                     });
@@ -376,7 +463,10 @@ fn react(
             Event::RockHit { pos, weapon } => {
                 let (count, speed, size) = match weapon {
                     Weapon::Slug => (60, 260.0, 26.0),
-                    Weapon::Pdc | Weapon::Torpedo | Weapon::Fragment => (2, 60.0, 3.0),
+                    Weapon::Shell | Weapon::Rocket => (24, 150.0, 12.0),
+                    Weapon::Pdc | Weapon::Torpedo | Weapon::Fragment | Weapon::Laser => {
+                        (2, 60.0, 3.0)
+                    }
                 };
                 let still = DVec3::ZERO;
                 fx.sparks(
@@ -417,7 +507,8 @@ fn react(
                     shake.add((*speed as f32 / 40.0).clamp(0.4, 2.6));
                 }
             }
-            Event::Defeated { .. }
+            Event::CraftLanded { .. }
+            | Event::Defeated { .. }
             | Event::Reinforcements { .. }
             | Event::Wave { .. }
             | Event::DecoyDropped { .. }
@@ -457,6 +548,9 @@ fn show_impact(
     let (count, speed, size) = match impact.weapon {
         Weapon::Pdc => (4, 90.0, 0.42),
         Weapon::Fragment => (3, 60.0, 0.35),
+        Weapon::Laser => (2, 40.0, 0.7),
+        Weapon::Rocket => (26, 220.0, 1.6),
+        Weapon::Shell => (40, 260.0, 2.4),
         Weapon::Slug => (70, 420.0, 1.9),
         Weapon::Torpedo => (90, 320.0, 5.5),
     };
@@ -479,6 +573,9 @@ fn show_impact(
         hot * 2.0,
         Look::Glow,
     );
+    if matches!(impact.weapon, Weapon::Rocket | Weapon::Shell) {
+        fx.explosion(world, ship.vel, size * 1.6);
+    }
     if let Some(entity) = entity {
         add_scar(commands, yard, palette, scars, entity, point, normal, size);
     }
@@ -499,7 +596,7 @@ fn show_impact(
                 size * 1.35,
             );
         }
-        if impact.weapon != Weapon::Pdc {
+        if !matches!(impact.weapon, Weapon::Pdc | Weapon::Laser) {
             fx.leaks.push(Leak {
                 ship: id,
                 point: point.as_dvec3(),
@@ -583,7 +680,7 @@ fn simulate(game: Res<Game>, mut fx: ResMut<Fx>) {
         }
         fx.leaks.push(leak);
     }
-    for ship in &game.battle.ships {
+    for ship in game.battle.ships.iter().filter(|ship| ship.is_present()) {
         // Fires glow through the holes; a failing core arcs along the stern.
         if let Core::Breaching(_) = ship.core
             && !ship.destroyed
@@ -622,6 +719,22 @@ fn simulate(game: Res<Game>, mut fx: ResMut<Fx>) {
         if let Some(slug) = slug {
             trail.head = game.blend(slug.prev_pos, slug.pos);
             trail.age = trail.age.min(0.15);
+        }
+    }
+    for round in &game.battle.rounds {
+        // Rockets burn for the first second of their flight.
+        if round.weapon == Weapon::Rocket && round.age < 1.0 && fx.roll() < dt * 30.0 {
+            let smoke = Vec3::new(0.60, 0.58, 0.56);
+            let owner = game.battle.ship(round.owner).vel;
+            let drift = owner.lerp(round.vel, 0.25);
+            fx.puff(
+                game.on_screen(round.pos, round.vel),
+                drift,
+                [0.7, 3.4],
+                0.8,
+                smoke,
+                Look::Smoke,
+            );
         }
     }
     for torpedo in game.battle.torpedoes.iter().filter(|t| t.is_burning()) {
@@ -704,6 +817,14 @@ fn tracer_color(faction: Faction) -> Vec3 {
     }
 }
 
+fn laser_color(faction: Faction) -> Vec3 {
+    match faction {
+        Faction::Earth => Vec3::new(0.35, 0.72, 1.0),
+        Faction::Venus => Vec3::new(0.86, 0.42, 1.0),
+        Faction::Saturn => Vec3::new(0.40, 1.0, 0.80),
+    }
+}
+
 fn draw(
     game: Option<Res<Game>>,
     screen: Res<State<Screen>>,
@@ -764,12 +885,32 @@ fn draw(
                     0.5,
                     Vec3::new(0.7, 0.88, 1.0) * 22.0,
                 ),
-                Weapon::Pdc | Weapon::Torpedo | Weapon::Fragment => {
+                Weapon::Shell => {
+                    let tint = Vec3::new(1.0, 0.58, 0.22) * 14.0;
+                    line(head - motion * flown.min(0.010), head, 0.42, tint);
+                }
+                Weapon::Rocket => {
+                    let glow = if round.age < 1.0 { 12.0 } else { 2.5 };
+                    let tint = Vec3::new(1.0, 0.70, 0.40) * glow;
+                    line(head - motion * flown.min(0.008), head, 0.24, tint);
+                }
+                Weapon::Pdc | Weapon::Torpedo | Weapon::Fragment | Weapon::Laser => {
                     let fade = (round.life as f32 * 1.6).min(1.0);
                     let tint = tracer_color(owner.spec.faction) * 6.5 * fade;
                     line(head - motion * flown.min(0.013), head, 0.13, tint);
                 }
             }
+        }
+        for beam in &game.battle.beams {
+            // Nobody sees a laser cross empty space; what shows is dust and vapour around
+            // the ship, and the spot it burns. The faint line is there for the crew.
+            let from = game.place(game.on_screen(beam.from, beam.drift[0]));
+            let to = game.place(game.on_screen(beam.to, beam.drift[1]));
+            let tint = laser_color(game.battle.ship(beam.ship).spec.faction);
+            let near = from + (to - from).normalize_or_zero() * from.distance(to).min(260.0);
+            line(from, near, 0.16, tint * 2.6);
+            line(near, to, 0.05, tint * 0.8);
+            line(to - Vec3::Y * 0.01, to + Vec3::Y * 0.01, 1.8, tint * 22.0);
         }
         for trail in &fx.trails {
             let fade = (1.0 - trail.age / 1.1).powi(3);
@@ -840,12 +981,25 @@ fn draw(
                 lamp(tail, 10.0, 14.0, hot * 0.7);
             }
         }
+        for beam in &game.battle.beams {
+            let at = game.place(game.on_screen(beam.to, beam.drift[1]));
+            let tint = laser_color(game.battle.ship(beam.ship).spec.faction);
+            lamp(at, 2.4, 5.0, tint * 12.0);
+        }
+        for mine in game.battle.torpedoes.iter().filter(|t| t.is_waiting()) {
+            // Ours blink for us; theirs are dark until they jump.
+            let ours = mine.team == game.watched().team && mine.model != Missile::Caravela;
+            if ours && (game.battle.time * 0.8 + mine.id as f64 * 0.37).fract() < 0.12 {
+                let at = game.place(game.blend(mine.prev_pos, mine.pos));
+                lamp(at, 1.0, 3.0, Vec3::new(0.3, 1.0, 0.6) * 6.0);
+            }
+        }
         for decoy in &game.battle.decoys {
             let at = game.place(game.blend(decoy.prev_pos, decoy.pos));
             let fade = (1.0 - decoy.age as f32 / 10.0).max(0.0);
             lamp(at, 3.0, 6.0, Vec3::new(1.0, 0.9, 0.7) * 14.0 * fade);
         }
-        for ship in &game.battle.ships {
+        for ship in game.battle.ships.iter().filter(|ship| ship.is_present()) {
             let transform = game.ship_transform(ship);
             let burn = ship.burn as f32;
             for drive in ship.spec.modules_of(ModuleKind::Drive) {

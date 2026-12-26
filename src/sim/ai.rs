@@ -1,8 +1,9 @@
 //! Automatic captain: holds a preferred range, burns, dodges, and shares the player's limits.
 
-use super::arms::Envelope;
+use super::arms::{Envelope, Method, Slug};
 use super::damage::Weapon;
-use super::math::Rng;
+use super::hangar::Sortie;
+use super::math::{G, Rng};
 use super::navigation;
 use super::ordnance::{missile_reach, rail_solution};
 use super::ship::{Controls, Core, PdcMode, Ship};
@@ -45,6 +46,8 @@ pub struct Pilot {
     salvo_left: f64,
     aim_error: DVec3,
     aim_left: f64,
+    /// Seconds until the next mine.
+    mine_wait: f64,
 }
 
 impl Pilot {
@@ -65,6 +68,7 @@ impl Pilot {
             salvo_left: 0.0,
             aim_error: DVec3::ZERO,
             aim_left: 0.0,
+            mine_wait: 0.0,
         }
     }
 
@@ -89,6 +93,25 @@ impl Pilot {
             ..Controls::default()
         };
         self.update_timers(me, dt, rng);
+        if let Some(berth) = me.berth {
+            if berth.docked {
+                return controls;
+            }
+            let carrier = battle.ship(berth.carrier);
+            let home = !carrier.destroyed && carrier.is_present();
+            let sortie = battle.errand(berth.carrier, berth.flight);
+            if home && (sortie == Sortie::Hold || me.is_spent()) {
+                return Self::go_home(battle, me, carrier, controls);
+            }
+            if me.is_spent() {
+                return self.flee(battle, me, controls);
+            }
+            self.order = match sortie {
+                Sortie::Strike(target) => Order::Focus(target),
+                Sortie::Escort(ward) => Order::Cover(ward),
+                Sortie::Hold => Order::Free,
+            };
+        }
         if let Core::Breaching(left) = me.core {
             controls.eject_core = left < 9.0 - 5.0 * self.skill;
         }
@@ -127,6 +150,8 @@ impl Pilot {
         };
         controls.target = Some(target);
         let enemy = battle.ship(target);
+        controls.missile = pick_missile(me, enemy);
+        controls.slug = pick_slug(me, enemy);
 
         let offset = enemy.pos - me.pos;
         let distance = offset.length();
@@ -144,8 +169,14 @@ impl Pilot {
             Branch::Line => 1.0,
             Branch::Gunnery => 1.15,
             Branch::Missiles => 1.1,
+            // The wing goes in its place.
+            Branch::Carrier => 1.7,
         };
-        let preferred = (me.spec.length * 52.0).clamp(2_600.0, 9_000.0) * habit;
+        let preferred = if me.berth.is_some() {
+            1_700.0
+        } else {
+            (me.spec.length * 52.0).clamp(2_600.0, 9_000.0) * habit
+        };
         let approach = ((distance - preferred) * 0.055).clamp(-220.0, 520.0);
         let tangent = (self.side - sight * self.side.dot(sight)).normalize_or(DVec3::Y);
         let mut wanted = sight * approach + tangent * 140.0;
@@ -170,7 +201,8 @@ impl Pilot {
         // Ships with a fixed gun must stop burning and face the enemy when it is loaded.
         let loaded = me.railguns.first().is_some_and(|gun| gun.cooldown < 1.6);
         let fixed = !me.spec.has_turrets() && me.output(ModuleKind::Railgun) > 0.0;
-        let gun_run = fixed && loaded && me.slugs > 0 && distance < 26_000.0 && error < 420.0;
+        let gun_run =
+            fixed && loaded && me.slugs.total() > 0 && distance < 26_000.0 && error < 420.0;
         self.burning = !gun_run && error > if self.burning { 35.0 } else { 130.0 };
 
         let aim = me.spec.railguns.first().and_then(|mount| {
@@ -233,7 +265,7 @@ impl Pilot {
                 Envelope::Marginal => rng.chance((1.0 - self.skill) * 0.01),
                 Envelope::Beyond => false,
             };
-        if self.salvo_wait <= 0.0 && in_reach && me.torpedoes > 0 {
+        if self.salvo_wait <= 0.0 && in_reach && me.torpedoes.total() > 0 {
             self.salvo_left = rng.range(4.0, 9.0);
             // Missile ships live by saturating the defence, and carry enough to insist.
             let haste = match me.spec.class.branch() {
@@ -243,6 +275,10 @@ impl Pilot {
             self.salvo_wait = (rng.range(28.0, 50.0) - 10.0 * self.skill) * haste;
         }
         controls.fire_torpedo = self.salvo_left > 0.0;
+        controls.fire_special = self.wants_special(me, enemy, distance, danger);
+        if me.spec.wing.is_some() {
+            controls.flights = deploy(battle, me, target, danger);
+        }
         controls.drop_decoy = danger < 3.0 + 3.0 * self.skill && threats.len() > 1;
         // Terrain beats everything: nothing else matters after hitting a rock.
         let clear = steer_clear(battle, me, controls.heading);
@@ -256,6 +292,66 @@ impl Pilot {
         }
         let exposed = danger < 6.0 || distance < 4000.0;
         controls.radiators_out = !exposed || me.heat > 0.75;
+        controls
+    }
+
+    /// Whether the special weapon is worth using now.
+    fn wants_special(&mut self, me: &Ship, enemy: &Ship, distance: f64, danger: f64) -> bool {
+        let Some(weapon) = me.spec.arms.special else {
+            return false;
+        };
+        if !me.has_special() {
+            return false;
+        }
+        let weapon = weapon.spec();
+        match weapon.method {
+            // Missiles first; hulls only while nothing is coming and there is heat to spare.
+            Method::Laser => danger > 12.0 && me.heat < 0.45 && distance < weapon.range * 0.7,
+            Method::Howitzer => distance < weapon.range * 0.85,
+            Method::Rockets => distance < weapon.range * (0.55 + 0.25 * self.skill),
+            Method::Mines(_) => {
+                // In front of somebody who is coming this way.
+                let closing = (me.vel - enemy.vel).dot(enemy.pos - me.pos) > 0.0;
+                let good = closing && (1_500.0..8_000.0).contains(&distance);
+                if good && self.mine_wait <= 0.0 {
+                    self.mine_wait = 14.0;
+                }
+                good && self.mine_wait > 13.8
+            }
+        }
+    }
+
+    /// Brings a craft back alongside, slow enough for the clamps.
+    fn go_home(battle: &Battle, me: &Ship, carrier: &Ship, mut controls: Controls) -> Controls {
+        let gap = carrier.pos - me.pos;
+        let distance = gap.length();
+        let clear = (distance - carrier.spec.radius).max(0.0);
+        // Never faster than what the drive can still take off on the way.
+        let brake = me.spec.cruise_g * G * 0.45;
+        let pace = (2.0 * brake * clear).sqrt().clamp(18.0, 520.0);
+        let mut way = gap / distance.max(1.0);
+        if clear > 900.0
+            && let Some(around) = battle.detour(me.pos, carrier.pos, me.spec.radius + 120.0)
+        {
+            way = (around - me.pos).normalize_or(way);
+        }
+        let correction = way * pace - (me.vel - carrier.vel);
+        let error = correction.length();
+        controls.heading = if error > 12.0 {
+            correction / error
+        } else {
+            carrier.forward()
+        };
+        let aligned = me.forward().dot(controls.heading) > 0.94;
+        controls.throttle = if aligned && error > 12.0 {
+            (error / 70.0).clamp(0.15, 1.0)
+        } else {
+            0.0
+        };
+        controls.strafe = (me.rot.inverse() * correction / 40.0).clamp_length_max(1.0);
+        controls.target = nearest_threat(battle, me);
+        let danger = battle.inbound(me.id).first().map_or(f64::INFINITY, |t| t.1);
+        controls.drop_decoy = danger < 3.0;
         controls
     }
 
@@ -281,12 +377,22 @@ impl Pilot {
             .first()
             .map_or(f64::INFINITY, |(_, t)| *t);
         controls.drop_decoy = danger < 5.0;
-        controls.fire_torpedo = me.torpedoes > 0
+        controls.fire_torpedo = me.torpedoes.total() > 0
             && self.salvo_wait <= 0.0
             && missile_reach(me, battle.ship(hunter)).envelope != Envelope::Beyond;
         if self.salvo_wait <= -3.0 {
             self.salvo_wait = 20.0;
         }
+        // Mines were made for whoever follows.
+        let mines = me
+            .spec
+            .arms
+            .special
+            .is_some_and(|weapon| matches!(weapon.spec().method, Method::Mines(_)));
+        if mines && self.mine_wait <= 0.0 {
+            self.mine_wait = 9.0;
+        }
+        controls.fire_special = mines && self.mine_wait > 8.8;
         controls
     }
 
@@ -295,6 +401,7 @@ impl Pilot {
         self.salvo_left -= dt;
         self.jink_left -= dt;
         self.aim_left -= dt;
+        self.mine_wait -= dt;
         if self.side == DVec3::ZERO {
             self.side = rng.direction();
             self.salvo_wait = rng.range(4.0, 14.0);
@@ -312,6 +419,78 @@ impl Pilot {
             self.aim_left = 0.7;
         }
     }
+}
+
+/// Missile for a target: the hardest hitter that gets there, and nothing heavy for craft.
+fn pick_missile(me: &Ship, enemy: &Ship) -> u8 {
+    let offset = enemy.pos - me.pos;
+    let distance = offset.length();
+    let closing = (me.vel - enemy.vel).dot(offset) / distance.max(1.0);
+    let small = enemy.spec.length < 30.0;
+    let worth = |lot: &(super::arms::Missile, u32)| {
+        let spec = lot.0.spec();
+        let load = spec.splits.map_or(1.0, |(_, count)| count as f64 * 0.6);
+        let punch = spec.penetration.sqrt() * (spec.damage + spec.fragments as f64) * load;
+        let near = if spec.reach(closing, 0.0) * 0.9 > distance {
+            1.0
+        } else {
+            0.05
+        };
+        let cost = if small {
+            spec.bulk * spec.bulk
+        } else {
+            spec.bulk
+        };
+        if lot.1 > 0 { punch * near / cost } else { -1.0 }
+    };
+    let lots = &me.torpedoes.lots;
+    (0..lots.len())
+        .max_by(|a, b| worth(&lots[*a]).total_cmp(&worth(&lots[*b])))
+        .unwrap_or(0) as u8
+}
+
+/// Slug for a target: rods against thick plate, splinters against thin, fire where there is
+/// air.
+fn pick_slug(me: &Ship, enemy: &Ship) -> u8 {
+    let plate = enemy
+        .spec
+        .hull
+        .iter()
+        .map(|volume| volume.armor_mm)
+        .fold(0.0, f64::max);
+    let bite = me.spec.arms.rail.spec().penetration;
+    let wish = if plate * 5.0 > bite {
+        Slug::Lance
+    } else if enemy.atmosphere > 0.3 {
+        Slug::Incendiary
+    } else if plate * 12.0 < bite {
+        Slug::Frangible
+    } else {
+        Slug::Dart
+    };
+    let place = |kind: Slug| {
+        me.slugs
+            .lots
+            .iter()
+            .position(|(other, count)| *other == kind && *count > 0)
+    };
+    place(wish).or_else(|| place(Slug::Dart)).unwrap_or(0) as u8
+}
+
+/// Orders of an automatic carrier: one flight on the target, the other wherever it is needed.
+fn deploy(battle: &Battle, me: &Ship, target: ShipId, danger: f64) -> [Sortie; 2] {
+    let raided = battle.ships.iter().any(|ship| {
+        ship.team != me.team
+            && ship.berth.is_some()
+            && ship.is_effective()
+            && ship.pos.distance(me.pos) < 9_000.0
+    });
+    let guard = if raided || danger < 8.0 {
+        Sortie::Escort(me.id)
+    } else {
+        Sortie::Strike(target)
+    };
+    [Sortie::Strike(target), guard]
 }
 
 /// Better crews go for what ends a fight; green ones shoot at the middle of the silhouette.
@@ -350,7 +529,8 @@ fn steer_clear(battle: &Battle, me: &Ship, heading: DVec3) -> DVec3 {
         return (sideways - along * sideways.dot(along)).normalize_or(heading);
     }
     for other in &battle.ships {
-        if other.id == me.id || other.withdrawn {
+        let family = me.berth.is_some() || other.berth.is_some();
+        if other.id == me.id || !other.is_present() || (family && other.team == me.team) {
             continue;
         }
         let offset = me.pos - other.pos;
@@ -394,6 +574,10 @@ fn pick_target(battle: &Battle, me: &Ship, current: Option<ShipId>) -> Option<Sh
         }
         if enemy.output(ModuleKind::Drive) <= 0.0 {
             cost *= 1.4;
+        }
+        // Craft are for the cannons; the big guns look for whoever sent them.
+        if enemy.berth.is_some() && me.berth.is_none() {
+            cost *= 3.0;
         }
         if best.is_none_or(|(other, _)| cost < other) {
             best = Some((cost, enemy.id));

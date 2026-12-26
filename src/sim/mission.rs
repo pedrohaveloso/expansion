@@ -100,9 +100,9 @@ impl Battle {
         let holds = |team: u8| {
             self.ships
                 .iter()
-                .any(|s| s.team == team && s.is_effective() && !wards.contains(&s.id))
+                .any(|s| s.team == team && s.holds_field() && !wards.contains(&s.id))
         };
-        let opposed = self.ships.iter().any(|s| s.team != 0 && s.is_effective())
+        let opposed = self.ships.iter().any(|s| s.team != 0 && s.holds_field())
             || self.director.reinforcements.iter().any(|r| r.team != 0);
         match &self.objective {
             Objective::Annihilate => self.last_side_standing(),
@@ -166,7 +166,7 @@ impl Battle {
         let present = self
             .ships
             .iter()
-            .filter(|s| s.is_effective())
+            .filter(|s| s.holds_field())
             .map(|s| s.team);
         for team in present.chain(coming) {
             match standing {
@@ -209,6 +209,7 @@ impl Battle {
             ship.vel = drift - away * 260.0;
             ship.safety = 6.0;
         }
+        self.man_hangars();
     }
 
     pub(super) fn step_director(&mut self) {
@@ -230,7 +231,7 @@ impl Battle {
         if self.objective != Objective::Endless {
             return;
         }
-        if self.ships.iter().any(|s| s.team != 0 && s.is_effective()) {
+        if self.ships.iter().any(|s| s.team != 0 && s.holds_field()) {
             self.director.calm = 0.0;
             return;
         }
@@ -304,7 +305,7 @@ impl Battle {
     pub(super) fn settle_accounts(&mut self) {
         for index in 0..self.ships.len() {
             let ship = &self.ships[index];
-            if ship.is_effective() || self.tallies[index].fate.is_some() {
+            if ship.is_effective() || ship.is_docked() || self.tallies[index].fate.is_some() {
                 continue;
             }
             let fate = ship.fate();
@@ -313,7 +314,8 @@ impl Battle {
             if let Some((killer, _)) = by
                 && self.ships[killer.0].team != self.ships[index].team
             {
-                self.tallies[killer.0].kills.push(ShipId(index));
+                let leader = self.leader(killer);
+                self.tallies[leader.0].kills.push(ShipId(index));
             }
             self.events.push(super::Event::Defeated {
                 ship: ShipId(index),

@@ -180,17 +180,19 @@ pub const LESSONS: [Lesson; 5] = [
     },
     Lesson {
         title: "Avarias",
-        about: "Ler o diagrama, priorizar reparos e controlar o calor.",
+        about: "Mandar os engenheiros aonde precisa e controlar o calor.",
         build: damage_control,
         steps: &[
             Step {
-                text: "Fomos atingidos. No diagrama à esquerda, amarelo é danificado e vermelho é crítico. Aperte N para priorizar motor e manobra.",
+                text: "Fomos atingidos. Aperte N para abrir o quadro de avarias e clique no motor principal: os engenheiros vão até ele primeiro.",
                 done: |a| {
-                    a.game.me().controls.repair_focus == crate::sim::ship::RepairFocus::Mobility
+                    let me = a.game.me();
+                    let first = me.controls.repair_first;
+                    first.is_some_and(|module| me.modules[module].kind == ModuleKind::Drive)
                 },
             },
             Step {
-                text: "Os engenheiros trabalham melhor com ar. Aperte K para pressurizar a cabine. Em combate isso traz risco de fogo.",
+                text: "Feche o quadro com N. Os engenheiros trabalham melhor com ar. Aperte K para pressurizar a cabine. Em combate isso traz risco de fogo.",
                 done: |a| !a.game.me().controls.vented,
             },
             Step {
@@ -295,8 +297,8 @@ fn torpedoes(battle: &mut Battle) {
         Some(pilot),
     );
     // Only torpedoes: the lesson is about them.
-    battle.ships[boat.0].slugs = 0;
-    battle.ships[boat.0].torpedoes = 40;
+    battle.ships[boat.0].slugs.set_total(0);
+    battle.ships[boat.0].torpedoes.set_total(40);
 }
 
 fn damage_control(battle: &mut Battle) {
@@ -314,7 +316,9 @@ fn damage_control(battle: &mut Battle) {
             | ModuleKind::Radiator
             | ModuleKind::Pdc
             | ModuleKind::Railgun
-            | ModuleKind::Tube => {}
+            | ModuleKind::Tube
+            | ModuleKind::Special
+            | ModuleKind::Hangar => {}
         }
     }
     battle.ships[0].heat = 0.4;

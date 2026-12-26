@@ -210,7 +210,8 @@ fn weight(game: &Game, ship: ShipId, by: ShipId, impact: &Impact) -> f32 {
     let mut weight = match impact.weapon {
         Weapon::Torpedo => 4.0,
         Weapon::Slug => 3.0,
-        Weapon::Pdc | Weapon::Fragment => 0.0,
+        Weapon::Shell => 2.0,
+        Weapon::Pdc | Weapon::Fragment | Weapon::Rocket | Weapon::Laser => 0.0,
     };
     for (_, state) in &impact.modules {
         weight += match state {
@@ -418,6 +419,7 @@ fn write_report(
 fn replay(
     time: Res<Time>,
     game: Res<Game>,
+    board: Res<super::damage::Board>,
     mut cam: ResMut<HitCam>,
     camera: Single<(&mut Transform, &mut Camera), With<HologramCamera>>,
     mut panel: Single<&mut Visibility, With<HitPanel>>,
@@ -427,7 +429,7 @@ fn replay(
     if !game.paused {
         cam.age += time.delta_secs();
     }
-    let active = cam.age < SHOW_SECONDS && !game.reported;
+    let active = cam.age < SHOW_SECONDS && !game.reported && !board.open;
     camera.is_active = active;
     panel.set_if_neq(if active {
         Visibility::Inherited

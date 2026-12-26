@@ -13,6 +13,9 @@ pub enum Weapon {
     Slug,
     Torpedo,
     Fragment,
+    Shell,
+    Rocket,
+    Laser,
 }
 
 impl Weapon {
@@ -20,7 +23,7 @@ impl Weapon {
     pub fn is_heavy(self) -> bool {
         match self {
             Self::Slug | Self::Torpedo => true,
-            Self::Pdc | Self::Fragment => false,
+            Self::Pdc | Self::Fragment | Self::Shell | Self::Rocket | Self::Laser => false,
         }
     }
 
@@ -30,6 +33,9 @@ impl Weapon {
             Self::Slug => "Projétil de railgun",
             Self::Torpedo => "Míssil",
             Self::Fragment => "Estilhaço",
+            Self::Shell => "Granada",
+            Self::Rocket => "Foguete",
+            Self::Laser => "Laser",
         }
     }
 }
@@ -46,6 +52,10 @@ pub struct Penetrator {
     pub damage: f64,
     /// Radius around the path that kills crew, metres.
     pub radius: f64,
+    /// Splinters knocked loose, relative to a plain projectile.
+    pub spall: f64,
+    /// Chance of setting fire to a part, on top of what the air on board allows.
+    pub fire: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,7 +169,7 @@ pub fn strike(
                     return Some(impact);
                 }
                 inside_from = at;
-                let pieces = spall_count(shot.weapon);
+                let pieces = splinters(shot, 1.0);
                 spall(ship, point, shot, pieces, rng, events, &mut impact);
             }
             Boundary::HullExit { armor_mm, normal } => {
@@ -199,10 +209,10 @@ pub fn strike(
                     ship.damage_module(index, shot.damage * share, rng, events);
                 }
                 note_module(ship, index, &mut impact);
-                ignite(ship, index, shot.damage, rng, events);
+                ignite(ship, index, shot, rng, events);
                 penetration -= ship.spec.modules[index].kind.density() * length;
                 if depth > 0 {
-                    let pieces = spall_count(shot.weapon) / 2;
+                    let pieces = splinters(shot, 0.5);
                     spall(ship, point, shot, pieces, rng, events, &mut impact);
                 }
                 if penetration <= 0.0 {
@@ -271,7 +281,7 @@ fn pierce(
             }
         }
         ModuleKind::Magazine => {
-            let loaded = f64::from(ship.torpedoes) / f64::from(ship.spec.torpedoes.max(1));
+            let loaded = ship.racks();
             if rng.chance(1.0 - (-length * WARHEADS_PER_METRE * loaded).exp()) {
                 ship.blow_up(Loss::Magazine, events);
             }
@@ -280,13 +290,17 @@ fn pierce(
     }
 }
 
-fn spall_count(weapon: Weapon) -> usize {
-    match weapon {
+fn splinters(shot: &Penetrator, share: f64) -> usize {
+    let whole = match shot.weapon {
         Weapon::Pdc => 3,
         Weapon::Slug => 16,
         Weapon::Torpedo => 14,
+        Weapon::Shell => 9,
+        Weapon::Rocket => 7,
         Weapon::Fragment => 1,
-    }
+        Weapon::Laser => 0,
+    };
+    (f64::from(whole) * shot.spall * share) as usize
 }
 
 /// Fragments knocked loose behind armour or machinery, spreading in a cone.
@@ -358,12 +372,27 @@ fn note_module(ship: &Ship, index: usize, impact: &mut Impact) {
     impact.modules.push((index, state));
 }
 
-fn ignite(ship: &mut Ship, index: usize, damage: f64, rng: &mut Rng, events: &mut Vec<Event>) {
-    if ship.atmosphere > 0.25
-        && !ship.modules[index].kind.is_external()
-        && ship.modules[index].fire <= 0.0
-        && rng.chance((damage * 0.03).min(0.6) * ship.atmosphere)
-    {
+fn ignite(
+    ship: &mut Ship,
+    index: usize,
+    shot: &Penetrator,
+    rng: &mut Rng,
+    events: &mut Vec<Event>,
+) {
+    let module = &ship.modules[index];
+    if module.kind.is_external() || module.fire > 0.0 {
+        return;
+    }
+    let air = if ship.atmosphere > 0.25 {
+        (shot.damage * 0.03).min(0.6) * ship.atmosphere
+    } else {
+        0.0
+    };
+    // Tanks and magazines bring their own oxidizer: an incendiary needs no air there.
+    let fed = matches!(module.kind, ModuleKind::Tank | ModuleKind::Magazine);
+    let burns = shot.fire * if fed { 1.0 } else { ship.atmosphere };
+    let chance = 1.0 - (1.0 - air) * (1.0 - burns);
+    if chance > 0.0 && rng.chance(chance) {
         ship.modules[index].fire = 0.3;
         events.push(Event::FireStarted {
             ship: ship.id,
@@ -404,6 +433,8 @@ mod tests {
             penetration: 900.0,
             damage: 30.0,
             radius: 0.7,
+            spall: 1.0,
+            fire: 0.0,
         }
     }
 
@@ -471,7 +502,7 @@ mod tests {
             (0..200)
                 .filter(|&seed| {
                     let mut ship = ship();
-                    ship.torpedoes = torpedoes;
+                    ship.torpedoes.set_total(torpedoes);
                     let shot = slug(DVec3::new(100.0, -2.4, -16.5), DVec3::NEG_X);
                     strike(&mut ship, &shot, &mut Rng::new(seed), &mut Vec::new());
                     ship.destroyed
@@ -551,7 +582,7 @@ mod tests {
                 .next()
                 .expect("magazine");
             ship.damage_module(magazine, 1000.0, &mut Rng::new(seed), &mut Vec::new());
-            assert_eq!(ship.torpedoes, 0);
+            assert_eq!(ship.torpedoes.total(), 0);
             lost += usize::from(ship.destroyed);
         }
         assert!((30..65).contains(&lost), "{lost} of 100");

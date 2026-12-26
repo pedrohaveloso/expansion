@@ -1,17 +1,20 @@
 //! Where ships are drawn: compartments, armour, weapons and stores of every class.
 
+mod decks;
 mod earth;
 mod saturn;
 mod venus;
 
-use super::arms::{Arsenal, Cannon, Missile, Rail};
+use super::arms::{Arsenal, Cannon, Method, Missile, Rail, Special};
 use super::math::Box3;
 use super::spec::{
-    CrewSpec, Faction, HullVolume, ModuleKind, ModuleSpec, Mount, Role, ShipClass, ShipSpec,
+    CrewSpec, Faction, HullVolume, ModuleKind, ModuleSpec, Mount, Role, ShipClass, ShipSpec, Wing,
 };
 use Role::{Engineer, Gunner, Pilot, Sensors};
 use bevy::math::DVec3;
 
+/// Missile crews do little else: they load faster than the others.
+const DRILL: f64 = 0.82;
 /// Engines, thrusters and tanks of the current generation, relative to what the drawings say.
 const THRUST: f64 = 1.35;
 const THRUSTERS: f64 = 2.4;
@@ -26,7 +29,250 @@ pub(super) fn draw(class: ShipClass) -> ShipSpec {
         ship.strafe_g *= THRUSTERS;
         ship.delta_v *= PROPELLANT;
     }
+    if class.branch() == super::spec::Branch::Missiles {
+        ship.tube_reload *= DRILL;
+    }
+    seat_guns(&mut ship);
+    match special(class) {
+        Some((weapon, places)) => ship.refit(weapon, places),
+        None => decks::pods(&mut ship),
+    }
+    // Big hulls are easier to see and need more to hide behind.
+    if !class.is_craft() {
+        let share = match class.branch() {
+            super::spec::Branch::Escort | super::spec::Branch::Carrier => 1.25,
+            _ => 1.0,
+        };
+        ship.decoys = ((5.0 + ship.length / 8.0) * share).round() as u32;
+    }
     ship
+}
+
+/// Mounts that the drawings left too deep in the plating: class, defence cannon and metres to
+/// lift it by. `hulls::tests` measures them against the finished models.
+const BURIED: &[(ShipClass, &[usize], f64)] = &[
+    (ShipClass::Adriatic, &[8, 9], 0.8),
+    (ShipClass::Atlantic, &[12, 13], 1.1),
+    (ShipClass::Freyja, &[0], 0.8),
+    (ShipClass::Aphrodite, &[8, 9], 1.1),
+    (ShipClass::Hecate, &[4, 5], 0.8),
+    (ShipClass::Lavinia, &[5, 6], 0.8),
+    (ShipClass::Eistla, &[0, 1, 2, 3], 0.7),
+    (ShipClass::Ovda, &[10, 11], 1.2),
+    (ShipClass::Epimetheus, &[15, 16], 1.1),
+    (ShipClass::Skathi, &[4, 5], 0.7),
+    (ShipClass::Fornjot, &[2, 3, 4, 5, 7, 8], 0.9),
+    (ShipClass::Iapetus, &[0, 1], 0.8),
+    (ShipClass::Albiorix, &[0, 1, 2, 3], 0.9),
+    (ShipClass::Titan, &[0, 1, 6, 7, 8, 9], 0.8),
+    (ShipClass::Hati, &[0, 1], 0.9),
+    (ShipClass::Depot, &[7, 11], 0.9),
+    (ShipClass::Vesta, &[0, 1, 2, 3, 4, 5, 6, 7], 0.9),
+    (ShipClass::Farbauti, &[8, 9], 1.0),
+];
+
+/// The same for railgun turrets.
+const SUNKEN: &[(ShipClass, f64)] = &[
+    (ShipClass::Ross, 1.6),
+    (ShipClass::Ymir, 1.3),
+    (ShipClass::Bergelmir, 1.1),
+];
+
+fn seat_guns(ship: &mut ShipSpec) {
+    for (class, guns, lift) in BURIED {
+        if *class == ship.class {
+            for &gun in *guns {
+                let mount = &mut ship.pdcs[gun];
+                let shift = mount.axis * *lift;
+                mount.position += shift;
+                ship.modules[mount.module].shape.center += shift;
+            }
+        }
+    }
+    for (class, lift) in SUNKEN {
+        if *class == ship.class {
+            for mount in ship.railguns.iter_mut().filter(|mount| mount.is_turret()) {
+                let shift = DVec3::Y * mount.position.y.signum() * *lift;
+                mount.position += shift;
+                ship.modules[mount.module].shape.center += shift;
+            }
+        }
+    }
+}
+
+/// Special weapon of a class and the defence cannons it takes the place of. Light escorts and
+/// most missile boats go without: they have neither the reactor nor the deck for one.
+#[expect(
+    clippy::match_same_arms,
+    reason = "a table read ship by ship, where two of them may agree"
+)]
+fn special(class: ShipClass) -> Option<(Special, &'static [usize])> {
+    use ShipClass as C;
+    use Special::{
+        Abrolho, Caravela, Chuvisco, Clava, Enxame, Farol, Granizo, Macarico, Ourico, Pilao,
+        Prisma, Trovao,
+    };
+    let found: (Special, &'static [usize]) = match class {
+        // Nobody passes a strait the Coalition has mined.
+        C::Hormuz => (Ourico, &[11, 13]),
+        C::Baltic => (Ourico, &[6]),
+        C::Coral => (Ourico, &[4, 9]),
+        C::Malacca => (Farol, &[10, 11]),
+        C::Sunda => (Farol, &[5, 13]),
+        C::Tasman => (Farol, &[4, 5, 11, 12]),
+        C::Sargasso => (Farol, &[8, 9]),
+        C::Pacific => (Farol, &[13, 14]),
+        C::Arctic => (Farol, &[8, 9]),
+        C::Labrador => (Farol, &[10, 11]),
+        C::Mediterranean => (Farol, &[14, 15]),
+        C::Marmara => (Trovao, &[5, 6]),
+        C::Austral => (Trovao, &[9, 10]),
+        C::Adriatic => (Trovao, &[8, 9]),
+        C::Caribbean => (Trovao, &[6, 7]),
+        C::Atlantic => (Trovao, &[12, 13]),
+        C::Panama => (Trovao, &[1, 3]),
+        C::Bengal => (Trovao, &[6, 7]),
+        C::Weddell => (Trovao, &[8, 9]),
+        C::Barents => (Trovao, &[10, 11]),
+        C::Kiel => (Granizo, &[4]),
+        C::Dardanelles => (Granizo, &[6, 7]),
+        C::Suez => (Granizo, &[6, 7]),
+        C::Ross => (Granizo, &[8, 9]),
+        // The Directorate sees first, and burns what it sees.
+        C::Aino => (Prisma, &[2, 3]),
+        C::Atalanta => (Prisma, &[8, 9]),
+        C::Sekhmet => (Prisma, &[8, 9]),
+        C::Aphrodite => (Prisma, &[8, 9]),
+        C::Fortuna => (Prisma, &[8, 9]),
+        C::Lada => (Prisma, &[10, 11]),
+        C::Guinevere => (Prisma, &[4, 5]),
+        C::Danu => (Prisma, &[2, 3]),
+        C::Ishtar => (Prisma, &[6, 7]),
+        C::Juno => (Prisma, &[6, 7]),
+        C::Vesta => (Prisma, &[10, 11]),
+        C::Leda => (Caravela, &[6, 7]),
+        C::Sedna => (Caravela, &[6, 7]),
+        C::Lakshmi => (Clava, &[1, 3]),
+        C::Ovda => (Clava, &[12, 13]),
+        C::Hathor => (Clava, &[3, 4]),
+        C::Ozza => (Clava, &[8, 9]),
+        C::Nike => (Clava, &[4, 5]),
+        C::Atla => (Clava, &[8, 9]),
+        C::Gula => (Enxame, &[4]),
+        C::Maat => (Enxame, &[6]),
+        C::Anat => (Enxame, &[6, 7]),
+        C::Niobe => (Enxame, &[8, 9]),
+        C::Theia => (Enxame, &[8, 9]),
+        // The Front points its tools at people.
+        C::Siarnaq => (Macarico, &[6, 7]),
+        C::Ijiraq => (Macarico, &[12, 13]),
+        C::Hati => (Macarico, &[2, 3]),
+        C::Skoll => (Macarico, &[0]),
+        C::Bergelmir => (Macarico, &[6, 7]),
+        C::Polydeuces => (Macarico, &[3, 7]),
+        C::Janus => (Macarico, &[14, 15]),
+        C::Epimetheus => (Macarico, &[14]),
+        C::Hyrrokkin => (Macarico, &[12, 13]),
+        C::Telesto => (Abrolho, &[7]),
+        C::Calypso => (Abrolho, &[6, 9]),
+        C::Paaliaq => (Abrolho, &[4, 5]),
+        C::Iapetus => (Abrolho, &[6, 7]),
+        C::Ymir => (Abrolho, &[10, 11]),
+        C::Narvi => (Pilao, &[3, 4]),
+        C::Fornjot => (Pilao, &[9, 10]),
+        C::Titan => (Pilao, &[2, 3]),
+        C::Surtur => (Pilao, &[12, 13]),
+        C::Mimas => (Pilao, &[3, 7]),
+        C::Bestla => (Pilao, &[4, 5]),
+        C::Thrymr => (Pilao, &[11, 12]),
+        C::Aegir => (Pilao, &[12, 13]),
+        C::Depot => (Pilao, &[0, 1]),
+        C::Farbauti => (Chuvisco, &[10]),
+        C::Hyperion => (Chuvisco, &[5]),
+        C::Erriapus => (Chuvisco, &[7]),
+        C::Fenrir => (Chuvisco, &[11, 12]),
+        C::Loge => (Chuvisco, &[2]),
+        _ => return None,
+    };
+    Some(found)
+}
+
+/// Degrees a special weapon turns away from the way its ring faces.
+const SWEEP: f64 = 105.0;
+
+impl ShipSpec {
+    /// Puts a special weapon where some of the defence cannons stood.
+    fn refit(&mut self, weapon: Special, places: &[usize]) {
+        self.arms.special = Some(weapon);
+        let laid = matches!(weapon.spec().method, Method::Mines(_));
+        let scale = (self.length / 90.0).clamp(0.8, 1.7);
+        // What is meant for ships has to turn to the bow, whatever way the ring leaned.
+        let hunts = matches!(weapon.spec().method, Method::Howitzer | Method::Rockets);
+        for &place in places {
+            let mut mount = self.pdcs[place];
+            if hunts {
+                mount.axis = mount.axis.with_z(0.0).normalize_or(DVec3::Y);
+            }
+            self.modules[mount.module].kind = ModuleKind::Special;
+            let mount = Mount {
+                arc: SWEEP.to_radians(),
+                reach: 4.4 * scale,
+                scale,
+                ..mount
+            };
+            let lift = if laid { 0.0 } else { self.pedestal(&mount) };
+            let shift = mount.axis * lift;
+            self.modules[mount.module].shape.center += shift;
+            self.specials.push(Mount {
+                position: mount.position + shift,
+                ..mount
+            });
+        }
+        let mut index = 0;
+        self.pdcs.retain(|_| {
+            index += 1;
+            !places.contains(&(index - 1))
+        });
+    }
+
+    /// How far off the hull a weapon has to stand to shoot over its own bow, in metres. The
+    /// ones that never could stay low and serve the flank.
+    fn pedestal(&self, mount: &Mount) -> f64 {
+        const STEP: f64 = 0.4;
+        (0..=20)
+            .map(|step| f64::from(step) * STEP)
+            .find(|lift| {
+                let raised = Mount {
+                    position: mount.position + mount.axis * *lift,
+                    ..*mount
+                };
+                let level = raised.axis.angle_between(DVec3::NEG_Z) <= raised.arc;
+                level && !self.is_in_the_way(&raised, DVec3::NEG_Z)
+            })
+            .unwrap_or(2.0 * STEP)
+    }
+
+    /// Fixed pod of a small craft.
+    fn add_special(&mut self, position: DVec3, axis: DVec3, arc: f64) {
+        self.modules.push(ModuleSpec {
+            kind: ModuleKind::Special,
+            shape: Box3::new(position, DVec3::new(0.5, 0.5, 1.6)),
+        });
+        self.specials.push(Mount {
+            module: self.modules.len() - 1,
+            position,
+            axis,
+            arc: arc.to_radians(),
+            reach: 2.0,
+            scale: 0.45,
+        });
+    }
+
+    /// Fills the hangars.
+    fn carrying(mut self, class: ShipClass, count: usize) -> Self {
+        self.wing = Some(Wing { class, count });
+        self
+    }
 }
 
 fn drawing(class: ShipClass) -> ShipSpec {
@@ -153,6 +399,15 @@ fn drawing(class: ShipClass) -> ShipSpec {
         ShipClass::Bergelmir => saturn::bergelmir(),
         ShipClass::Thrymr => saturn::thrymr(),
         ShipClass::Aegir => saturn::aegir(),
+        ShipClass::Labrador => decks::labrador(),
+        ShipClass::Mediterranean => decks::mediterranean(),
+        ShipClass::Juno => decks::juno(),
+        ShipClass::Vesta => decks::vesta(),
+        ShipClass::Farbauti => decks::farbauti(),
+        ShipClass::Hyrrokkin => decks::hyrrokkin(),
+        ShipClass::Petrel => decks::petrel(),
+        ShipClass::Harpy => decks::harpy(),
+        ShipClass::Tick => decks::tick(),
     }
 }
 
@@ -164,6 +419,7 @@ pub(super) struct Layout {
     pdcs: Vec<Mount>,
     railguns: Vec<Mount>,
     tubes: Vec<Mount>,
+    bays: Vec<Mount>,
 }
 
 impl Layout {
@@ -175,7 +431,42 @@ impl Layout {
             pdcs: Vec::new(),
             railguns: Vec::new(),
             tubes: Vec::new(),
+            bays: Vec::new(),
         }
+    }
+
+    /// Hangar door opening along `axis`.
+    pub(super) fn door(&mut self, position: [f64; 3], axis: [f64; 3]) {
+        let position = DVec3::from(position);
+        // It works for as long as the hangar behind it does.
+        let hangar = self
+            .modules
+            .iter()
+            .enumerate()
+            .filter(|(_, module)| module.kind == ModuleKind::Hangar)
+            .min_by(|(_, a), (_, b)| {
+                let gap = |module: &ModuleSpec| {
+                    let offset = (position - module.shape.center).abs() - module.shape.half;
+                    offset.max(DVec3::ZERO).length_squared()
+                };
+                gap(a).total_cmp(&gap(b))
+            })
+            .map_or(0, |(index, _)| index);
+        self.bays.push(Mount {
+            module: hangar,
+            position,
+            axis: DVec3::from(axis).normalize(),
+            arc: 0.0,
+            reach: 0.0,
+            scale: 1.0,
+        });
+    }
+
+    /// The same on both sides of the ship.
+    pub(super) fn doors(&mut self, position: [f64; 3], axis: [f64; 3]) {
+        let flip = |v: [f64; 3]| [-v[0], v[1], v[2]];
+        self.door(position, axis);
+        self.door(flip(position), flip(axis));
     }
 
     pub(super) fn hull(&mut self, center: [f64; 3], half: [f64; 3], armor_mm: f64) {
@@ -295,6 +586,7 @@ pub(super) fn arms(missile: Missile, rail: Rail, cannon: Cannon) -> Arsenal {
         missile,
         rail,
         cannon,
+        special: None,
     }
 }
 
@@ -422,6 +714,9 @@ impl Layout {
             pdcs: self.pdcs,
             railguns: self.railguns,
             tubes: self.tubes,
+            specials: Vec::new(),
+            bays: self.bays,
+            wing: None,
         }
     }
 }

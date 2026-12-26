@@ -492,7 +492,9 @@ fn play_events(
             Event::Impact { impact, .. } => match impact.weapon {
                 Weapon::Slug => play(&sounds.slam, 0.8),
                 Weapon::Torpedo => play(&sounds.slam, 1.0),
-                Weapon::Pdc | Weapon::Fragment => {
+                Weapon::Shell => play(&sounds.slam, 0.6),
+                Weapon::Laser => {}
+                Weapon::Pdc | Weapon::Fragment | Weapon::Rocket => {
                     if cues.ping <= 0.0 {
                         play(&sounds.ping, 0.4);
                         cues.ping = 0.05;
@@ -507,6 +509,8 @@ fn play_events(
                 play(&sounds.slam, (*speed as f32 / 60.0).clamp(0.3, 1.0));
             }
             Event::Reinforcements { .. } | Event::Wave { .. } => play(&sounds.warning, 0.5),
+            Event::SpecialFired { .. } => play(&sounds.launch, 0.4),
+            Event::CraftLaunched { .. } | Event::CraftLanded { .. } => play(&sounds.launch, 0.5),
             Event::RockHit { .. }
             | Event::Defeated { .. }
             | Event::Detonation { .. }

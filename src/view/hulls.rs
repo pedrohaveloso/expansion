@@ -2,6 +2,7 @@
 //! layout in `sim::spec`, so what you see is what gets hit.
 
 pub mod arsenal;
+mod decks;
 mod earth;
 mod kit;
 mod saturn;
@@ -247,6 +248,15 @@ pub fn assemble(class: ShipClass) -> ShipModel {
         ShipClass::Bergelmir => saturn::bergelmir(&mut kit),
         ShipClass::Thrymr => saturn::thrymr(&mut kit),
         ShipClass::Aegir => saturn::aegir(&mut kit),
+        ShipClass::Labrador => decks::labrador(&mut kit),
+        ShipClass::Mediterranean => decks::mediterranean(&mut kit),
+        ShipClass::Juno => decks::juno(&mut kit),
+        ShipClass::Vesta => decks::vesta(&mut kit),
+        ShipClass::Farbauti => decks::farbauti(&mut kit),
+        ShipClass::Hyrrokkin => decks::hyrrokkin(&mut kit),
+        ShipClass::Petrel => decks::petrel(&mut kit),
+        ShipClass::Harpy => decks::harpy(&mut kit),
+        ShipClass::Tick => decks::tick(&mut kit),
         _ => return finish(ship, &paint, classic(class, ship, &paint)),
     }
     let mut sections = [Section::new(), Section::new(), Section::new()];
@@ -277,6 +287,12 @@ fn classic(class: ShipClass, ship: &ShipSpec, paint: &Colors) -> ([Section; 3], 
         ShipClass::Enceladus => yards::enceladus(ship, paint, &mut sections),
         _ => saturn(ship, paint, &mut sections),
     };
+    if ship.faction == Faction::Saturn && class != ShipClass::Mimas {
+        let mut kit = Kit::new(ship, paint);
+        kit.s = std::mem::take(&mut sections[1]);
+        kit.radiator_roots();
+        kit.done(&mut sections);
+    }
     (sections, flags)
 }
 
@@ -664,6 +680,41 @@ fn fittings(ship: &ShipSpec, paint: &Colors, sections: &mut [Section; 3]) {
                 .lathe(&[(0.3, 1.25), (0.55, 1.2), (0.55, 0.0)], 24, |_| {
                     paint.metal
                 });
+        });
+    }
+    for mount in ship.specials.iter().filter(|mount| mount.scale > 0.6) {
+        // Pedestal from the ring down to the plating, and a little into it.
+        let scale = mount.scale as f32;
+        let position = mount.position.as_vec3();
+        let place = on_surface(position, mount.axis.as_vec3());
+        let hull = (0..40)
+            .map(|step| f64::from(step) * 0.2)
+            .find(|depth| {
+                let at = mount.position - mount.axis * *depth;
+                ship.hull.iter().any(|volume| {
+                    let offset = (at - volume.shape.center).abs();
+                    offset.cmple(volume.shape.half).all()
+                })
+            })
+            .unwrap_or(1.0) as f32;
+        let r = 1.5 * scale;
+        sections[pick(position.z)].at(place, |s| {
+            s.machinery.lathe(
+                &[
+                    (-hull - 1.0, r * 1.3),
+                    (-hull + 0.2, r * 1.3),
+                    (-hull + 0.4, r),
+                    (0.1 * scale, r),
+                    (0.35 * scale, r * 0.8),
+                    (0.35 * scale, 0.0),
+                ],
+                24,
+                |segment| match segment {
+                    2 => paint.dark,
+                    0 | 1 => paint.accent,
+                    _ => paint.metal,
+                },
+            );
         });
     }
     for mount in &ship.tubes {
@@ -2068,6 +2119,50 @@ impl Builder {
 mod tests {
     use super::*;
 
+    /// Weapons that stand too high or too deep in the plating, for every class.
+    #[test]
+    #[ignore = "prints a report"]
+    #[expect(clippy::print_stdout, reason = "the report is the point")]
+    fn seating_report() {
+        for class in ShipClass::EVERY {
+            let model = assemble(class);
+            let ship = spec(class);
+            let gap = |from: Vec3, down: Vec3| {
+                model
+                    .surface
+                    .cast(from, down, 40.0)
+                    .map_or(f32::INFINITY, |(at, _)| at)
+            };
+            for (index, mount) in ship.pdcs.iter().enumerate() {
+                let axis = mount.axis.as_vec3();
+                let gap = gap(mount.position.as_vec3() + axis * 1.5, -axis) - 1.5;
+                if gap.abs() > 0.9 {
+                    println!("{class:?} pdc {index} at {:?}: {gap:.1}", mount.position);
+                }
+            }
+            for (index, mount) in ship
+                .railguns
+                .iter()
+                .enumerate()
+                .filter(|(_, m)| m.is_turret())
+            {
+                let up = Vec3::Y * mount.position.y.signum() as f32;
+                let scale = mount.scale as f32;
+                let gap = gap(mount.position.as_vec3() + up * 1.0, -up) - 1.0 - 2.1 * scale;
+                if gap.abs() > 1.2 {
+                    println!("{class:?} turret {index} at {:?}: {gap:.1}", mount.position);
+                }
+            }
+            for (index, mount) in ship.tubes.iter().enumerate() {
+                let out = mount.axis.as_vec3();
+                let gap = gap(mount.position.as_vec3() + out * 3.0, -out) - 3.0;
+                if gap.abs() > 2.5 {
+                    println!("{class:?} tube {index} at {:?}: {gap:.1}", mount.position);
+                }
+            }
+        }
+    }
+
     #[test]
     fn every_model_is_sound_and_matches_its_hit_volume() {
         for class in ShipClass::EVERY {
@@ -2089,7 +2184,7 @@ mod tests {
                 }
             }
             assert!(
-                (4000..160_000).contains(&triangles),
+                (if class.is_craft() { 1500 } else { 4000 }..160_000).contains(&triangles),
                 "{class:?}: {triangles}"
             );
             // The visible hull must exist where shots are resolved.
@@ -2127,7 +2222,8 @@ mod tests {
                 .railguns
                 .iter()
                 .map(|mount| ("railgun", mount))
-                .chain(ship.pdcs.iter().map(|mount| ("canhão", mount)));
+                .chain(ship.pdcs.iter().map(|mount| ("canhão", mount)))
+                .chain(ship.specials.iter().map(|mount| ("especial", mount)));
             for (index, (kind, mount)) in mounts.enumerate() {
                 let (mut open, mut bad) = (0, 0);
                 for step in 0..24 * 13 {
@@ -2143,12 +2239,17 @@ mod tests {
                     // From the end of the barrel, outwards.
                     let from = mount.position
                         + dir * mount.reach.max(3.0)
-                        + mount.axis * 1.6 * f64::from(u8::from(kind == "canhão"));
+                        + mount.axis
+                            * match kind {
+                                "canhão" => 1.6,
+                                "especial" => 0.95 * mount.scale,
+                                _ => 0.0,
+                            };
                     let hit = model.surface.cast(from.as_vec3(), dir.as_vec3(), 400.0);
                     bad += usize::from(hit.is_some());
                 }
                 // A tracer may graze an antenna; a slug may not touch anything.
-                let tolerance = if kind == "canhão" { 8 } else { 25 };
+                let tolerance = if kind == "railgun" { 25 } else { 8 };
                 if bad * tolerance > open {
                     wrong.push(format!(
                         "{class:?} {kind} {index} at {}: {bad} of {open}",
@@ -2157,6 +2258,9 @@ mod tests {
                 }
                 let enough = if kind == "canhão" {
                     60
+                } else if kind == "especial" {
+                    let fixed = mount.scale < 0.6;
+                    if fixed { 1 } else { 50 }
                 } else if mount.is_turret() {
                     70
                 } else {
@@ -2167,6 +2271,22 @@ mod tests {
                         "{class:?} {kind} {index} at {}: only {open} open",
                         mount.position
                     ));
+                }
+            }
+            // Weapons meant for other ships have to bear on the one ahead.
+            if let Some(special) = ship.arms.special
+                && matches!(
+                    special.spec().method,
+                    crate::sim::arms::Method::Howitzer | crate::sim::arms::Method::Rockets
+                )
+            {
+                let ahead = bevy::math::DVec3::NEG_Z;
+                let clear = ship.specials.iter().filter(|mount| {
+                    crate::sim::ordnance::within_arc(mount, ahead)
+                        && !ship.is_in_the_way(mount, ahead)
+                });
+                if clear.count() * 2 < ship.specials.len() {
+                    wrong.push(format!("{class:?}: special weapons masked by the bow"));
                 }
             }
             // Some after turrets are masked by the bridge, as at sea, but never most of them.

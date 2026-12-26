@@ -6,6 +6,7 @@ mod blocks;
 mod camera;
 mod campaign;
 mod chart;
+mod damage;
 mod fx;
 pub(crate) mod game;
 mod glyphs;
@@ -15,6 +16,7 @@ mod hulls;
 mod lessons;
 mod menu;
 mod meshes;
+mod munitions;
 mod noise;
 mod online;
 mod portraits;
@@ -68,7 +70,8 @@ pub struct Options {
     pub preset: usize,
     pub distance: Option<f64>,
     /// Menu page to open: 1 training, 2 campaign, 3 operations, 4 survival, 5 custom,
-    /// 6 settings, 7 playing with friends, 8 career, 9 technology tree.
+    /// 6 settings, 7 playing with friends, 8 career, 9 technology tree,
+    /// 10 munitions.
     pub page: usize,
     /// With `--demo`: 0 custom, 1.. an operation, 20 survival, 21 career, 30.. a lesson.
     pub mode: usize,
@@ -85,6 +88,8 @@ pub struct Options {
     pub keys: bool,
     /// Open the tactical chart as soon as the battle starts.
     pub chart: bool,
+    /// Open the damage control board as soon as the battle starts.
+    pub board: bool,
     /// Open a room at once; with `--demo`, start when `guests` people arrive.
     pub host: bool,
     pub guests: usize,
@@ -180,7 +185,7 @@ pub fn run(options: Options) -> AppExit {
         rocks::RocksPlugin,
         fx::FxPlugin,
         (camera::CameraPlugin, chart::ChartPlugin),
-        (hud::HudPlugin, reach::ReachPlugin),
+        (hud::HudPlugin, reach::ReachPlugin, damage::DamagePlugin),
         hitcam::HitCamPlugin,
         (menu::MenuPlugin, online::OnlinePlugin, tree::TreePlugin),
         (audio::SoundPlugin, update::UpdatePlugin),
@@ -219,12 +224,16 @@ fn stage(
     game: Option<ResMut<Game>>,
     mut chart: ResMut<chart::Chart>,
     mut helm: ResMut<camera::Helm>,
+    mut board: ResMut<damage::Board>,
 ) {
     let Some(mut game) = game else {
         return;
     };
     if options.chart {
         chart.open = true;
+    }
+    if options.board {
+        board.open = true;
     }
     if options.keys {
         helm.show_every_key();

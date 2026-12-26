@@ -1,7 +1,8 @@
 //! Battle interface: markers over the world, ship status, weapons, target and event log.
 
-use super::camera::{Assist, Helm, MainCamera, TelescopeImage, Trigger, concerns_player};
+use super::camera::{Assist, Helm, MainCamera, TelescopeImage, Trigger, concerns_player, has};
 use super::chart::{Chart, trip};
+use super::damage::{self, state_color};
 use super::game::{Game, Mode, Screen, step_battle};
 use super::glyphs::{Glyph, of_module};
 use super::online::Online;
@@ -10,19 +11,21 @@ use super::ui::{
     row, set_text, speed,
 };
 use crate::sim::ai::Order;
+use crate::sim::arms::{Method, Special};
+use crate::sim::hangar::{FLIGHTS, Sortie};
 use crate::sim::math::{G, lead_direction};
 use crate::sim::mission::{Fate, Objective};
 use crate::sim::navigation::{AT_REST, stopping_distance};
 use crate::sim::ordnance::rail_solution;
-use crate::sim::ship::{Core, Health, ModuleState, PdcMode, RepairFocus, Ship};
-use crate::sim::spec::ModuleKind;
+use crate::sim::ship::{Core, Health, ModuleState, PdcMode, Ship};
+use crate::sim::spec::{ModuleKind, ShipClass};
+use crate::sim::stores::Store;
 use crate::sim::{Battle, ESCAPE_RANGE, Event, Loss, ShipId, Verdict};
 use bevy::prelude::*;
 
 const TORPEDO_MARKERS: usize = 32;
-const SHIP_MARKERS: usize = 28;
+const SHIP_MARKERS: usize = 44;
 const LOG_LINES: usize = 5;
-const SCHEMATIC: Vec2 = Vec2::new(316.0, 134.0);
 /// Broken parts named on the target panel.
 const BROKEN: usize = 4;
 
@@ -60,7 +63,6 @@ enum Readout {
     Distance,
     Closing,
     Aim,
-    Repairs,
     Verdict,
     VerdictDetail,
 }
@@ -88,23 +90,35 @@ enum Item {
     Railgun,
     Pdc,
     Torpedo,
+    Special,
+    Wing,
     Decoy,
     Radiator,
     Cabin,
 }
 
 impl Item {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 8] = [
         Self::Railgun,
         Self::Pdc,
         Self::Torpedo,
+        Self::Special,
+        Self::Wing,
         Self::Decoy,
         Self::Radiator,
         Self::Cabin,
     ];
 
-    fn is_weapon(self) -> bool {
-        matches!(self, Self::Railgun | Self::Pdc | Self::Torpedo)
+    /// What the key of the slot takes in hand.
+    fn trigger(self) -> Option<Trigger> {
+        match self {
+            Self::Railgun => Some(Trigger::Railgun),
+            Self::Pdc => Some(Trigger::Pdc),
+            Self::Torpedo => Some(Trigger::Torpedo),
+            Self::Special => Some(Trigger::Special),
+            Self::Wing => Some(Trigger::Wing),
+            Self::Decoy | Self::Radiator | Self::Cabin => None,
+        }
     }
 }
 
@@ -129,6 +143,21 @@ struct SlotShade(Item);
 /// One lamp per gun, turret or tube.
 #[derive(Component)]
 struct SlotLamp(Item, usize);
+
+/// One dot for each kind of munition in a slot.
+#[derive(Component)]
+struct SlotLot(Item, usize);
+
+/// Name of a flight, and what it was told to do.
+#[derive(Component)]
+enum FlightText {
+    Name(usize),
+    Order(usize),
+}
+
+/// One craft: its flight and its number in it.
+#[derive(Component)]
+struct FlightCraft(usize, usize);
 
 /// One order for the squadron: its plate, and what is written on it.
 #[derive(Component)]
@@ -161,22 +190,14 @@ struct BrokenMark(usize);
 struct BrokenName(usize);
 
 #[derive(Component)]
-struct ModuleBox(usize);
-
-#[derive(Component)]
-struct CrewDot(usize);
-
-#[derive(Component)]
-struct CrewFigure(usize);
-
-#[derive(Component)]
 struct HudRoot;
 
-/// The few keys that greet a battle, or every one of them.
+/// The few keys that greet a new player, every one of them, or the way to them.
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum HelpPanel {
     First,
     Every,
+    Hint,
 }
 
 #[derive(Component)]
@@ -231,7 +252,7 @@ impl Plugin for HudPlugin {
                     update_target,
                     update_gauges,
                     update_slots,
-                    update_schematic,
+                    update_flights,
                     update_panels,
                 )
                     .after(step_battle)
@@ -337,7 +358,9 @@ fn spawn_hud(
             }))
             .with_child(framed(f, Readout::Paused, 30.0, WARN));
             spawn_first_keys(root, f);
+            spawn_key_hint(root, f);
             spawn_every_key(root, f);
+            damage::spawn_board(root, f, me);
             spawn_notice(root, f);
         });
 }
@@ -503,112 +526,19 @@ fn gauge(parent: &mut ChildSpawnerCommands, f: &Style, glyph: Glyph, name: &str,
     });
 }
 
-/// Pixels per metre at which the whole ship, radiators included, fits the sheet.
-fn plan_scale(ship: &Ship) -> f32 {
-    let mut beam = 1.0f32;
-    for module in &ship.spec.modules {
-        let (center, half) = (module.shape.center.as_vec3(), module.shape.half.as_vec3());
-        beam = beam.max((center.x - center.y * 0.55).abs() + half.x);
-    }
-    let along = SCHEMATIC.x / (ship.spec.length as f32 * 1.06);
-    along.min(SCHEMATIC.y * 0.5 / beam)
-}
-
-/// Where a ship-space point falls on the plan view, nose to the right.
-fn plan(ship: &Ship, point: bevy::math::DVec3) -> Vec2 {
-    let scale = plan_scale(ship);
-    let p = point.as_vec3();
-    // A little of the vertical axis keeps dorsal and ventral parts apart.
-    Vec2::new(
-        SCHEMATIC.x * 0.5 - p.z * scale,
-        SCHEMATIC.y * 0.5 + (p.x - p.y * 0.55) * scale,
-    )
-}
-
 fn spawn_status(side: &mut ChildSpawnerCommands, f: &Style, me: &Ship) {
     side.spawn(panel(Node::default())).with_children(|column| {
         column.spawn(row(10.0)).with_children(|name| {
             name.spawn(f.bold(&me.name, 21.0, TEXT));
             name.spawn(f.text(me.spec.name, 17.0, DIM));
         });
-        column
-            .spawn(Node {
-                width: px(SCHEMATIC.x),
-                height: px(SCHEMATIC.y),
-                ..default()
-            })
-            .with_children(|sheet| spawn_schematic(sheet, me));
-        // One figure for each person aboard.
-        column
-            .spawn(Node {
-                width: px(SCHEMATIC.x),
-                flex_wrap: FlexWrap::Wrap,
-                column_gap: px(3),
-                row_gap: px(3),
-                ..default()
-            })
-            .with_children(|people| {
-                for index in 0..me.spec.crew.len() {
-                    people.spawn((f.glyph(Glyph::Crew, 15.0, TEXT), CrewFigure(index)));
-                }
-            });
-        column.spawn(row(9.0)).with_children(|line| {
-            line.spawn(f.key("N"));
-            line.spawn(f.glyph(Glyph::Wrench, 17.0, DIM));
-            line.spawn((f.text("", 16.0, TEXT), Readout::Repairs));
-        });
+        damage::spawn_plan(column, f, me, damage::SMALL);
+        damage::spawn_crew(column, f, me);
         gauge(column, f, Glyph::Heat, "Calor", Gauge::Heat);
         gauge(column, f, Glyph::Fuel, "Δv", Gauge::DeltaV);
         gauge(column, f, Glyph::Strain, "Esforço", Gauge::Strain);
         gauge(column, f, Glyph::Pressure, "Pressão", Gauge::Pressure);
     });
-}
-
-fn spawn_schematic(sheet: &mut ChildSpawnerCommands, me: &Ship) {
-    let scale = plan_scale(me);
-    for volume in &me.spec.hull {
-        let half = volume.shape.half.as_vec3() * scale;
-        let at = plan(me, volume.shape.center) - Vec2::new(half.z, half.x);
-        sheet.spawn((
-            block(at, Vec2::new(half.z, half.x) * 2.0),
-            BackgroundColor(Color::srgba(0.72, 0.80, 0.90, 0.16)),
-        ));
-    }
-    for (index, module) in me.spec.modules.iter().enumerate() {
-        let half = (module.shape.half.as_vec3() * scale).max(Vec3::splat(2.0));
-        let at = plan(me, module.shape.center) - Vec2::new(half.z, half.x);
-        sheet.spawn((
-            ModuleBox(index),
-            Node {
-                border: UiRect::all(px(1)),
-                ..block(at, Vec2::new(half.z, half.x) * 2.0)
-            },
-            BorderColor::all(GOOD),
-            BackgroundColor(Color::NONE),
-        ));
-    }
-    for (index, member) in me.spec.crew.iter().enumerate() {
-        let at = plan(me, member.position) - 2.0;
-        sheet.spawn((
-            CrewDot(index),
-            Node {
-                border_radius: BorderRadius::MAX,
-                ..block(at, Vec2::splat(4.0))
-            },
-            BackgroundColor(TEXT),
-        ));
-    }
-}
-
-fn block(at: Vec2, size: Vec2) -> Node {
-    Node {
-        position_type: PositionType::Absolute,
-        left: px(at.x),
-        top: px(at.y),
-        width: px(size.x),
-        height: px(size.y),
-        ..default()
-    }
 }
 
 /// Height of the weapon bar.
@@ -620,7 +550,8 @@ fn units(me: &Ship, item: Item) -> usize {
         Item::Railgun => me.railguns.len(),
         Item::Pdc => me.pdcs.len(),
         Item::Torpedo => me.tubes.len(),
-        Item::Decoy | Item::Radiator | Item::Cabin => 0,
+        Item::Special => me.gadgets.len(),
+        Item::Wing | Item::Decoy | Item::Radiator | Item::Cabin => 0,
     }
 }
 
@@ -629,6 +560,8 @@ fn slot_key(item: Item) -> &'static str {
         Item::Railgun => "1",
         Item::Pdc => "2",
         Item::Torpedo => "3",
+        Item::Special => "4",
+        Item::Wing => "5",
         Item::Decoy => "V",
         Item::Radiator => "L",
         Item::Cabin => "K",
@@ -658,7 +591,9 @@ fn spawn_weapons(root: &mut ChildSpawnerCommands, f: &Style, me: &Ship) {
                             ..default()
                         });
                     }
-                    spawn_slot(bar, f, me, item);
+                    if item.trigger().is_none_or(|trigger| has(me, trigger)) {
+                        spawn_slot(bar, f, me, item);
+                    }
                 }
             });
     });
@@ -669,8 +604,8 @@ fn spawn_flight(bar: &mut ChildSpawnerCommands, f: &Style) {
     bar.spawn((
         Node {
             height: px(BAR),
-            padding: UiRect::axes(px(14), px(8)),
-            column_gap: px(16),
+            padding: UiRect::axes(px(12), px(8)),
+            column_gap: px(8),
             ..default()
         },
         BackgroundColor(PLATE),
@@ -678,12 +613,12 @@ fn spawn_flight(bar: &mut ChildSpawnerCommands, f: &Style) {
     .with_children(|plate| {
         plate
             .spawn(Node {
-                width: px(142),
+                width: px(128),
                 justify_content: JustifyContent::SpaceBetween,
                 ..column(0.0)
             })
             .with_children(|words| {
-                words.spawn((f.title("", 38.0, TEXT), Readout::Speed));
+                words.spawn((f.title("", 36.0, TEXT), Readout::Speed));
                 words.spawn(row(6.0)).with_children(|line| {
                     line.spawn((f.text("", 16.0, DIM), Readout::Relative));
                 });
@@ -744,11 +679,19 @@ fn spawn_slot(bar: &mut ChildSpawnerCommands, f: &Style, me: &Ship, item: Item) 
     let arms = me.spec.arms;
     let (width, picture) = match item {
         Item::Railgun => (124.0, f.rail(arms.rail, 108.0)),
-        Item::Pdc => (146.0, f.cannon(arms.cannon, 108.0)),
+        Item::Pdc => (130.0, f.cannon(arms.cannon, 108.0)),
         Item::Torpedo => (124.0, f.missile(arms.missile, 108.0)),
-        Item::Decoy => (66.0, photo(f.glyph_image(Glyph::Decoy), 30.0, 30.0)),
-        Item::Radiator => (66.0, photo(f.glyph_image(Glyph::Radiator), 30.0, 30.0)),
-        Item::Cabin => (66.0, photo(f.glyph_image(Glyph::Cabin), 30.0, 30.0)),
+        Item::Special => {
+            let special = arms.special.unwrap_or(Special::Farol);
+            (124.0, f.special(special, 108.0))
+        }
+        Item::Wing => {
+            let craft = me.spec.wing.map_or(ShipClass::Petrel, |wing| wing.class);
+            (216.0, super::sheet::craft_picture(f, craft, 64.0))
+        }
+        Item::Decoy => (62.0, photo(f.glyph_image(Glyph::Decoy), 30.0, 30.0)),
+        Item::Radiator => (62.0, photo(f.glyph_image(Glyph::Radiator), 30.0, 30.0)),
+        Item::Cabin => (62.0, photo(f.glyph_image(Glyph::Cabin), 30.0, 30.0)),
     };
     let corner = |left: Val, right: Val, top: Val, bottom: Val| Node {
         position_type: PositionType::Absolute,
@@ -787,9 +730,13 @@ fn spawn_slot(bar: &mut ChildSpawnerCommands, f: &Style, me: &Ship, item: Item) 
                 width: size.width,
                 height: size.height,
                 ..corner(
-                    if item.is_weapon() { px(5) } else { px(15) },
+                    if item.trigger().is_some() {
+                        px(5)
+                    } else {
+                        px(11)
+                    },
                     Val::Auto,
-                    px(19),
+                    px(if item == Item::Wing { 38.0 } else { 19.0 }),
                     Val::Auto,
                 )
             },
@@ -809,6 +756,31 @@ fn spawn_slot(bar: &mut ChildSpawnerCommands, f: &Style, me: &Ship, item: Item) 
             SlotText::State(item),
             corner(px(5), Val::Auto, Val::Auto, px(3)),
         ));
+        if item == Item::Wing {
+            spawn_flights(slot, f, me);
+            return;
+        }
+        let lots = lots(me, item);
+        if lots.len() > 1 {
+            slot.spawn(Node {
+                column_gap: px(3),
+                ..corner(px(6), Val::Auto, px(20), Val::Auto)
+            })
+            .with_children(|dots| {
+                for lot in 0..lots.len() {
+                    dots.spawn((
+                        SlotLot(item, lot),
+                        Node {
+                            width: px(6),
+                            height: px(6),
+                            border_radius: BorderRadius::MAX,
+                            ..default()
+                        },
+                        BackgroundColor(DIM),
+                    ));
+                }
+            });
+        }
         slot.spawn(Node {
             column_gap: px(2),
             row_gap: px(2),
@@ -833,6 +805,104 @@ fn spawn_slot(bar: &mut ChildSpawnerCommands, f: &Style, me: &Ship, item: Item) 
     });
 }
 
+/// How many there are of each kind of munition in a slot, in the order the key follows.
+fn lots(me: &Ship, item: Item) -> Vec<u32> {
+    match item {
+        Item::Railgun => me.slugs.lots.iter().map(|lot| lot.1).collect(),
+        Item::Torpedo => me.torpedoes.lots.iter().map(|lot| lot.1).collect(),
+        Item::Pdc | Item::Special | Item::Wing | Item::Decoy | Item::Radiator | Item::Cabin => {
+            Vec::new()
+        }
+    }
+}
+
+/// Both flights of a carrier: who is ready, who is out, and what they were told.
+fn spawn_flights(slot: &mut ChildSpawnerCommands, f: &Style, me: &Ship) {
+    let Some(wing) = me.spec.wing else {
+        return;
+    };
+    slot.spawn(Node {
+        position_type: PositionType::Absolute,
+        right: px(6),
+        top: px(4),
+        width: px(142),
+        ..column(2.0)
+    })
+    .with_children(|list| {
+        for (flight, name) in FLIGHTS.into_iter().enumerate() {
+            list.spawn(row(3.0)).with_children(|line| {
+                line.spawn((
+                    Node {
+                        width: px(42),
+                        ..default()
+                    },
+                    children![(f.bold(name, 16.0, TEXT), FlightText::Name(flight))],
+                ));
+                for craft in 0..wing.count.div_ceil(2) {
+                    line.spawn((
+                        f.glyph(Glyph::Craft, 13.0, GOOD),
+                        FlightCraft(flight, craft),
+                    ));
+                }
+            });
+            list.spawn((f.text("", 13.0, DIM), FlightText::Order(flight)));
+        }
+    });
+}
+
+fn update_flights(
+    game: Res<Game>,
+    helm: Res<Helm>,
+    mut texts: Query<(&FlightText, &mut Text, &mut TextColor)>,
+    mut craft: Query<(&FlightCraft, &mut ImageNode)>,
+) {
+    let me = game.me();
+    for (kind, mut text, mut color) in &mut texts {
+        match *kind {
+            FlightText::Name(flight) => {
+                let held = helm.trigger == Trigger::Wing && helm.flight == flight;
+                color.set_if_neq(TextColor(if held { GOOD } else { TEXT }));
+            }
+            FlightText::Order(flight) => {
+                let name = |ship: ShipId| {
+                    let ship = game.battle.ships.get(ship.0);
+                    ship.map_or("", |ship| ship.name.as_str())
+                };
+                let muster = game.battle.muster(game.player, flight);
+                let content = match game.battle.errand(me.id, flight as u8) {
+                    Sortie::Strike(mark) => format!("ataca {}", name(mark)),
+                    Sortie::Escort(mark) if mark == me.id => "protege nossa nave".into(),
+                    Sortie::Escort(mark) => format!("protege {}", name(mark)),
+                    Sortie::Hold if muster.out > 0 => "voltando".into(),
+                    Sortie::Hold => "no hangar".into(),
+                };
+                set_text(&mut text, content);
+            }
+        }
+    }
+    for (mark, mut image) in &mut craft {
+        let muster = game.battle.muster(game.player, mark.0);
+        let mut place = mark.1;
+        let mut tint = Color::NONE;
+        // Out first, then ready, then in the workshop, then gone.
+        for (count, color) in [
+            (muster.out, FRIEND),
+            (muster.ready, GOOD),
+            (muster.turning, WARN),
+            (muster.lost, BAD.with_alpha(0.5)),
+        ] {
+            if place < count {
+                tint = color;
+                break;
+            }
+            place -= count;
+        }
+        if image.color != tint {
+            image.color = tint;
+        }
+    }
+}
+
 /// Condition of one gun, turret or tube.
 fn unit_color(me: &Ship, item: Item, unit: usize) -> Color {
     let (module, ready) = match item {
@@ -842,7 +912,12 @@ fn unit_color(me: &Ship, item: Item, unit: usize) -> Color {
         ),
         Item::Pdc => (me.spec.pdcs[unit].module, me.pdcs[unit].ammo > 0),
         Item::Torpedo => (me.spec.tubes[unit].module, me.tubes[unit] <= 0.0),
-        Item::Decoy | Item::Radiator | Item::Cabin => return DIM,
+        Item::Special => {
+            let gadget = &me.gadgets[unit];
+            let fed = gadget.rounds > 0 || is_laser(me);
+            (me.spec.specials[unit].module, gadget.cooldown <= 0.0 && fed)
+        }
+        Item::Wing | Item::Decoy | Item::Radiator | Item::Cabin => return DIM,
     };
     match me.modules[module].state() {
         ModuleState::Destroyed => BAD,
@@ -850,6 +925,12 @@ fn unit_color(me: &Ship, item: Item, unit: usize) -> Color {
         ModuleState::Working if ready => GOOD,
         ModuleState::Working => DIM.with_alpha(0.5),
     }
+}
+
+/// Lasers run on power: there is no ammunition to count.
+fn is_laser(me: &Ship) -> bool {
+    let special = me.spec.arms.special;
+    special.is_some_and(|special| special.spec().method == Method::Laser)
 }
 
 /// Readiness of the soonest working unit, 0..=1.
@@ -879,7 +960,22 @@ fn readiness(me: &Ship, item: Item) -> f64 {
                 .map(|(m, wait)| (m.module, *wait));
             best(&mut waits, me.spec.tube_reload)
         }
-        Item::Decoy => 1.0 - me.decoy_cooldown / 3.0,
+        Item::Special => {
+            let reload = me.spec.arms.special.map_or(0.0, |s| s.spec().reload);
+            let mut waits = me
+                .spec
+                .specials
+                .iter()
+                .zip(&me.gadgets)
+                .map(|(m, gadget)| (m.module, gadget.cooldown));
+            if reload > 0.0 {
+                best(&mut waits, reload)
+            } else {
+                1.0
+            }
+        }
+        Item::Wing => 1.0,
+        Item::Decoy => 1.0 - me.decoy_cooldown / crate::sim::ordnance::DECOY_REST,
         Item::Radiator => me.radiators,
         Item::Cabin => me.atmosphere,
         Item::Pdc => 0.0,
@@ -891,17 +987,20 @@ fn readiness(me: &Ship, item: Item) -> f64 {
 fn slot_reading(me: &Ship, item: Item) -> (String, &'static str, bool) {
     let powered = me.power() > 0.0;
     let working = |kind: ModuleKind| me.output(kind) > 0.0;
-    let weapon = |left: u32, usable: bool| {
-        let state = if usable { "" } else { "sem ação" };
+    // How many are left of the kind that would be fired, and its name.
+    let weapon = |left: u32, name: &'static str, usable: bool| {
+        let state = if usable { name } else { "sem ação" };
         (left.to_string(), state, usable && left > 0)
     };
     match item {
         Item::Railgun => weapon(
-            me.slugs,
+            count_of(&me.slugs, me.slug()),
+            me.slug().spec().name,
             me.main_power() > 0.0 && working(ModuleKind::Railgun),
         ),
         Item::Torpedo => weapon(
-            me.torpedoes,
+            count_of(&me.torpedoes, me.missile()),
+            me.missile().spec().name,
             powered && working(ModuleKind::Tube) && working(ModuleKind::Magazine),
         ),
         Item::Pdc => {
@@ -917,6 +1016,16 @@ fn slot_reading(me: &Ship, item: Item) -> (String, &'static str, bool) {
                 powered && working(ModuleKind::Pdc) && rounds > 0,
             )
         }
+        Item::Special => {
+            let count = if is_laser(me) {
+                String::new()
+            } else {
+                me.special_rounds().to_string()
+            };
+            let usable = me.has_special();
+            (count, if usable { "" } else { "sem ação" }, usable)
+        }
+        Item::Wing => (String::new(), "", working(ModuleKind::Hangar)),
         Item::Decoy => (me.decoys.to_string(), "", me.decoys > 0),
         Item::Radiator => {
             let state = if me.controls.radiators_out {
@@ -937,23 +1046,25 @@ fn slot_reading(me: &Ship, item: Item) -> (String, &'static str, bool) {
     }
 }
 
+fn count_of<T: Copy + PartialEq>(store: &Store<T>, kind: T) -> u32 {
+    let lot = store.lots.iter().find(|(other, _)| *other == kind);
+    lot.map_or(0, |(_, count)| *count)
+}
+
 fn is_selected(helm: &Helm, item: Item) -> bool {
-    match item {
-        Item::Railgun => helm.trigger == Trigger::Railgun,
-        Item::Pdc => helm.trigger == Trigger::Pdc,
-        Item::Torpedo => helm.trigger == Trigger::Torpedo,
-        Item::Decoy | Item::Radiator | Item::Cabin => false,
-    }
+    item.trigger() == Some(helm.trigger)
 }
 
 fn update_slots(
     game: Res<Game>,
     helm: Res<Helm>,
+    style: Res<Style>,
     mut frames: Query<(&Slot, &mut BackgroundColor, &mut BorderColor), Without<SlotLamp>>,
     mut images: Query<(&SlotImage, &mut ImageNode)>,
     mut texts: Query<(&SlotText, &mut Text, &mut TextColor)>,
     mut shades: Query<(&SlotShade, &mut Node)>,
-    mut lamps: Query<(&SlotLamp, &mut BackgroundColor), Without<Slot>>,
+    mut lamps: Query<(&SlotLamp, &mut BackgroundColor), (Without<Slot>, Without<SlotLot>)>,
+    mut dots: Query<(&SlotLot, &mut BackgroundColor), Without<Slot>>,
 ) {
     /// Fill of the weapon in hand.
     const HELD: Color = Color::srgb(0.17, 0.23, 0.31);
@@ -977,6 +1088,25 @@ fn update_slots(
         if image.color != color {
             image.color = color;
         }
+        if slot.0 == Item::Torpedo {
+            // The picture is of the missile that would leave next.
+            let (picture, _) = style.missile(me.missile(), 1.0);
+            if image.image != picture.image {
+                image.image = picture.image;
+            }
+        }
+    }
+    for (dot, mut color) in &mut dots {
+        let count = lots(me, dot.0).get(dot.1).copied().unwrap_or_default();
+        let loaded = match dot.0 {
+            Item::Railgun => me.slugs.lots.get(dot.1).map(|lot| lot.0) == Some(me.slug()),
+            _ => me.torpedoes.lots.get(dot.1).map(|lot| lot.0) == Some(me.missile()),
+        };
+        color.set_if_neq(BackgroundColor(match (loaded, count) {
+            (_, 0) => TRACK,
+            (true, _) => TEXT,
+            (false, _) => DIM.with_alpha(0.55),
+        }));
     }
     for (kind, mut text, mut color) in &mut texts {
         let (item, content) = match *kind {
@@ -1019,7 +1149,7 @@ fn spawn_target(root: &mut ChildSpawnerCommands, f: &Style, telescope: &Telescop
         panel(Node {
             position_type: PositionType::Absolute,
             right: px(20),
-            top: px(18),
+            top: px(50),
             width: px(364),
             ..default()
         }),
@@ -1057,7 +1187,7 @@ fn spawn_target(root: &mut ChildSpawnerCommands, f: &Style, telescope: &Telescop
                 ],
             ));
         }
-        super::reach::spawn_band(column, f, me.spec.arms.missile);
+        super::reach::spawn_band(column, f, me.missile());
     });
 }
 
@@ -1070,7 +1200,7 @@ const FIRST_KEYS: [(&str, &str); 8] = [
     ("V", "soltar iscas"),
     ("T", "próximo alvo"),
     ("M", "mapa"),
-    ("F1", "todas as teclas"),
+    ("F1", "todas as teclas; de novo, fecha"),
 ];
 
 const EVERY_KEY: [(&str, &[(&str, &str)]); 4] = [
@@ -1093,6 +1223,8 @@ const EVERY_KEY: [(&str, &[(&str, &str)]); 4] = [
         "Atirar",
         &[
             ("1 2 3", "railgun, canhões, mísseis"),
+            ("4", "laser, obus, foguetes ou minas"),
+            ("1 1", "trocar a munição; 3 3 troca o míssil"),
             ("Clique", "atirar"),
             ("G", "lançar mísseis direto"),
             ("F", "manter o nariz na solução de tiro"),
@@ -1107,7 +1239,7 @@ const EVERY_KEY: [(&str, &[(&str, &str)]); 4] = [
     (
         "Cuidar da nave",
         &[
-            ("N", "prioridade dos reparos"),
+            ("N", "avarias: o que consertar primeiro"),
             ("L", "radiadores"),
             ("K", "ar da cabine"),
             ("B", "ejetar o reator em falha"),
@@ -1118,6 +1250,9 @@ const EVERY_KEY: [(&str, &[(&str, &str)]); 4] = [
         &[
             ("M", "mapa"),
             ("F5 a F8", "ordens à esquadra"),
+            ("5", "esquadrilha Alfa ou Bravo"),
+            ("Clique", "com 5: atacar ou proteger quem está na mira"),
+            ("U", "chamar as esquadrilhas de volta"),
             ("Enter", "pausa tática"),
             (", e .", "velocidade do tempo"),
             ("P", "piloto automático"),
@@ -1143,6 +1278,22 @@ fn spawn_key_lines(
             line.spawn(f.text(action, 17.0, TEXT));
         });
     }
+}
+
+/// Where to find the keys once their list is closed.
+fn spawn_key_hint(root: &mut ChildSpawnerCommands, f: &Style) {
+    root.spawn((
+        HelpPanel::Hint,
+        Node {
+            position_type: PositionType::Absolute,
+            right: px(20),
+            top: px(14),
+            padding: UiRect::axes(px(8), px(3)),
+            ..row(8.0)
+        },
+        BackgroundColor(PLATE),
+        children![f.key("F1"), f.text("teclas", 16.0, DIM)],
+    ));
 }
 
 fn spawn_first_keys(root: &mut ChildSpawnerCommands, f: &Style) {
@@ -1215,15 +1366,6 @@ fn spawn_notice(root: &mut ChildSpawnerCommands, f: &Style) {
         column.spawn((f.title("", 84.0, TEXT), Readout::Verdict));
         column.spawn(framed(f, Readout::VerdictDetail, 20.0, TEXT));
     });
-}
-
-fn state_color(state: ModuleState) -> Color {
-    match state {
-        ModuleState::Working => GOOD,
-        ModuleState::Damaged => WARN,
-        ModuleState::Critical => BAD,
-        ModuleState::Destroyed => Color::srgb(0.34, 0.10, 0.08),
-    }
 }
 
 /// Module name with its state, in agreement: "Ponte destruída", "Sensores críticos".
@@ -1328,6 +1470,8 @@ fn mark(game: &Game, event: &Event) -> Glyph {
         Event::Wave { .. } => Glyph::Survival,
         Event::DecoyDropped { .. } => Glyph::Decoy,
         Event::RailFired { .. } => Glyph::Railgun,
+        Event::SpecialFired { .. } => Glyph::Special,
+        Event::CraftLaunched { .. } | Event::CraftLanded { .. } => Glyph::Craft,
         Event::FireStarted { .. } | Event::Detonation { .. } | Event::Impact { .. } => Glyph::Fire,
     }
 }
@@ -1388,9 +1532,10 @@ fn objective(battle: &Battle, me: &Ship) -> String {
             let foes = battle
                 .ships
                 .iter()
-                .filter(|ship| ship.team != me.team && ship.is_effective())
+                .filter(|ship| ship.team != me.team && ship.holds_field())
                 .count();
             match foes {
+                0 => String::new(),
                 1 => "Falta 1 nave inimiga".into(),
                 _ => format!("Faltam {foes} naves inimigas"),
             }
@@ -1444,7 +1589,7 @@ fn update_orders(
 ) {
     let me = game.me();
     let led = game.battle.ships.iter().any(|ship| {
-        ship.team == me.team && ship.id != me.id && ship.is_effective() && !ship.spec.is_civilian()
+        ship.team == me.team && ship.id != me.id && ship.holds_field() && !ship.spec.is_civilian()
     });
     let display = if led { Display::Flex } else { Display::None };
     if bar.display != display {
@@ -1621,6 +1766,9 @@ fn describe(game: &Game, event: &Event, mine: bool) -> Option<(String, Color)> {
         | Event::HelmRelieved { .. }
         | Event::FireStarted { .. }
         | Event::RailFired { .. }
+        | Event::SpecialFired { .. }
+        | Event::CraftLaunched { .. }
+        | Event::CraftLanded { .. }
         | Event::TorpedoKilled { .. }
         | Event::Detonation { .. }
         | Event::DecoyDropped { .. }
@@ -1718,7 +1866,6 @@ fn read(
             .aim_part
             .map_or("Centro da nave", ModuleKind::name)
             .to_string(),
-        Readout::Repairs => repair_name(me.controls.repair_focus).to_string(),
         Readout::Verdict => notice(game).0,
         Readout::VerdictDetail => notice(game).1,
         Readout::Objective => objective(&game.battle, me),
@@ -1752,15 +1899,6 @@ fn assistance(game: &Game, helm: &Helm) -> String {
             let time = time.map_or(String::new(), |t| format!(", {t:.0} s"));
             format!("Indo ao ponto marcado: {}{time}", distance(left))
         }
-    }
-}
-
-fn repair_name(focus: RepairFocus) -> &'static str {
-    match focus {
-        RepairFocus::Balanced => "Reparos sem prioridade",
-        RepairFocus::Mobility => "Motor e manobra",
-        RepairFocus::Weapons => "Armas e sensores",
-        RepairFocus::Survival => "Reator e tripulação",
     }
 }
 
@@ -1867,55 +2005,11 @@ fn update_gauges(
     }
 }
 
-fn update_schematic(
-    time: Res<Time>,
-    game: Res<Game>,
-    mut boxes: Query<(&ModuleBox, &mut BorderColor, &mut BackgroundColor), Without<CrewDot>>,
-    mut dots: Query<(&CrewDot, &mut BackgroundColor), Without<ModuleBox>>,
-    mut figures: Query<(&CrewFigure, &mut ImageNode)>,
-) {
-    let me = game.me();
-    let blink = (time.elapsed_secs() * 9.0).sin() * 0.5 + 0.5;
-    for (module, mut border, mut fill) in &mut boxes {
-        let module = &me.modules[module.0];
-        let color = if me.destroyed {
-            state_color(ModuleState::Destroyed)
-        } else {
-            state_color(module.state())
-        };
-        border.set_if_neq(BorderColor::all(color.with_alpha(0.9)));
-        let fill_color = if module.fire > 0.0 {
-            Color::srgba(1.0, 0.45, 0.1, 0.35 + 0.5 * blink)
-        } else {
-            let alpha = if module.state() == ModuleState::Working {
-                0.10
-            } else {
-                0.45
-            };
-            color.with_alpha(alpha)
-        };
-        fill.set_if_neq(BackgroundColor(fill_color));
-    }
-    let health = |index: usize| match me.crew[index].health {
-        Health::Fit => TEXT,
-        Health::Wounded => WARN,
-        Health::Dead => BAD,
-    };
-    for (dot, mut color) in &mut dots {
-        color.set_if_neq(BackgroundColor(health(dot.0)));
-    }
-    for (figure, mut image) in &mut figures {
-        let tint = health(figure.0);
-        if image.color != tint {
-            image.color = tint;
-        }
-    }
-}
-
 fn update_panels(
     game: Res<Game>,
     helm: Res<Helm>,
     chart: Res<Chart>,
+    board: Res<damage::Board>,
     mut help: Query<(&HelpPanel, &mut Visibility), (Without<TelescopePanel>, Without<HudRoot>)>,
     mut telescope: Single<
         &mut Visibility,
@@ -1933,12 +2027,17 @@ fn update_panels(
     // A lesson ends with the panel of the coach on screen, not with a report.
     let covered = game.reported && !matches!(game.mode, Mode::Lesson(_));
     root.set_if_neq(show(!covered));
-    let helped = helm.help && !game.is_out() && !chart.open;
+    let busy = chart.open || board.open;
+    let helped = helm.help && !game.is_out() && !busy;
     for (panel, mut visibility) in &mut help {
-        let wanted = helm.wants_every_key() == (*panel == HelpPanel::Every);
-        visibility.set_if_neq(show(helped && wanted));
+        let wanted = match panel {
+            HelpPanel::First => helped && !helm.wants_every_key(),
+            HelpPanel::Every => helped && helm.wants_every_key(),
+            HelpPanel::Hint => !helped,
+        };
+        visibility.set_if_neq(show(wanted));
     }
-    telescope.set_if_neq(show(game.target.is_some() && !game.is_out() && !chart.open));
+    telescope.set_if_neq(show(game.target.is_some() && !game.is_out() && !busy));
 }
 
 /// Point near the edge of the screen in the direction of something out of view.
@@ -1983,7 +2082,7 @@ fn place_markers(
         .battle
         .ships
         .iter()
-        .filter(|ship| ship.id != me.id && !ship.withdrawn)
+        .filter(|ship| ship.id != me.id && ship.is_present())
         .filter(|ship| ship.is_effective() || ship.pos.distance(me.pos) < 9000.0)
         .collect();
     for (marker, mut node, mut visibility, mut border, children) in &mut markers {
@@ -1998,11 +2097,19 @@ fn place_markers(
             Marker::Nose | Marker::Lead | Marker::PdcLead | Marker::Prograde if chart.open => None,
             Marker::Ship(slot) => others.get(slot).map(|ship| {
                 let range = ship.pos.distance(me.pos);
-                label = format!("{}\n{}", ship.name, distance(range));
                 let base = if ship.team == me.team { FRIEND } else { FOE };
                 let selected = game.target == Some(ship.id);
+                // A swarm would bury the screen in names.
+                let small = ship.berth.is_some();
+                if !small || selected {
+                    label = format!("{}\n{}", ship.name, distance(range));
+                }
+                let side = px(if small { 14.0 } else { 30.0 });
+                if node.width != side {
+                    (node.width, node.height) = (side, side);
+                }
                 // Friends fly close together, so on the chart only their names fit.
-                if chart.open && ship.team == me.team {
+                if chart.open && ship.team == me.team && !small {
                     label.clone_from(&ship.name);
                 }
                 tint = Some(if !ship.is_effective() {

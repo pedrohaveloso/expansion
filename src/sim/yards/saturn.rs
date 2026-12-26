@@ -83,6 +83,9 @@ pub(super) fn prometheus() -> ShipSpec {
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
+        specials: Vec::new(),
+        bays: l.bays,
+        wing: None,
     }
 }
 
@@ -171,6 +174,9 @@ pub(super) fn iapetus() -> ShipSpec {
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
+        specials: Vec::new(),
+        bays: l.bays,
+        wing: None,
     }
 }
 
@@ -238,6 +244,9 @@ pub(super) fn daphnis() -> ShipSpec {
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
+        specials: Vec::new(),
+        bays: l.bays,
+        wing: None,
     }
 }
 
@@ -310,8 +319,8 @@ pub(super) fn titan() -> ShipSpec {
     }
     l.pdc([22.0, 0.0, 20.0], [1.0, 0.0, 0.0]);
     l.pdc([-22.0, 0.0, 20.0], [-1.0, 0.0, 0.0]);
-    l.pdc([14.0, 0.0, 52.0], [1.0, 0.0, 0.1]);
-    l.pdc([-14.0, 0.0, 52.0], [-1.0, 0.0, 0.1]);
+    l.pdc([14.0, 0.0, 46.0], [1.0, 0.0, 0.0]);
+    l.pdc([-14.0, 0.0, 46.0], [-1.0, 0.0, 0.0]);
     l.pdc([6.0, -14.0, 60.0], [0.2, -1.0, 0.2]);
     l.pdc([-6.0, -14.0, 60.0], [-0.2, -1.0, 0.2]);
     l.crew(bridge, &[Pilot, Gunner, Sensors, Gunner, Pilot, Sensors]);
@@ -348,6 +357,9 @@ pub(super) fn titan() -> ShipSpec {
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
+        specials: Vec::new(),
+        bays: l.bays,
+        wing: None,
     }
 }
 
@@ -400,6 +412,9 @@ pub(super) fn hauler() -> ShipSpec {
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
+        specials: Vec::new(),
+        bays: l.bays,
+        wing: None,
     }
 }
 
@@ -467,7 +482,7 @@ pub(super) fn depot() -> ShipSpec {
     }
     for x in [1.0, -1.0] {
         l.pdc([x * 25.0, 0.0, 22.0], [x, 0.0, 0.0]);
-        l.pdc([x * 15.0, 0.0, 50.0], [x, 0.0, 0.1]);
+        l.pdc([x * 15.0, 0.0, 45.0], [x, 0.0, 0.0]);
         l.pdc([x * 6.0, -15.0, 60.0], [x * 0.2, -1.0, 0.2]);
         l.pdc([x * 6.0, 15.0, 62.0], [x * 0.2, 1.0, 0.2]);
     }
@@ -505,6 +520,9 @@ pub(super) fn depot() -> ShipSpec {
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
+        specials: Vec::new(),
+        bays: l.bays,
+        wing: None,
     }
 }
 
@@ -569,6 +587,9 @@ pub(super) fn pan() -> ShipSpec {
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
+        specials: Vec::new(),
+        bays: l.bays,
+        wing: None,
     }
 }
 
@@ -651,6 +672,9 @@ pub(super) fn mimas() -> ShipSpec {
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
+        specials: Vec::new(),
+        bays: l.bays,
+        wing: None,
     }
 }
 
@@ -720,6 +744,9 @@ pub(super) fn hyperion() -> ShipSpec {
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
+        specials: Vec::new(),
+        bays: l.bays,
+        wing: None,
     }
 }
 
@@ -808,6 +835,9 @@ pub(super) fn enceladus() -> ShipSpec {
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
+        specials: Vec::new(),
+        bays: l.bays,
+        wing: None,
     }
 }
 

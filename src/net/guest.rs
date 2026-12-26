@@ -107,6 +107,7 @@ mod tests {
     use crate::sim::ai::Pilot;
     use crate::sim::arms::Missile;
     use crate::sim::damage::Weapon;
+    use crate::sim::hangar::{Berth, Sortie};
     use crate::sim::mission::{Fate, Tally};
     use crate::sim::ordnance::{Seek, Torpedo};
     use crate::sim::replica::{MAX_ROSTER, Newcomer};
@@ -353,10 +354,18 @@ mod tests {
             controls.strafe = DVec3::splat(1e300);
             controls.target = Some(ShipId(900));
             controls.rail_aim = Some(DVec3::ZERO);
+            controls.special_aim = Some(DVec3::NAN);
+            controls.repair_first = Some(60_000);
+            (controls.slug, controls.missile) = (250, 250);
+            controls.flights = [Sortie::Strike(ShipId(900)), Sortie::Escort(ShipId(0))];
         });
         let ship = &table.original.ships[1];
         assert!(ship.pos.is_finite() && ship.rot.is_finite());
         assert!(ship.controls.throttle <= 2.0 && ship.controls.target.is_none());
+        assert_eq!(ship.controls.special_aim, None);
+        // An order about a ship that exists goes through.
+        let flights = [Sortie::Hold, Sortie::Escort(ShipId(0))];
+        assert_eq!(ship.controls.flights, flights);
     }
 
     /// A battle, its copy and somebody following it from the second ship.
@@ -476,6 +485,26 @@ mod tests {
         original.tallies[1].kills = vec![ShipId(0); 3];
         deliver(&original, &mut copy, &mut guest);
         assert_eq!(copy.tallies[1], Tally::default());
+    }
+
+    #[test]
+    fn craft_need_a_carrier_that_is_already_there() {
+        for (carrier, joined) in [(ShipId(0), 3), (ShipId(2), 2), (ShipId(900), 2)] {
+            let (original, mut copy, _) = duel();
+            let craft = Newcomer {
+                class: ShipClass::Petrel,
+                berth: Some(Berth {
+                    carrier,
+                    flight: 0,
+                    docked: true,
+                    turnaround: 0.0,
+                }),
+                ..Newcomer::of(original.ship(ShipId(0)))
+            };
+            Guest::hear(&mut copy, vec![News::Joined(craft)], 0);
+            assert_eq!(copy.ships.len(), joined, "{carrier:?}");
+            copy.step();
+        }
     }
 
     #[test]

@@ -5,9 +5,9 @@ use super::hulls::{self, Section, ShipModel, Skin, arsenal};
 use super::meshes::Bvh;
 use super::world::{Effect, GlowMaterial, Palette, SpriteBatch, faction_index};
 use crate::sim::ShipId;
-use crate::sim::arms::{Cannon, Missile, Rail};
+use crate::sim::arms::{Cannon, Method, Missile, Rail, Special};
 use crate::sim::ordnance::within_arc;
-use crate::sim::spec::{Faction, ModuleKind, ShipClass, spec};
+use crate::sim::spec::{Faction, ModuleKind, Mount, ShipClass, spec};
 use bevy::asset::RenderAssetUsages;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::platform::collections::{HashMap, HashSet};
@@ -35,9 +35,10 @@ pub struct Shipyard {
     models: HashMap<ShipClass, ShipModel>,
     /// The ones on the graphics card, which could not hold them all.
     pub classes: HashMap<ShipClass, ClassMeshes>,
-    /// In the order of `Cannon::ALL`, `Rail::ALL` and `Missile::ALL`.
+    /// In the order of `ALL` of each kind; the mines come after the missiles.
     cannons: Vec<Parts>,
     rails: Vec<Parts>,
+    specials: Vec<Parts>,
     missiles: Vec<Parts>,
     plume: Handle<Mesh>,
     flag: Handle<Mesh>,
@@ -49,6 +50,12 @@ pub struct ShipView(pub ShipId);
 
 #[derive(Component)]
 struct PdcView {
+    ship: ShipId,
+    gun: usize,
+}
+
+#[derive(Component)]
+struct SpecialView {
     ship: ShipId,
     gun: usize,
 }
@@ -191,19 +198,32 @@ impl Slipway {
 
 fn build_shipyard(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, setup: Res<Setup>) {
     // Occlusion takes a moment, and every model is independent.
-    let (cannons, rails) = std::thread::scope(|scope| {
+    let (cannons, rails, specials) = std::thread::scope(|scope| {
         let cannons = Cannon::ALL.map(|model| scope.spawn(move || arsenal::cannon(model)));
         let rails = Rail::ALL.map(|model| scope.spawn(move || arsenal::rail(model)));
+        let specials = Special::ALL.map(|model| scope.spawn(move || arsenal::special(model)));
         (
             cannons.map(|job| job.join().unwrap_or_default()),
             rails.map(|job| job.join().unwrap_or_default()),
+            specials.map(|job| job.join().unwrap_or_default()),
         )
     });
     let mut stock = |models: &[Section]| -> Vec<Parts> {
         models.iter().map(|m| upload(&mut meshes, m)).collect()
     };
-    let (cannons, rails) = (stock(&cannons), stock(&rails));
-    let missiles = stock(&Missile::ALL.map(arsenal::missile));
+    let (cannons, rails, specials) = (stock(&cannons), stock(&rails), stock(&specials));
+    let mines = Special::ALL
+        .into_iter()
+        .filter_map(|special| match special.spec().method {
+            Method::Mines(mine) => Some(mine),
+            Method::Laser | Method::Howitzer | Method::Rockets => None,
+        });
+    let models: Vec<Section> = Missile::ALL
+        .into_iter()
+        .chain(mines)
+        .map(arsenal::missile)
+        .collect();
+    let missiles = stock(&models);
     let mut scar = SpriteBatch::default();
     let soot = Vec4::new(0.012, 0.011, 0.01, 0.94);
     scar.quad(Vec3::ZERO, Vec3::X, Vec3::Y, soot, 3);
@@ -212,6 +232,7 @@ fn build_shipyard(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, setu
         classes: HashMap::default(),
         cannons,
         rails,
+        specials,
         missiles,
         plume: meshes.add(plume_mesh()),
         flag: meshes.add(Rectangle::new(1.0, 1.0)),
@@ -228,6 +249,7 @@ fn build_shipyard(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, setu
 fn launch_hulls(
     mut slipway: ResMut<Slipway>,
     stage: Res<super::tree::OnStage>,
+    next: Res<super::tree::Anticipated>,
     screen: Res<State<Screen>>,
     game: Option<Res<Game>>,
     mut yard: ResMut<Shipyard>,
@@ -250,7 +272,7 @@ fn launch_hulls(
         }
         _ => std::iter::once(stage.0).collect(),
     };
-    for class in &wanted {
+    for class in wanted.iter().chain(&next.0) {
         if !models.contains_key(class) {
             slipway.order(*class);
         }
@@ -258,7 +280,7 @@ fn launch_hulls(
     let spare: Vec<ShipClass> = models
         .keys()
         .copied()
-        .filter(|class| !wanted.contains(class))
+        .filter(|class| !wanted.contains(class) && next.0 != Some(*class))
         .collect();
     for class in spare.iter().skip(KEPT) {
         models.remove(class);
@@ -381,6 +403,17 @@ pub fn spawn_display(
                 spawn_parts(head, &yard.cannons[ship.arms.cannon as usize], &materials);
             });
         }
+        if let Some(special) = ship.arms.special {
+            for mount in &ship.specials {
+                root.spawn((
+                    special_transform(mount, special, Vec3::NEG_Z),
+                    Visibility::default(),
+                ))
+                .with_children(|head| {
+                    spawn_parts(head, &yard.specials[special as usize], &materials);
+                });
+            }
+        }
         for mount in ship.railguns.iter().filter(|mount| mount.is_turret()) {
             let side = Vec3::Y * mount.position.y.signum() as f32;
             root.spawn((
@@ -404,6 +437,27 @@ fn turret_transform(position: Vec3, axis: Vec3, aim: Vec3) -> Transform {
         axis
     };
     Transform::from_translation(position).looking_to(aim, up)
+}
+
+/// Seat of a special weapon. Mine racks do not turn, and the pods of a craft hang from its
+/// wings without a ring.
+pub fn special_transform(mount: &Mount, special: Special, aim: Vec3) -> Transform {
+    let (axis, scale) = (mount.axis.as_vec3(), mount.scale as f32);
+    let aim = if matches!(special.spec().method, Method::Mines(_)) {
+        axis
+    } else {
+        aim
+    };
+    let mut place = if scale < 0.6 {
+        Transform::from_translation(mount.position.as_vec3()).looking_to(aim, Vec3::Y)
+    } else {
+        turret_transform(mount.position.as_vec3(), axis, aim)
+    };
+    if scale < 0.6 {
+        let up = place.up();
+        place.translation -= up * 0.85 * scale;
+    }
+    place.with_scale(Vec3::splat(scale))
 }
 
 fn forget_wrecks(mut wrecks: ResMut<Wrecks>, mut scars: ResMut<Scars>) {
@@ -488,6 +542,18 @@ fn spawn_ships(
                         spawn_parts(head, &yard.cannons[ship.spec.arms.cannon as usize], &skins);
                     });
                 }
+                if let Some(special) = ship.spec.arms.special {
+                    for (gun, mount) in ship.spec.specials.iter().enumerate() {
+                        root.spawn((
+                            SpecialView { ship: id, gun },
+                            special_transform(mount, special, mount.axis.as_vec3()),
+                            Visibility::default(),
+                        ))
+                        .with_children(|head| {
+                            spawn_parts(head, &yard.specials[special as usize], &skins);
+                        });
+                    }
+                }
                 for (gun, mount) in ship.spec.railguns.iter().enumerate() {
                     if !mount.is_turret() {
                         continue;
@@ -559,7 +625,7 @@ fn move_ships(
 ) {
     for (view, mut transform, mut visibility) in &mut views {
         let ship = game.battle.ship(view.0);
-        let gone = ship.withdrawn || wrecks.0.get(&view.0).is_some_and(|age| *age > 75.0);
+        let gone = !ship.is_present() || wrecks.0.get(&view.0).is_some_and(|age| *age > 75.0);
         visibility.set_if_neq(if gone {
             Visibility::Hidden
         } else {
@@ -573,6 +639,10 @@ fn aim_turrets(
     game: Res<Game>,
     mut pdcs: Query<(&PdcView, &mut Transform, &mut Visibility), Without<RailView>>,
     mut rails: Query<(&RailView, &mut Transform, &mut Visibility)>,
+    mut specials: Query<
+        (&SpecialView, &mut Transform, &mut Visibility),
+        (Without<RailView>, Without<PdcView>),
+    >,
 ) {
     let shown = |alive: bool| {
         if alive {
@@ -595,6 +665,16 @@ fn aim_turrets(
             mount.axis.as_vec3(),
             rest.as_vec3(),
         );
+        let intact = ship.modules[mount.module].integrity > 0.0 && !ship.destroyed;
+        visibility.set_if_neq(shown(intact));
+    }
+    for (view, mut transform, mut visibility) in &mut specials {
+        let ship = game.battle.ship(view.ship);
+        let mount = ship.spec.specials[view.gun];
+        if let Some(special) = ship.spec.arms.special {
+            let aim = ship.gadgets[view.gun].aim.as_vec3();
+            *transform = special_transform(&mount, special, aim);
+        }
         let intact = ship.modules[mount.module].integrity > 0.0 && !ship.destroyed;
         visibility.set_if_neq(shown(intact));
     }

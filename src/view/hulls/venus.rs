@@ -11,7 +11,7 @@ const EDGE: Form = Form::Blade(0.42);
 const FINE: Form = Form::Blade(0.2);
 
 /// Armour laid along both chines, standing off the hull by a hand's width.
-fn chines(y: &mut Kit, stations: &[(f32, f32)], rise: f32, reach: f32) {
+pub(super) fn chines(y: &mut Kit, stations: &[(f32, f32)], rise: f32, reach: f32) {
     let tone = y.p.main;
     // Clear of the facet underneath, which slopes the same way.
     let lift = Vec2::new(rise, reach).normalize() * 0.34 * y.k;
@@ -37,7 +37,15 @@ fn chines(y: &mut Kit, stations: &[(f32, f32)], rise: f32, reach: f32) {
 }
 
 /// Vertical fin on the centre line, above or below.
-fn fin(y: &mut Kit, x: f32, root: [f32; 2], base: f32, tip: [f32; 2], top: f32, paint: [f32; 3]) {
+pub(super) fn fin(
+    y: &mut Kit,
+    x: f32,
+    root: [f32; 2],
+    base: f32,
+    tip: [f32; 2],
+    top: f32,
+    paint: [f32; 3],
+) {
     let thick = 0.5 * y.k;
     y.plate(
         &[
@@ -52,7 +60,7 @@ fn fin(y: &mut Kit, x: f32, root: [f32; 2], base: f32, tip: [f32; 2], top: f32, 
 }
 
 /// Engine shroud: a blade that rounds off into the bell.
-fn shroud(y: &mut Kit, at: (f32, f32), z: [f32; 2], w: f32, h: f32) {
+pub(super) fn shroud(y: &mut Kit, at: (f32, f32), z: [f32; 2], w: f32, h: f32) {
     let length = z[1] - z[0];
     y.skin(
         at,

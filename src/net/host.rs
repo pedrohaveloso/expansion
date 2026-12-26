@@ -175,7 +175,7 @@ impl Host {
         news.extend(events.iter().filter_map(|event| {
             match event {
                 // Every copy sees its own rounds strike the rocks.
-                Event::RockHit { .. } => None,
+                Event::RockHit { .. } | Event::SpecialFired { .. } => None,
                 Event::RailFired { ship, gun, round } => battle
                     .rounds
                     .iter()

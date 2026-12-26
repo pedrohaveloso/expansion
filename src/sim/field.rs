@@ -69,16 +69,14 @@ impl Place {
             }
             Self::Venus => "Rocha escura contra as nuvens claras.",
             Self::Moon => "Poucos esconderijos e luz dura.",
-            Self::Earth => {
-                "Parque de tanques em órbita: esferas enormes, muito próximas umas das outras."
-            }
-            Self::Mars => "Detritos das luas, espalhados e pequenos.",
+            Self::Earth => "Os tanques deste parque em órbita ficam muito próximos uns dos outros.",
+            Self::Mars => "As luas deixaram detritos pequenos e espalhados.",
             Self::Jupiter => "Campo largo sob a Grande Mancha.",
-            Self::Belt => "Longe de tudo, com o dobro de rochas.",
-            Self::Graveyard => "Restos de uma batalha antiga, no escuro além de Netuno.",
-            Self::Comet => {
-                "Um núcleo de gelo de cinco quilômetros no meio do campo, e a cauda atrás dele."
+            Self::Belt => "Tem o dobro de rochas e nenhum planeta por perto.",
+            Self::Graveyard => {
+                "Destroços de uma batalha antiga flutuam com pouca luz perto de Netuno."
             }
+            Self::Comet => "Um núcleo de gelo de cinco quilômetros ocupa o meio do campo.",
         }
     }
 
@@ -245,7 +243,7 @@ impl Battle {
 
     pub(super) fn step_collisions(&mut self) {
         for index in 0..self.ships.len() {
-            if self.ships[index].destroyed {
+            if self.ships[index].destroyed || !self.ships[index].is_present() {
                 continue;
             }
             for rock in 0..self.rocks.len() {
@@ -274,7 +272,9 @@ impl Battle {
     fn bump(&mut self, a: usize, b: usize) {
         let (one, two) = (&self.ships[a], &self.ships[b]);
         let reach = one.spec.radius + two.spec.radius;
-        if two.destroyed || one.pos.distance(two.pos) > reach {
+        // Craft and their carriers know each other's moves.
+        let family = one.team == two.team && (one.berth.is_some() || two.berth.is_some());
+        if two.destroyed || !two.is_present() || family || one.pos.distance(two.pos) > reach {
             return;
         }
         let contact = spine(two)
@@ -411,6 +411,7 @@ mod tests {
         let target = battle.add_ship(ShipClass::Gibraltar, "Alvo".into(), 1, DVec3::ZERO, None);
         battle.rocks.push(rock(DVec3::X * 2000.0, 300.0));
         battle.rounds.push(Round {
+            slug: crate::sim::arms::Slug::Dart,
             id: 1,
             weapon: Weapon::Slug,
             owner: target,

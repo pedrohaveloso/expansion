@@ -7,6 +7,7 @@ use super::portraits::close_up;
 use super::settings::spawn_form;
 use super::ui::{BAD, FOE, FRIEND, GOOD, Style, TEXT, Tone, WARN, column, row};
 use crate::sim::damage::Weapon;
+use crate::sim::hangar::FLIGHTS;
 use crate::sim::mission::{Fate, Tally};
 use crate::sim::scenario::OPERATIONS;
 use crate::sim::ship::{Health, Ship};
@@ -39,11 +40,17 @@ impl Plugin for SessionPlugin {
     }
 }
 
-fn session_keys(keys: Res<ButtonInput<KeyCode>>, mut game: ResMut<Game>) {
+fn session_keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut board: ResMut<super::damage::Board>,
+    mut game: ResMut<Game>,
+) {
     if game.reported {
         return;
     }
-    if keys.just_pressed(KeyCode::Escape) {
+    if keys.just_pressed(KeyCode::Escape) && board.open {
+        board.open = false;
+    } else if keys.just_pressed(KeyCode::Escape) {
         game.hold.menu = !game.hold.menu;
     }
     if game.hold.menu {
@@ -82,6 +89,7 @@ fn hold_cursor(
     game: Res<Game>,
     options: Res<super::Options>,
     chart: Res<super::chart::Chart>,
+    board: Res<super::damage::Board>,
     window: Single<(&Window, &mut CursorOptions), With<PrimaryWindow>>,
 ) {
     let (window, mut cursor) = window.into_inner();
@@ -90,7 +98,8 @@ fn hold_cursor(
         && !options.tour
         && !game.hold.menu
         && !game.reported
-        && !chart.open;
+        && !chart.open
+        && !board.open;
     if cursor.visible == held {
         grab(&mut cursor, held);
     }
@@ -330,6 +339,9 @@ pub fn ending(battle: &Battle, id: ShipId) -> String {
             Weapon::Slug => "um tiro de railgun",
             Weapon::Torpedo | Weapon::Fragment => "um míssil",
             Weapon::Pdc => "os canhões",
+            Weapon::Shell => "um obus",
+            Weapon::Rocket => "uma salva de foguetes",
+            Weapon::Laser => "o laser",
         };
         format!(", depois de {tool} de {}", battle.ship(killer).name)
     });
@@ -371,7 +383,10 @@ fn spawn_scoreboard(page: &mut ChildSpawnerCommands, f: &Style, battle: &Battle,
     const LIMIT: usize = 16;
     let paint = &f.livery;
     // Whoever did the most comes first, our side on top.
-    let mut order: Vec<usize> = (0..battle.ships.len()).collect();
+    let mut order: Vec<usize> = (0..battle.ships.len())
+        // What craft did is written beside their carrier.
+        .filter(|&index| battle.ships[index].berth.is_none())
+        .collect();
     order.sort_by_key(|&index| {
         let tally = &battle.tallies[index];
         let deeds = tally.kills.len() * 100 + (tally.slugs_hit + tally.torpedoes_hit) as usize;
@@ -427,7 +442,7 @@ fn spawn_scoreboard(page: &mut ChildSpawnerCommands, f: &Style, battle: &Battle,
                         width: px(COLUMNS[0].2),
                         ..default()
                     })
-                    .with_child(close_up(ship.spec.class, height * 1.7));
+                    .with_child(close_up(f, ship.spec.class, height * 1.7));
                     line.spawn(Node {
                         width: px(COLUMNS[1].2),
                         ..row(10.0)
@@ -435,6 +450,15 @@ fn spawn_scoreboard(page: &mut ChildSpawnerCommands, f: &Style, battle: &Battle,
                     .with_children(|name| {
                         name.spawn(f.bold(&ship.name, 20.0, side));
                         name.spawn(f.text(ship.spec.name, 17.0, paint.soft));
+                        if let Some(wing) = ship.spec.wing {
+                            let lost: usize = (0..FLIGHTS.len())
+                                .map(|flight| battle.muster(ship.id, flight).lost)
+                                .sum();
+                            let left = wing.count - lost.min(wing.count);
+                            name.spawn(f.glyph(Glyph::Craft, 15.0, paint.soft));
+                            let words = format!("{left}/{}", wing.count);
+                            name.spawn(f.bold(&words, 17.0, paint.soft));
+                        }
                     });
                     for ((text, tint), (_, _, width)) in cells.into_iter().zip(&COLUMNS[2..]) {
                         line.spawn(Node {

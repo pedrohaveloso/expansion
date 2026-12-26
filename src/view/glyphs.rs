@@ -65,6 +65,12 @@ glyphs! {
     Missiles = [Fill("7,3 9,7 9,16 11,20 3,20 5,16 5,7"), Fill("17,3 19,7 19,16 21,20 13,20 15,16 15,7")],
     Liner = [Fill("12,1 15.5,8 8.5,8"), Fill("5,8 8.5,15 1.5,15"), Fill("19,8 22.5,15 15.5,15"), Fill("12,14 15.5,21 8.5,21")],
     Assault = [Fill("12,2 22,13 17,13 12,7.5 7,13 2,13"), Fill("12,10.5 20,19.5 15.5,19.5 12,15.5 8.5,19.5 4,19.5")],
+    Carrier = [Fill("1.5,13 22.5,13 19.5,19 4.5,19"), Fill("12,2 14,7 18.5,10 12,9 5.5,10 10,7")],
+    // Weapons only some ships carry, and what flies from a hangar.
+    Special = [Line("12,2 12,22"), Line("3.3,7 20.7,17"), Line("3.3,17 20.7,7"), Dot(12.0, 12.0, 3.4)],
+    Hangar = [Line("2.5,20 2.5,9 12,3.5 21.5,9 21.5,20"), Fill("12,8 14,13 18,16 6,16 10,13"), Line("6,20 18,20")],
+    Craft = [Fill("12,2 14.5,10 21.5,16.5 21.5,18.5 14,16.5 13.5,21 10.5,21 10,16.5 2.5,18.5 2.5,16.5 9.5,10")],
+    Frangible = [Fill("2,9.5 9,9.5 11.5,12 9,14.5 2,14.5"), Dot(15.0, 7.0, 1.7), Dot(17.0, 12.0, 1.7), Dot(15.0, 17.0, 1.7), Dot(21.0, 9.0, 1.5), Dot(21.0, 15.0, 1.5)],
     // Operations and stops of the campaign.
     Crate = [Line("4,7 12,3 20,7 20,17 12,21 4,17 4,7"), Line("4,7 12,11 20,7"), Line("12,11 12,21")],
     Convoy = [Fill("1.5,9 8,9 8,16 1.5,16"), Fill("9.5,9 16,9 16,16 9.5,16"), Fill("17.5,9 20.5,9 23,12.5 20.5,16 17.5,16"), Line("3,20 21,20")],
@@ -216,6 +222,7 @@ pub fn of_branch(branch: Branch) -> Glyph {
         Branch::Missiles => Glyph::Missiles,
         Branch::Line => Glyph::Liner,
         Branch::Assault => Glyph::Assault,
+        Branch::Carrier => Glyph::Carrier,
     }
 }
 
@@ -277,6 +284,8 @@ pub fn of_module(kind: ModuleKind) -> Glyph {
         ModuleKind::Pdc => Glyph::Turret,
         ModuleKind::Railgun => Glyph::Railgun,
         ModuleKind::Tube => Glyph::Tube,
+        ModuleKind::Special => Glyph::Special,
+        ModuleKind::Hangar => Glyph::Hangar,
     }
 }
 

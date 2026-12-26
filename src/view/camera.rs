@@ -1,16 +1,19 @@
 //! Main camera, telescope camera, and everything the player does with keyboard and mouse.
 
 use super::chart::Chart;
+use super::damage::Board;
 use super::game::{Game, Screen, step_battle};
 use super::online::Online;
 use super::settings::{Flight, Settings};
 use super::world::{BEACON_LAYER, Backdrop};
 use crate::sim::ai::Order;
+use crate::sim::hangar::Sortie;
 use crate::sim::math::lead_direction;
 use crate::sim::navigation::{self, Maneuver};
 use crate::sim::ordnance::rail_solution;
-use crate::sim::ship::{Controls, PdcMode, RepairFocus, Ship};
+use crate::sim::ship::{Controls, PdcMode, Ship};
 use crate::sim::spec::ModuleKind;
+use crate::sim::stores::Store;
 use crate::sim::{Event, ShipId};
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{Hdr, RenderTarget};
@@ -41,6 +44,10 @@ pub enum Trigger {
     Railgun,
     Pdc,
     Torpedo,
+    /// Laser, howitzer, rockets or mines.
+    Special,
+    /// The craft in the hangars.
+    Wing,
 }
 
 /// Which maneuver the flight computer is flying.
@@ -68,6 +75,8 @@ pub struct Helm {
     pub zoom: bool,
     magnification: f32,
     pub trigger: Trigger,
+    /// Flight that the next order goes to.
+    pub flight: usize,
     pub assist: Assist,
     /// Power used while W or S is held: 1 is cruise, 2 is everything the frame can take.
     pub throttle: f64,
@@ -83,9 +92,9 @@ pub struct Helm {
     aside: Option<(Vec3, Vec3)>,
     /// Real seconds since W was last pressed, to spot a double press.
     since_w: f32,
+    /// The few keys that greet a new player, or all of them once F1 is pressed.
     pub help: bool,
-    /// Real seconds until the key list closes by itself; F1 brings it back to stay.
-    help_left: f32,
+    every_key: bool,
     /// Last instruction given to the squadron.
     pub order: Order,
 }
@@ -99,6 +108,7 @@ impl Default for Helm {
             zoom: false,
             magnification: 8.0,
             trigger: Trigger::Railgun,
+            flight: 0,
             assist: Assist::None,
             throttle: 0.6,
             past_detent: false,
@@ -108,7 +118,7 @@ impl Default for Helm {
             aside: None,
             since_w: f32::INFINITY,
             help: true,
-            help_left: 45.0,
+            every_key: false,
             order: Order::Free,
         }
     }
@@ -117,12 +127,12 @@ impl Default for Helm {
 impl Helm {
     pub fn show_every_key(&mut self) {
         self.help = true;
-        self.help_left = f32::INFINITY;
+        self.every_key = true;
     }
 
     /// Every key was asked for, not just the few that greet a battle.
     pub fn wants_every_key(&self) -> bool {
-        self.help && self.help_left.is_infinite()
+        self.help && self.every_key
     }
 
     /// Hands the ship to the flight computer.
@@ -284,10 +294,11 @@ fn look(
     game: Res<Game>,
     settings: Res<Settings>,
     chart: Res<Chart>,
+    board: Res<Board>,
     time: Res<Time>,
     mut helm: ResMut<Helm>,
 ) {
-    if game.hold.menu || game.hold.away || game.reported || chart.open {
+    if game.hold.menu || game.hold.away || game.reported || chart.open || board.open {
         return;
     }
     // Free look: the ship keeps its course, and the view comes back afterwards.
@@ -338,8 +349,9 @@ const DOUBLE_PRESS: f32 = 0.35;
 fn command(
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
-    settings: Res<Settings>,
+    mut settings: ResMut<Settings>,
     chart: Res<Chart>,
+    board: Res<Board>,
     time: Res<Time>,
     online: Res<Online>,
     mut helm: ResMut<Helm>,
@@ -349,13 +361,13 @@ fn command(
     if keys.just_pressed(KeyCode::F1) {
         if helm.wants_every_key() {
             helm.help = false;
+            // Whoever closes it knows where it is; it does not greet them again.
+            if settings.show_keys {
+                settings.show_keys = false;
+            }
         } else {
             helm.show_every_key();
         }
-    }
-    helm.help_left -= time.delta_secs();
-    if helm.help_left < 0.0 {
-        helm.help = false;
     }
     if game.hold.menu || game.hold.away || game.reported {
         return;
@@ -380,9 +392,11 @@ fn command(
         (KeyCode::Digit1, Trigger::Railgun),
         (KeyCode::Digit2, Trigger::Pdc),
         (KeyCode::Digit3, Trigger::Torpedo),
+        (KeyCode::Digit4, Trigger::Special),
+        (KeyCode::Digit5, Trigger::Wing),
     ] {
         if keys.just_pressed(key) {
-            helm.trigger = trigger;
+            take_up(game, &mut helm, trigger);
         }
     }
     if game.demo {
@@ -410,8 +424,9 @@ fn command(
         Some((dir, _)) if tracking || look.angle_between(dir) < 0.035 => dir,
         Some(_) | None => look,
     };
-    // On the chart the mouse gives orders; it does not shoot.
-    let firing = mouse.pressed(MouseButton::Left) && !chart.open;
+    // On the chart and on the board the mouse gives orders; it does not shoot.
+    let aiming = !chart.open && !board.open;
+    let firing = mouse.pressed(MouseButton::Left) && aiming;
     let keel_shot = firing && helm.trigger == Trigger::Railgun && !me.spec.has_turrets();
 
     let pressing = keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::KeyS);
@@ -468,6 +483,11 @@ fn command(
         .filter(|_| engaging)
         .and_then(|(dir, _)| navigation::bank(me, helm.heading.as_dvec3(), dir));
 
+    // On its target the fire control of a special weapon works out the lead by itself.
+    let on_target =
+        target.is_some_and(|id| look.angle_between(game.battle.ship(id).pos - me.pos) < 0.06);
+    let special_aim = (helm.trigger == Trigger::Special && !on_target).then_some(look);
+
     let controls = &mut game.battle.ships[game.player.0].controls;
     controls.heading = helm.heading.as_dvec3();
     controls.up = roll.unwrap_or(helm.up.as_dvec3());
@@ -478,10 +498,21 @@ fn command(
     controls.fire_rail = firing && helm.trigger == Trigger::Railgun;
     controls.fire_torpedo =
         keys.pressed(KeyCode::KeyG) || firing && helm.trigger == Trigger::Torpedo;
+    controls.fire_special = firing && helm.trigger == Trigger::Special;
+    controls.special_aim = special_aim;
     controls.pdc_aim = pdc_aim;
     controls.drop_decoy = keys.pressed(KeyCode::KeyV);
     controls.eject_core = keys.pressed(KeyCode::KeyB);
+    if keys.just_pressed(KeyCode::KeyU) {
+        controls.flights = [Sortie::Hold; 2];
+    }
     flip_switches(&keys, controls);
+    if helm.trigger == Trigger::Wing && aiming && mouse.just_pressed(MouseButton::Left) {
+        let mark = ship_in_sight(game, look).or(target);
+        if let Some(mark) = mark {
+            send_flight(game, &helm, mark);
+        }
+    }
 
     let order = [
         (KeyCode::F5, Some(Order::Free)),
@@ -572,14 +603,6 @@ fn flip_switches(keys: &ButtonInput<KeyCode>, controls: &mut Controls) {
     if keys.just_pressed(KeyCode::KeyJ) {
         controls.retreat = !controls.retreat;
     }
-    if keys.just_pressed(KeyCode::KeyN) {
-        controls.repair_focus = match controls.repair_focus {
-            RepairFocus::Balanced => RepairFocus::Mobility,
-            RepairFocus::Mobility => RepairFocus::Weapons,
-            RepairFocus::Weapons => RepairFocus::Survival,
-            RepairFocus::Survival => RepairFocus::Balanced,
-        };
-    }
     if keys.just_pressed(KeyCode::KeyH) {
         controls.aim_part = match controls.aim_part {
             None => Some(ModuleKind::Drive),
@@ -620,13 +643,68 @@ fn match_velocity(me: &Ship, target: &Ship) -> Maneuver {
     navigation::seek_velocity(me, target.vel, 1.0)
 }
 
-/// Enemy or friend close to the middle of the screen.
+/// Whether the ship has what this trigger works.
+pub fn has(me: &Ship, trigger: Trigger) -> bool {
+    match trigger {
+        Trigger::Railgun | Trigger::Pdc | Trigger::Torpedo => true,
+        Trigger::Special => me.spec.arms.special.is_some(),
+        Trigger::Wing => me.spec.wing.is_some(),
+    }
+}
+
+/// Takes a weapon in hand. The key of the one already in hand changes what it is loaded
+/// with, or which flight listens.
+fn take_up(game: &mut Game, helm: &mut Helm, trigger: Trigger) {
+    let me = &mut game.battle.ships[game.player.0];
+    if !has(me, trigger) {
+        return;
+    }
+    if helm.trigger != trigger {
+        helm.trigger = trigger;
+        return;
+    }
+    match trigger {
+        Trigger::Railgun => me.controls.slug = next_lot(&me.slugs, me.controls.slug),
+        Trigger::Torpedo => me.controls.missile = next_lot(&me.torpedoes, me.controls.missile),
+        Trigger::Wing => helm.flight = 1 - helm.flight.min(1),
+        Trigger::Pdc | Trigger::Special => {}
+    }
+}
+
+/// The next kind there is any of.
+fn next_lot<T>(store: &Store<T>, pick: u8) -> u8 {
+    let count = store.lots.len();
+    (1..=count)
+        .map(|shift| (usize::from(pick) + shift) % count)
+        .find(|&lot| store.lots[lot].1 > 0)
+        .map_or(pick, |lot| lot as u8)
+}
+
+/// Orders the flight in hand to attack a ship, or to stay with a friend.
+pub fn send_flight(game: &mut Game, helm: &Helm, mark: ShipId) {
+    let (ours, player) = (game.battle.ship(mark).team == game.me().team, game.player.0);
+    let sortie = if ours {
+        Sortie::Escort(mark)
+    } else {
+        Sortie::Strike(mark)
+    };
+    if let Some(flight) = game.battle.ships[player]
+        .controls
+        .flights
+        .get_mut(helm.flight)
+    {
+        *flight = sortie;
+    }
+}
+
+/// Enemy or friend close to the middle of the screen. Our own craft do not count.
 fn ship_in_sight(game: &Game, look: DVec3) -> Option<ShipId> {
     let me = game.me();
     game.battle
         .ships
         .iter()
         .filter(|ship| ship.id != me.id && ship.is_effective())
+        .filter(|ship| ship.berth.is_none_or(|berth| berth.carrier != me.id))
         .map(|ship| (look.angle_between(ship.pos - me.pos), ship.id))
         .filter(|(angle, _)| *angle < 0.06)
         .min_by(|a, b| a.0.total_cmp(&b.0))
@@ -665,13 +743,14 @@ fn assisted_pdc_aim(game: &Game, look: DVec3) -> DVec3 {
 
 fn next_target(game: &Game, current: Option<ShipId>) -> Option<ShipId> {
     let team = game.me().team;
-    let enemies: Vec<ShipId> = game
+    // Craft wait until every ship had its turn.
+    let (ships, craft): (Vec<&Ship>, Vec<&Ship>) = game
         .battle
         .ships
         .iter()
         .filter(|ship| ship.team != team && ship.is_effective())
-        .map(|ship| ship.id)
-        .collect();
+        .partition(|ship| ship.berth.is_none());
+    let enemies: Vec<ShipId> = ships.iter().chain(&craft).map(|ship| ship.id).collect();
     let at = enemies.iter().position(|id| Some(*id) == current);
     let next = at.map_or(0, |index| index + 1);
     enemies.get(next).or(enemies.first()).copied()
@@ -797,6 +876,9 @@ pub fn concerns_player(game: &Game, event: &Event) -> bool {
         | Event::CoreBreaching { ship }
         | Event::CoreEjected { ship }
         | Event::Collision { ship, .. }
+        | Event::SpecialFired { ship, .. }
+        | Event::CraftLaunched { ship, .. }
+        | Event::CraftLanded { ship, .. }
         | Event::Defeated { ship, .. }
         | Event::ShipDestroyed { ship, .. } => *ship == game.player,
         Event::Reinforcements { .. } | Event::Wave { .. } => true,
@@ -840,6 +922,7 @@ mod tests {
             world.insert_resource(game);
             world.insert_resource(Settings::default());
             world.insert_resource(Chart::default());
+            world.insert_resource(Board::default());
             world.insert_resource(Online::default());
             world.insert_resource(ButtonInput::<KeyCode>::default());
             world.insert_resource(ButtonInput::<MouseButton>::default());
@@ -954,6 +1037,22 @@ mod tests {
     }
 
     #[test]
+    fn the_key_list_greets_only_until_it_is_closed() {
+        let mut session = Session::new(ShipClass::Gibraltar);
+        session.0.resource_mut::<Helm>().help = true;
+        let state = |session: &Session| {
+            let helm = session.0.resource::<Helm>();
+            let greets = session.0.resource::<Settings>().show_keys;
+            (helm.help, helm.wants_every_key(), greets)
+        };
+        session.hold(&[KeyCode::F1], DT * 2.0);
+        assert_eq!(state(&session), (true, true, true));
+        session.hold(&[], DT * 2.0);
+        session.hold(&[KeyCode::F1], DT * 2.0);
+        assert_eq!(state(&session), (false, false, false));
+    }
+
+    #[test]
     fn a_double_press_keeps_the_drive_on_until_told_otherwise() {
         let mut session = Session::new(ShipClass::Gibraltar);
         session.look_along(Vec3::X);
@@ -1035,6 +1134,6 @@ mod tests {
             .press(MouseButton::Left);
         session.hold(&[], 6.0);
         assert!(session.me().forward().dot(DVec3::X) > 0.999);
-        assert!(session.me().slugs < session.me().spec.rail_slugs);
+        assert!(session.me().slugs.total() < session.me().spec.rail_slugs);
     }
 }

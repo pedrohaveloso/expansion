@@ -5,7 +5,7 @@
 //! can be welded together. Within a nation, the shape follows what the weapon is for.
 
 use super::{Colors, Dice, Section, bake, colors, greebles, scaled, v};
-use crate::sim::arms::{Cannon, Missile, Rail};
+use crate::sim::arms::{Belt, Cannon, Missile, Rail, Slug, Special};
 use crate::view::meshes::{Paint, regular};
 use bevy::prelude::*;
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
@@ -104,8 +104,90 @@ pub fn missile(model: Missile) -> Section {
         | Missile::Marreta
         | Missile::Cascalho
         | Missile::Picareta => saturn(&mut s, model, &paint),
+        Missile::Ourico | Missile::Caravela | Missile::Abrolho => mine(&mut s, model, &paint),
     }
     s
+}
+
+/// Mines: a body that sleeps, with the motor it will need tucked behind it.
+fn mine(s: &mut Section, model: Missile, paint: &Colors) {
+    let horn = |s: &mut Section, out: Vec3, from: f32, to: f32, thick: f32, tone: Paint| {
+        s.machinery.pipe(out * from, out * to, thick, 8, tone);
+    };
+    match model {
+        // A ball covered in feelers.
+        Missile::Ourico => {
+            s.hull.sphere(Vec3::ZERO, 0.95, 16, |row| {
+                if row == 7 || row == 8 {
+                    paint.accent
+                } else {
+                    paint.second
+                }
+            });
+            for ring in 0..3 {
+                for spot in 0..6 {
+                    let turn = (spot as f32 + ring as f32 * 0.5) * TAU / 6.0;
+                    let lift = (ring as f32 - 1.0) * 0.8;
+                    let out = v(turn.cos() * lift.cos(), turn.sin() * lift.cos(), lift.sin());
+                    horn(s, out, 0.9, 1.45, 0.07, paint.metal);
+                }
+            }
+            bell(s, 0.8, 0.2, 0.3, paint);
+        }
+        // A dark lens trailing long antennae.
+        Missile::Caravela => {
+            let lens = [
+                (-0.7, 0.0),
+                (-0.5, 0.75),
+                (0.0, 1.15),
+                (0.35, 0.7),
+                (0.6, 0.0),
+            ];
+            body(
+                s,
+                &lens,
+                &[paint.dark, paint.dark, paint.second, paint.dark],
+            );
+            for spot in 0..5 {
+                let at = Vec2::from_angle(spot as f32 * TAU / 5.0) * 0.6;
+                s.machinery.pipe(
+                    at.extend(0.2),
+                    (at * 1.7).extend(2.6),
+                    0.045,
+                    6,
+                    paint.metal,
+                );
+            }
+            bell(s, 0.5, 0.18, 0.28, paint);
+        }
+        // Four spikes and a gas bottle: however it lands, one of them points at you.
+        _ => {
+            for (index, out) in [
+                v(0.0, 0.0, -1.0),
+                v(0.94, 0.0, 0.33),
+                v(-0.47, 0.82, 0.33),
+                v(-0.47, -0.82, 0.33),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let tone = if index % 2 == 0 {
+                    paint.main
+                } else {
+                    paint.accent
+                };
+                s.at(super::on_surface(Vec3::ZERO, out), |s| {
+                    body(
+                        s,
+                        &[(0.4, 0.62), (0.9, 0.56), (2.0, 0.0)],
+                        &[paint.dark, tone],
+                    );
+                });
+            }
+            s.hull.sphere(Vec3::ZERO, 0.8, 12, |_| paint.second);
+            bell(s, 0.7, 0.22, 0.34, paint);
+        }
+    }
 }
 
 fn earth(s: &mut Section, model: Missile, paint: &Colors) {
@@ -642,6 +724,388 @@ pub fn cannon(model: Cannon) -> Section {
     s
 }
 
+/// Head of a special weapon. It stands on the ring of a defence cannon and points at -Z,
+/// except for mine racks, which open outwards.
+pub fn special(model: Special) -> Section {
+    let paint = colors(model.spec().faction);
+    let mut s = Section::new();
+    match model {
+        Special::Farol | Special::Prisma | Special::Macarico => laser(&mut s, model, &paint),
+        Special::Trovao | Special::Clava | Special::Pilao => howitzer(&mut s, model, &paint),
+        Special::Granizo | Special::Enxame | Special::Chuvisco => pod(&mut s, model, &paint),
+        Special::Ourico | Special::Caravela | Special::Abrolho => rack(&mut s, model, &paint),
+    }
+    bake(&mut s);
+    s
+}
+
+/// Glass eye of a laser, the only blue thing on any hull.
+const LENS: Paint = [0.4, 2.4, 4.6];
+
+fn laser(s: &mut Section, model: Special, paint: &Colors) {
+    let eye = v(0.0, 1.05, 0.0);
+    let (ball, lens) = match model {
+        Special::Farol => (0.95, 0.52),
+        Special::Prisma => (0.80, 0.44),
+        _ => (0.86, 0.36),
+    };
+    // Fork that holds the eye.
+    for x in [ball + 0.14, -ball - 0.14] {
+        s.hull
+            .block(v(x, 0.72, 0.1), v(0.16, 0.72, 0.6), 0.1, paint.main);
+        s.machinery.pipe(
+            v(x * 1.16, 1.05, 0.0),
+            v(x * 0.7, 1.05, 0.0),
+            0.3,
+            14,
+            paint.metal,
+        );
+    }
+    s.hull.sphere(eye, ball, 18, |row| {
+        if row % 5 == 0 {
+            paint.accent
+        } else {
+            paint.second
+        }
+    });
+    s.machinery.at(Transform::from_translation(eye), |b| {
+        let mouth = -ball * 1.12;
+        b.lathe(
+            &[
+                (-ball * 0.5, lens * 1.3),
+                (mouth, lens * 1.3),
+                (mouth, lens),
+                (mouth + 0.1, lens * 0.96),
+            ],
+            24,
+            |_| paint.dark,
+        );
+    });
+    s.glow.at(Transform::from_translation(eye), |b| {
+        let mouth = -ball * 1.12 + 0.1;
+        b.lathe(&[(mouth, lens), (mouth - 0.05, 0.0)], 24, |_| LENS);
+    });
+    match model {
+        // Cooling fins behind, like the lamp of a lighthouse.
+        Special::Farol => {
+            for fin in 0..5 {
+                let z = 0.75 + fin as f32 * 0.24;
+                s.machinery
+                    .block(v(0.0, 1.05, z), v(0.62, 0.62, 0.05), 0.02, paint.metal);
+            }
+        }
+        // Three smaller eyes that feed the large one.
+        Special::Prisma => {
+            for (x, y) in [(-0.62f32, 1.85f32), (0.62, 1.85), (0.0, 2.12)] {
+                s.hull
+                    .pipe(v(x, y, 0.7), v(x, y, -0.7), 0.24, 14, paint.main);
+                s.glow.pipe(v(x, y, -0.7), v(x, y, -0.74), 0.17, 12, LENS);
+            }
+        }
+        // A cutting torch with its hoses showing.
+        _ => {
+            s.machinery.pipe(
+                v(0.0, 1.05, -0.8),
+                v(0.0, 1.05, -2.0),
+                0.46,
+                16,
+                paint.metal,
+            );
+            s.hull.pipe(
+                v(0.0, 1.05, -1.5),
+                v(0.0, 1.05, -1.8),
+                0.6,
+                16,
+                paint.accent,
+            );
+            s.glow
+                .pipe(v(0.0, 1.05, -2.0), v(0.0, 1.05, -2.05), 0.3, 14, LENS);
+            for x in [0.5f32, -0.5] {
+                s.machinery
+                    .pipe(v(x, 0.2, 0.9), v(x * 0.7, 1.1, -1.4), 0.11, 8, paint.accent);
+            }
+        }
+    }
+}
+
+fn howitzer(s: &mut Section, model: Special, paint: &Colors) {
+    let (bore, reach, wide) = match model {
+        Special::Trovao => (0.36, 4.6, 1.15),
+        Special::Clava => (0.27, 5.2, 0.95),
+        _ => (0.50, 3.7, 1.30),
+    };
+    s.hull
+        .block(v(0.0, 0.85, 0.35), v(wide, 0.80, 1.35), 0.32, paint.main);
+    s.hull.block(
+        v(0.0, 0.95, -0.95),
+        v(wide * 0.62, 0.62, 0.5),
+        0.2,
+        paint.second,
+    );
+    s.machinery.at(Transform::from_xyz(0.0, 0.95, 0.0), |b| {
+        // Sleeve, barrel, brake.
+        b.lathe(
+            &[
+                (-1.2, bore * 1.9),
+                (-reach * 0.52, bore * 1.7),
+                (-reach * 0.52, bore * 1.15),
+                (-reach + bore * 2.2, bore),
+                (-reach + bore * 2.2, bore * 1.7),
+                (-reach, bore * 1.7),
+                (-reach, bore * 0.8),
+                (-reach + 0.5, bore * 0.7),
+                (-reach + 0.5, 0.0),
+            ],
+            22,
+            |segment| match segment {
+                0 | 1 => paint.accent,
+                4 | 5 => paint.dark,
+                7 | 8 => [0.03; 3],
+                _ => paint.metal,
+            },
+        );
+    });
+    for x in [wide * 0.5, -wide * 0.5] {
+        s.machinery
+            .pipe(v(x, 1.55, 0.4), v(x, 1.45, -1.9), 0.13, 10, paint.metal);
+    }
+    match model {
+        // Shells waiting on the drum behind.
+        Special::Pilao => {
+            s.hull
+                .pipe(v(-1.0, 0.9, 1.9), v(1.0, 0.9, 1.9), 0.75, 18, paint.accent);
+        }
+        Special::Clava => {
+            s.hull
+                .block(v(0.0, 1.75, 0.5), v(0.3, 0.22, 0.6), 0.08, paint.second);
+        }
+        _ => {
+            s.hull
+                .block(v(0.0, 0.8, 1.95), v(0.8, 0.55, 0.4), 0.12, paint.second);
+        }
+    }
+}
+
+/// Box of rockets, all mouths visible.
+fn pod(s: &mut Section, model: Special, paint: &Colors) {
+    let (columns, rows, bore) = match model {
+        Special::Granizo => (3, 2, 0.25),
+        Special::Enxame => (4, 2, 0.19),
+        _ => (5, 2, 0.25),
+    };
+    let step = bore * 2.35;
+    let half = v(
+        columns as f32 * step / 2.0 + 0.1,
+        rows as f32 * step / 2.0 + 0.1,
+        1.5,
+    );
+    let center = v(0.0, 0.85, -0.1);
+    let tone = if model == Special::Chuvisco {
+        paint.accent
+    } else {
+        paint.main
+    };
+    s.hull.block(center, half, 0.1, tone);
+    s.hull.block(
+        center + v(0.0, 0.0, 0.2),
+        half * v(1.04, 1.05, 0.2),
+        0.04,
+        paint.second,
+    );
+    for tube in 0..columns * rows {
+        let at = center
+            + v(
+                ((tube % columns) as f32 - (columns - 1) as f32 / 2.0) * step,
+                ((tube / columns) as f32 - (rows - 1) as f32 / 2.0) * step,
+                -half.z,
+            );
+        s.machinery.pipe(
+            at + Vec3::Z * 0.1,
+            at - Vec3::Z * 0.10,
+            bore,
+            12,
+            paint.dark,
+        );
+        s.hull.at(Transform::from_translation(at), |b| {
+            b.lathe(&[(-0.24, 0.0), (-0.11, bore * 0.72)], 12, |_| paint.accent);
+        });
+    }
+    if model == Special::Enxame {
+        // Swept cheeks, because everything there has to look fast.
+        for x in [half.x, -half.x] {
+            s.hull.block(
+                v(x * 1.12, 0.85, 0.5),
+                v(0.07, half.y * 0.8, 1.2),
+                0.03,
+                paint.second,
+            );
+        }
+    }
+}
+
+/// Rack of mines seen from outside: four noses behind a frame.
+fn rack(s: &mut Section, model: Special, paint: &Colors) {
+    s.hull
+        .block(v(0.0, 0.0, -0.1), v(1.5, 1.5, 0.5), 0.2, paint.main);
+    for x in [-0.72f32, 0.72] {
+        for y in [-0.72f32, 0.72] {
+            s.machinery.at(Transform::from_xyz(x, y, 0.0), |b| {
+                b.lathe(
+                    &[
+                        (-0.55, 0.62),
+                        (-0.85, 0.62),
+                        (-0.85, 0.5),
+                        (-0.62, 0.46),
+                        (-0.62, 0.0),
+                    ],
+                    20,
+                    |segment| if segment < 2 { paint.metal } else { [0.05; 3] },
+                );
+            });
+            let nose = v(x, y, -0.74);
+            match model {
+                Special::Ourico => {
+                    s.hull.sphere(nose, 0.36, 10, |_| paint.accent);
+                    s.machinery
+                        .pipe(nose, nose - Vec3::Z * 0.6, 0.06, 6, paint.metal);
+                }
+                Special::Caravela => s.hull.sphere(nose, 0.38, 10, |_| paint.second),
+                _ => s.hull.at(Transform::from_translation(nose), |b| {
+                    b.lathe(&[(-0.55, 0.0), (0.1, 0.4)], 10, |_| paint.accent);
+                }),
+            }
+        }
+    }
+    s.hull
+        .block(v(0.0, 0.0, -0.75), v(0.12, 1.5, 0.12), 0.04, paint.second);
+}
+
+const STEEL: Paint = [0.46, 0.48, 0.52];
+const TUNGSTEN: Paint = [0.20, 0.21, 0.24];
+const BRASS: Paint = [0.72, 0.50, 0.16];
+const SIGNAL: Paint = [0.85, 0.20, 0.06];
+const YELLOW: Paint = [0.90, 0.62, 0.08];
+
+/// Slug of a railgun, point at -Z. Only the menus show them; in battle they are streaks.
+pub fn slug(kind: Slug) -> Section {
+    let mut s = Section::new();
+    let paint = colors(crate::sim::spec::Faction::Earth);
+    let tail = |s: &mut Section, z: f32, radius: f32, reach: f32| {
+        let shape = Fins {
+            count: 4,
+            root: [z - 0.8, z],
+            tip: [z - 0.35, z],
+            span: [radius, reach],
+        };
+        fins(s, &shape, STEEL);
+    };
+    match kind {
+        Slug::Dart => {
+            let profile = [
+                (-3.0, 0.0),
+                (-1.9, 0.30),
+                (2.6, 0.30),
+                (2.8, 0.2),
+                (2.8, 0.0),
+            ];
+            body(&mut s, &profile, &[TUNGSTEN, STEEL, paint.dark]);
+            tail(&mut s, 2.7, 0.3, 0.8);
+        }
+        // Twice as long for its width, carried in a sabot that falls away.
+        Slug::Lance => {
+            let profile = [(-3.9, 0.0), (-3.0, 0.16), (3.6, 0.16), (3.7, 0.0)];
+            body(&mut s, &profile, &[TUNGSTEN, TUNGSTEN, STEEL]);
+            for (z, reach) in [(-0.6f32, 0.62f32), (0.5, 0.62)] {
+                let sabot = [
+                    (z - 0.5, 0.16),
+                    (z, reach),
+                    (z + 0.35, reach),
+                    (z + 0.4, 0.16),
+                ];
+                body(&mut s, &sabot, &[BRASS, YELLOW, BRASS]);
+            }
+            tail(&mut s, 3.6, 0.16, 0.6);
+        }
+        // Rings scored to come apart.
+        Slug::Frangible => {
+            body(&mut s, &[(-2.4, 0.0), (-1.7, 0.42)], &[STEEL]);
+            for ring in 0..7 {
+                let z = -1.7 + ring as f32 * 0.6;
+                let tone = if ring % 2 == 0 { STEEL } else { BRASS };
+                let slice = [(z, 0.42), (z + 0.05, 0.5), (z + 0.45, 0.5), (z + 0.5, 0.42)];
+                body(&mut s, &slice, &[TUNGSTEN, tone, TUNGSTEN]);
+                body(&mut s, &[(z + 0.5, 0.34), (z + 0.6, 0.34)], &[TUNGSTEN]);
+            }
+            body(&mut s, &[(2.4, 0.4), (2.5, 0.0)], &[STEEL]);
+        }
+        // A flask of something nobody wants aboard.
+        Slug::Incendiary => {
+            let profile = [
+                (-2.6, 0.0),
+                (-2.2, 0.26),
+                (-1.4, 0.46),
+                (-1.1, 0.46),
+                (1.4, 0.46),
+                (1.7, 0.46),
+                (2.4, 0.30),
+                (2.4, 0.0),
+            ];
+            body(
+                &mut s,
+                &profile,
+                &[STEEL, STEEL, YELLOW, SIGNAL, YELLOW, STEEL, STEEL],
+            );
+            tail(&mut s, 2.4, 0.3, 0.85);
+        }
+    }
+    bake(&mut s);
+    s
+}
+
+/// Links of the belt that feeds the defence cannons, points at -Z.
+pub fn belt(kind: Belt) -> Section {
+    let mut s = Section::new();
+    let rounds = 5;
+    for round in 0..rounds {
+        let x = 0.0;
+        let y = (round as f32 - 2.0) * 0.62;
+        let tone = match (kind, round % 2) {
+            (Belt::Mixed, 0) | (Belt::Tungsten, _) => TUNGSTEN,
+            (Belt::Mixed | Belt::Proximity, _) => SIGNAL,
+        };
+        s.at(Transform::from_xyz(x, y, 0.0), |s| {
+            let case = [(2.0, 0.0), (2.0, 0.26), (0.0, 0.26), (-0.4, 0.2)];
+            let mut case = case;
+            case.reverse();
+            body(s, &case, &[BRASS]);
+            let point = match kind {
+                Belt::Tungsten => vec![(-2.2, 0.0), (-1.5, 0.12), (-0.4, 0.17)],
+                Belt::Mixed if round % 2 == 0 => vec![(-2.2, 0.0), (-1.5, 0.12), (-0.4, 0.17)],
+                // Blunt, with the fuse in the nose.
+                _ => vec![
+                    (-1.8, 0.0),
+                    (-1.8, 0.09),
+                    (-1.5, 0.12),
+                    (-1.2, 0.2),
+                    (-0.4, 0.2),
+                ],
+            };
+            let tones = if point.len() == 3 {
+                vec![tone, tone]
+            } else {
+                vec![STEEL, STEEL, STEEL, tone]
+            };
+            body(s, &point, &tones);
+        });
+        for z in [0.3f32, 1.4] {
+            s.machinery
+                .block(v(x, y, z), v(0.28, 0.34, 0.1), 0.03, STEEL);
+        }
+    }
+    bake(&mut s);
+    s
+}
+
 /// Railgun turret; the rails point at -Z and end where every mount expects them to.
 pub fn rail(model: Rail) -> Section {
     let paint = colors(model.spec().faction);
@@ -795,6 +1259,15 @@ mod tests {
         for model in Cannon::ALL {
             let (low, _) = bounds(&cannon(model));
             assert!((-3.0..-1.9).contains(&low.z), "{model:?} ends at {}", low.z);
+        }
+        for model in Special::ALL {
+            let (low, high) = bounds(&special(model));
+            assert!(
+                (-6.0..-0.7).contains(&low.z) && high.z < 3.0,
+                "{model:?} goes from {} to {}",
+                low.z,
+                high.z
+            );
         }
         for model in Rail::ALL {
             let (low, _) = bounds(&rail(model));

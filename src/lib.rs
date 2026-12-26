@@ -2,6 +2,7 @@
 
 mod campaign;
 mod career;
+pub mod lineage;
 pub mod net;
 pub mod sim;
 mod store;

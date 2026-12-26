@@ -21,6 +21,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Options {
             "--pause" => options.pause = true,
             "--keys" => options.keys = true,
             "--chart" => options.chart = true,
+            "--board" => options.board = true,
             "--host" => options.host = true,
             "--guests" => options.guests = number(),
             "--join" => options.join = args.next(),

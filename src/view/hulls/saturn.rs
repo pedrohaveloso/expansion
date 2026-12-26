@@ -11,7 +11,7 @@ const O: (f32, f32) = (0.0, 0.0);
 const BOX: Form = Form::Box(0.2);
 
 /// Crew cab: a box of salvaged plates with a lit front.
-fn cab(y: &mut Kit, center: Vec3, half: Vec3) {
+pub(super) fn cab(y: &mut Kit, center: Vec3, half: Vec3) {
     let (p, k) = (y.p, y.k);
     y.block(center, half * 0.94, scaled(p.main, 0.9));
     for axis in [Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y] {
@@ -78,7 +78,7 @@ fn cab(y: &mut Kit, center: Vec3, half: Vec3) {
 }
 
 /// Lattice spine with its bundle of pipes.
-fn spine(y: &mut Kit, (x, u): (f32, f32), z: [f32; 2], half: f32) {
+pub(super) fn spine(y: &mut Kit, (x, u): (f32, f32), z: [f32; 2], half: f32) {
     let (p, k) = (y.p, y.k);
     y.girder(v(x, u, z[0]), v(x, u, z[1]), half, scaled(p.accent, 0.8));
     for (index, angle) in [0.4f32, 1.9, 3.3, 4.9].into_iter().enumerate() {
@@ -94,7 +94,7 @@ fn spine(y: &mut Kit, (x, u): (f32, f32), z: [f32; 2], half: f32) {
 }
 
 /// Engine block: a cube of machinery with plates wherever somebody had time to fit one.
-fn engine(y: &mut Kit, center: Vec3, half: Vec3) {
+pub(super) fn engine(y: &mut Kit, center: Vec3, half: Vec3) {
     let (p, k) = (y.p, y.k);
     y.s.machinery.block(center, half * 0.92, 0.8 * k, p.metal);
     for axis in [Vec3::X, Vec3::NEG_X, Vec3::Y, Vec3::NEG_Y] {
@@ -121,7 +121,7 @@ fn engine(y: &mut Kit, center: Vec3, half: Vec3) {
 }
 
 /// Engine in a round pressure shell, the kind chemical plants throw away.
-fn boiler(y: &mut Kit, center: Vec3, half: Vec3) {
+pub(super) fn boiler(y: &mut Kit, center: Vec3, half: Vec3) {
     let (p, k) = (y.p, y.k);
     let (r, tone) = (half.x, y.patch());
     let (front, back) = (center.z - half.z, center.z + half.z);
@@ -210,7 +210,7 @@ fn faceted(y: &mut Kit, center: Vec3, half: Vec3) {
 }
 
 /// Cargo box with ribs, in whatever colour it was bought.
-fn container(y: &mut Kit, center: Vec3, half: Vec3) {
+pub(super) fn container(y: &mut Kit, center: Vec3, half: Vec3) {
     let tone = y.patch();
     y.block(center, half * 0.96, tone);
     let ribs = (half.z / (0.9 * y.k)).max(2.0) as usize;

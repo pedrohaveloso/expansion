@@ -4,18 +4,22 @@ pub mod ai;
 pub mod arms;
 pub mod damage;
 pub mod field;
+pub mod hangar;
 pub mod math;
 pub mod mission;
 pub mod navigation;
 pub mod ordnance;
+mod repair;
 pub mod replica;
 pub mod scenario;
 pub mod ship;
 pub mod spec;
+pub mod special;
+pub mod stores;
 mod yards;
 
 use ai::Pilot;
-use arms::Arsenal;
+use arms::{Arsenal, Belt};
 use bevy::math::DVec3;
 use damage::{Impact, Penetrator, Weapon, strike};
 use field::{Place, Rock};
@@ -25,6 +29,7 @@ use ordnance::{Decoy, Round, Seek, Torpedo};
 use serde::{Deserialize, Serialize};
 use ship::{Health, ModuleState, Ship};
 use spec::{ModuleKind, Role, ShipClass, ShipSpec, spec};
+use special::Beam;
 use std::sync::Arc;
 
 pub const DT: f64 = 1.0 / 60.0;
@@ -77,6 +82,18 @@ pub enum Event {
     },
     DecoyDropped {
         ship: ShipId,
+    },
+    SpecialFired {
+        ship: ShipId,
+        gun: usize,
+    },
+    CraftLaunched {
+        ship: ShipId,
+        craft: ShipId,
+    },
+    CraftLanded {
+        ship: ShipId,
+        craft: ShipId,
     },
     Impact {
         ship: ShipId,
@@ -155,6 +172,8 @@ pub struct Battle {
     pub rounds: Vec<Round>,
     pub torpedoes: Vec<Torpedo>,
     pub decoys: Vec<Decoy>,
+    /// Lasers lit during the last step.
+    pub beams: Vec<Beam>,
     pub rocks: Vec<Rock>,
     pub place: Place,
     pub objective: Objective,
@@ -184,6 +203,7 @@ impl Battle {
             rounds: Vec::new(),
             torpedoes: Vec::new(),
             decoys: Vec::new(),
+            beams: Vec::new(),
             rocks: Vec::new(),
             place: Place::default(),
             objective: Objective::default(),
@@ -229,6 +249,7 @@ impl Battle {
                 ship.vel = -outward * 120.0;
             }
         }
+        battle.man_hangars();
         battle.lock_weapons(WEAPONS_LOCK);
         battle
     }
@@ -280,6 +301,7 @@ impl Battle {
     pub fn step(&mut self) {
         self.time += DT;
         self.ticks += 1;
+        self.beams.clear();
         for index in 0..self.ships.len() {
             if let Some(mut pilot) = self.pilots[index].take() {
                 self.ships[index].controls = pilot.think(self, ShipId(index), DT);
@@ -297,6 +319,7 @@ impl Battle {
                 ship.spin += self.rng.direction() * 0.25;
             }
         }
+        self.step_hangars();
         self.step_retreats();
         self.step_collisions();
         self.step_decoys();
@@ -304,7 +327,7 @@ impl Battle {
         self.step_rounds();
         // Last, so whatever is fired starts exactly at this step's muzzle position.
         for index in 0..self.ships.len() {
-            if !self.ships[index].destroyed && !self.ships[index].withdrawn {
+            if !self.ships[index].destroyed && self.ships[index].is_present() {
                 self.step_weapons(index);
             }
         }
@@ -341,7 +364,7 @@ impl Battle {
         let ship = self.ship(id);
         self.ships
             .iter()
-            .filter(|other| other.team != ship.team && other.is_effective())
+            .filter(|other| other.team != ship.team && other.holds_field())
             .map(|other| other.pos.distance(ship.pos))
             .fold(f64::INFINITY, f64::min)
     }
@@ -352,9 +375,14 @@ impl Battle {
         ship.map_or(spec(ShipClass::Gibraltar).arms, |ship| ship.spec.arms)
     }
 
+    fn belt_of(&self, owner: ShipId) -> Belt {
+        self.ships.get(owner.0).map_or(Belt::Mixed, Ship::belt)
+    }
+
     fn step_weapons(&mut self, index: usize) {
         self.aim_pdcs(index);
         self.fire_railguns(index);
+        self.step_special(index);
         self.launch_torpedoes(index);
         self.drop_decoys(index);
     }
@@ -402,10 +430,15 @@ impl Battle {
         let copy = self.replica.is_some();
         let arms = self.arms_of(round.owner);
         let cannon = arms.cannon.spec();
-        let reach_out = match round.weapon {
-            Weapon::Pdc => ordnance::TORPEDO_RADIUS + cannon.burst,
-            Weapon::Slug | Weapon::Torpedo | Weapon::Fragment => ordnance::TORPEDO_RADIUS,
-        };
+        let belt = self.belt_of(round.owner);
+        let special = arms.special.map(arms::Special::spec);
+        let reach_out = ordnance::TORPEDO_RADIUS
+            + match round.weapon {
+                Weapon::Pdc => (cannon.burst + belt.spec().burst).max(-0.6),
+                Weapon::Shell => special.map_or(0.0, |weapon| weapon.fuse),
+                _ => 0.0,
+            };
+        let leader = self.leader(round.owner);
         for torpedo in &mut self.torpedoes {
             if copy || torpedo.team == round.team || torpedo.integrity <= 0.0 {
                 continue;
@@ -418,20 +451,28 @@ impl Battle {
             }
             if closest_approach(from, to).1 < reach_out {
                 torpedo.integrity -= match round.weapon {
-                    Weapon::Slug => f64::INFINITY,
-                    Weapon::Pdc | Weapon::Torpedo | Weapon::Fragment => cannon.stopping_power(),
+                    Weapon::Slug | Weapon::Rocket => f64::INFINITY,
+                    Weapon::Shell => 7.0,
+                    Weapon::Pdc | Weapon::Torpedo | Weapon::Fragment | Weapon::Laser => {
+                        cannon.stopping_power()
+                    }
                 };
                 if torpedo.integrity <= 0.0
-                    && let Some(tally) = self.tallies.get_mut(round.owner.0)
+                    && let Some(tally) = self.tallies.get_mut(leader.0)
                 {
                     tally.torpedoes_stopped += 1;
                 }
                 return true;
             }
         }
+        if let (Weapon::Shell, Some(weapon)) = (round.weapon, special)
+            && self.shell_bursts(round, weapon)
+        {
+            return true;
+        }
         for index in 0..self.ships.len() {
             let ship = &self.ships[index];
-            if ship.team == round.team || ship.withdrawn {
+            if ship.team == round.team || !ship.is_present() {
                 continue;
             }
             let from = round.prev_pos - ship.prev_pos;
@@ -453,12 +494,31 @@ impl Battle {
                 return true;
             }
             // Closing speed, not muzzle speed, is what the armour feels.
-            let (nominal, mut shot) = if round.weapon == Weapon::Slug {
-                let rail = arms.rail.spec();
-                (rail.speed, rail.penetrator(origin, dir))
-            } else {
-                (cannon.speed, cannon.penetrator(origin, dir))
+            let (nominal, mut shot) = match (round.weapon, special) {
+                (Weapon::Slug, _) => {
+                    let rail = arms.rail.spec();
+                    (rail.speed, rail.penetrator(round.slug, origin, dir))
+                }
+                (Weapon::Shell | Weapon::Rocket, Some(weapon)) => {
+                    (weapon.speed, weapon.penetrator(origin, dir))
+                }
+                _ => (cannon.speed, cannon.penetrator(belt, origin, dir)),
             };
+            if round.weapon == Weapon::Rocket {
+                let fragments = special.map_or(0, |weapon| weapon.fragments);
+                let pos = ship.pos + ship.rot * (origin - dir * 2.0);
+                shot.origin = origin - dir * 40.0;
+                self.burst(
+                    index,
+                    round.owner,
+                    pos,
+                    round.vel,
+                    Some(shot),
+                    fragments,
+                    Weapon::Rocket,
+                );
+                return true;
+            }
             let energy = (length / DT / nominal).powi(2).clamp(0.3, 2.0);
             shot.penetration *= energy;
             shot.damage *= energy.sqrt();
@@ -471,7 +531,7 @@ impl Battle {
             ) {
                 self.ships[index].last_hit = Some((round.owner, round.weapon));
                 if round.weapon == Weapon::Slug
-                    && let Some(tally) = self.tallies.get_mut(round.owner.0)
+                    && let Some(tally) = self.tallies.get_mut(leader.0)
                 {
                     tally.slugs_hit += 1;
                 }
@@ -492,18 +552,48 @@ impl Battle {
 
     /// Warhead going off at `pos` against one ship: a jet plus a cloud of fragments.
     fn warhead(&mut self, target: usize, torpedo: &Torpedo, pos: DVec3, contact: bool) {
-        let (vel, by, missile) = (torpedo.vel, torpedo.owner, torpedo.model.spec());
-        self.events.push(Event::Detonation { pos, vel });
+        let (vel, missile) = (torpedo.vel, torpedo.model.spec());
         let ship = &self.ships[target];
         let unrotate = ship.rot.inverse();
-        let mut origin = unrotate * (pos - ship.pos);
-        let approach = unrotate * (vel - ship.vel);
+        let approach = (unrotate * (vel - ship.vel)).try_normalize();
+        // Back off so the jet starts outside the armour it is about to cut.
+        let jet = approach
+            .filter(|_| contact)
+            .map(|dir| missile.jet(unrotate * (pos - ship.pos) - dir * 40.0, dir));
+        let fragments = if contact {
+            missile.fragments
+        } else {
+            missile.fragments * 5 / 8
+        };
+        self.burst(
+            target,
+            torpedo.owner,
+            pos,
+            vel,
+            jet,
+            fragments,
+            Weapon::Torpedo,
+        );
+    }
+
+    /// Something exploding beside or against a ship: what is thrown forward, if anything, and
+    /// splinters in every direction the hull lies in.
+    fn burst(
+        &mut self,
+        target: usize,
+        by: ShipId,
+        pos: DVec3,
+        vel: DVec3,
+        jet: Option<Penetrator>,
+        fragments: usize,
+        weapon: Weapon,
+    ) {
+        self.events.push(Event::Detonation { pos, vel });
+        let ship = &self.ships[target];
+        let origin = jet.map_or_else(|| ship.to_local(pos), |jet| jet.origin);
         let hulls: Vec<_> = ship.spec.hull.iter().map(|volume| volume.shape).collect();
         let mut result: Option<Impact> = None;
-        if contact && let Some(dir) = approach.try_normalize() {
-            // Back off so the jet starts outside the armour it is about to cut.
-            origin -= dir * 40.0;
-            let jet = missile.jet(origin, dir);
+        if let Some(jet) = jet {
             result = strike(
                 &mut self.ships[target],
                 &jet,
@@ -511,11 +601,6 @@ impl Battle {
                 &mut self.events,
             );
         }
-        let fragments = if contact {
-            missile.fragments
-        } else {
-            missile.fragments * 5 / 8
-        };
         for _ in 0..fragments {
             let shape = hulls[self.rng.index(hulls.len())];
             let spread = DVec3::new(
@@ -538,15 +623,15 @@ impl Battle {
             if let Some(total) = &mut result {
                 total.absorb(hit);
             } else {
-                result = Some(Impact {
-                    weapon: Weapon::Torpedo,
-                    ..hit
-                });
+                result = Some(Impact { weapon, ..hit });
             }
         }
         if let Some(impact) = result {
-            self.ships[target].last_hit = Some((by, Weapon::Torpedo));
-            if let Some(tally) = self.tallies.get_mut(by.0) {
+            self.ships[target].last_hit = Some((by, weapon));
+            let leader = self.leader(by);
+            if weapon == Weapon::Torpedo
+                && let Some(tally) = self.tallies.get_mut(leader.0)
+            {
                 tally.torpedoes_hit += 1;
             }
             self.events.push(Event::Impact {
@@ -616,6 +701,7 @@ mod tests {
         let class = ShipClass::Gibraltar;
         let target = battle.add_ship(class, "Alvo".into(), 1, DVec3::ZERO, None);
         battle.rounds.push(Round {
+            slug: crate::sim::arms::Slug::Dart,
             id: 0,
             weapon: Weapon::Slug,
             owner: ShipId(7),
@@ -772,7 +858,9 @@ mod tests {
                 share(&mut ShipClass::of(faction))
             );
             for branch in Branch::ALL {
-                let line = ShipClass::tree(faction)[branch as usize];
+                let line: Vec<ShipClass> = ShipClass::of(faction)
+                    .filter(|class| class.branch() == branch)
+                    .collect();
                 let each: Vec<String> = line
                     .iter()
                     .map(|class| {
