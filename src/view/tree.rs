@@ -6,7 +6,7 @@ use super::menu::{Page, group_title, page_title_to, row, small};
 use super::portraits::{Portrait, Portraits, hang_portraits};
 use super::ui::{BAD, DIM, Fonts, GOOD, LINE, PANEL, TEXT, Tone, WARN, clickable, ink};
 use super::world::{Palette, faction_index};
-use crate::career::{COLUMNS, Career, Gate, parents};
+use crate::career::{COLUMNS, Career, FILE, Gate, parents};
 use crate::sim::spec::{Faction, ShipClass, ShipSpec, spec};
 use crate::store;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
@@ -15,7 +15,6 @@ use bevy::prelude::*;
 use bevy::ui_widgets::{Activate, Button, observe};
 use bevy::window::PrimaryWindow;
 
-const FILE: &str = "career.json";
 const ROMAN: [&str; 8] = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII"];
 
 /// Why the tree was opened, and where to go afterwards.

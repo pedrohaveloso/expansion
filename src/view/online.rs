@@ -1482,6 +1482,7 @@ fn spawn_visit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::published;
     use bevy::math::DVec3;
     use std::time::Duration;
 
@@ -1612,5 +1613,23 @@ mod tests {
         serve(&mut room, |room| !room.people.is_empty());
         room.dismiss_strangers(Instant::now() + IDLE);
         assert!(room.strangers.is_empty() && room.people.len() == 1);
+    }
+
+    #[test]
+    fn published_saves_still_load() {
+        for (version, text) in published::saves(FILE) {
+            published::read::<Profile>(&version, &text, &[]);
+        }
+    }
+
+    /// One of the files `scripts/publish.sh` keeps in `tests/saves`. No field has its
+    /// default value, so a loss shows.
+    #[test]
+    #[ignore = "writes a save file"]
+    fn sample_save() {
+        let sample = Profile {
+            name: "Almirante".into(),
+        };
+        published::write(FILE, &sample);
     }
 }

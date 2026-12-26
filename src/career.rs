@@ -6,6 +6,8 @@ use crate::sim::spec::{Branch, Faction, RANKS, ShipClass};
 use crate::sim::{Battle, ShipId, Verdict};
 use serde::{Deserialize, Serialize};
 
+pub const FILE: &str = "career.json";
+
 /// Research asked for the first ship of a line, the second, and so on.
 const PRICES: [u32; RANKS] = [80, 200, 420, 750, 1_200, 1_800, 2_600, 3_600];
 /// Most a battle decided by another computer can earn: that computer counts the hits.
@@ -255,6 +257,7 @@ pub fn skill(player: ShipClass) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::published;
 
     #[test]
     fn a_line_opens_one_ship_at_a_time() {
@@ -394,5 +397,30 @@ mod tests {
         battle.tallies[0].slugs_hit = u32::MAX;
         battle.director.wave = u32::MAX;
         assert_eq!(reward(&battle, ShipId(0), Verdict::Won(0)), SHARED_REWARD);
+    }
+
+    /// Owns every ship, so none of them can change its saved name.
+    fn veteran() -> Career {
+        Career {
+            research: [900, 50, 7],
+            owned: ShipClass::ALL.into(),
+            battles: 41,
+            ship: ShipClass::Titan,
+            last: None,
+        }
+    }
+
+    #[test]
+    fn published_saves_still_load() {
+        for (version, text) in published::saves(FILE) {
+            published::read::<Career>(&version, &text, &[]);
+        }
+    }
+
+    /// One of the files `scripts/publish.sh` keeps in `tests/saves`.
+    #[test]
+    #[ignore = "writes a save file"]
+    fn sample_save() {
+        published::write(FILE, &veteran());
     }
 }

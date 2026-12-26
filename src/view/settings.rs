@@ -285,6 +285,7 @@ fn show_values(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::published;
 
     #[test]
     fn every_entry_stays_in_range() {
@@ -306,5 +307,31 @@ mod tests {
         let settings: Settings = serde_json::from_str(r#"{ "music": 2 }"#).expect("parsed");
         assert_eq!(settings.music, 2);
         assert_eq!(settings.effects, Settings::default().effects);
+    }
+
+    #[test]
+    fn published_saves_still_load() {
+        for (version, text) in published::saves(FILE) {
+            published::read::<Settings>(&version, &text, &["flight_assist"]);
+        }
+    }
+
+    /// One of the files `scripts/publish.sh` keeps in `tests/saves`. No field has its
+    /// default value, so a loss shows.
+    #[test]
+    #[ignore = "writes a save file"]
+    fn sample_save() {
+        let sample = Settings {
+            effects: 3,
+            music: 1,
+            sensitivity: 17,
+            invert_y: true,
+            fullscreen: false,
+            quality: Quality::Low,
+            interface: 130,
+            show_keys: false,
+            flight: Flight::Raw,
+        };
+        published::write(FILE, &sample);
     }
 }

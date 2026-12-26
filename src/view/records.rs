@@ -95,6 +95,7 @@ fn book(
 mod tests {
     use super::*;
     use crate::sim::ShipId;
+    use crate::store::published;
     use crate::view::game::Setup;
 
     #[test]
@@ -116,5 +117,31 @@ mod tests {
         records.note(&game, Verdict::Won(1));
         assert_eq!(records.operations.values().next().copied(), Some(60.0));
         assert_eq!(records.battles_won, 3);
+    }
+
+    #[test]
+    fn published_saves_still_load() {
+        for (version, text) in published::saves(FILE) {
+            published::read::<Records>(&version, &text, &[]);
+        }
+    }
+
+    /// One of the files `scripts/publish.sh` keeps in `tests/saves`. No field has its
+    /// default value, so a loss shows.
+    #[test]
+    #[ignore = "writes a save file"]
+    fn sample_save() {
+        let sample = Records {
+            lessons: [0, 2, 4].into(),
+            operations: crate::sim::scenario::OPERATIONS
+                .iter()
+                .zip(1u8..)
+                .map(|(operation, turn)| (operation.title.into(), 61.25 * f64::from(turn)))
+                .collect(),
+            best_wave: 9,
+            battles_won: 31,
+            ships_defeated: 74,
+        };
+        published::write(FILE, &sample);
     }
 }

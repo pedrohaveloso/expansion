@@ -34,7 +34,7 @@ pub struct CampaignPlugin;
 
 impl Plugin for CampaignPlugin {
     fn build(&self, app: &mut App) {
-        let mut saved = store::load::<Campaign>(FILE).filter(Campaign::is_usable);
+        let mut saved = store::load_if(FILE, Campaign::is_usable);
         if let Some(campaign) = &mut saved {
             campaign.resume();
         }

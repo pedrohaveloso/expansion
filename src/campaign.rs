@@ -1107,6 +1107,7 @@ impl Campaign {
 mod tests {
     use super::*;
     use crate::sim::Verdict;
+    use crate::store::published;
 
     #[test]
     fn every_node_leads_to_the_gate() {
@@ -1273,8 +1274,25 @@ mod tests {
         assert!(!crowd.is_usable());
     }
 
+    /// A save of another `VERSION` is refused on purpose. One of this `VERSION` has to work,
+    /// or somebody changed the format without saying so.
+    #[test]
+    fn published_saves_still_load() {
+        for (version, text) in published::saves(FILE) {
+            let save: serde_json::Value = serde_json::from_str(&text).expect("json");
+            if save["version"] == VERSION {
+                let campaign: Campaign = published::read(&version, &text, &[]);
+                assert!(campaign.is_usable(), "{version} needs another VERSION");
+            } else {
+                let campaign = serde_json::from_str::<Campaign>(&text);
+                assert!(!campaign.is_ok_and(|campaign| campaign.is_usable()));
+            }
+        }
+    }
+
     /// Leaves a save with some history, to look at the screens without playing:
-    /// `XDG_DATA_HOME=/tmp/x cargo test --lib sample_save -- --ignored`.
+    /// `EXPANSION_SAMPLES=/tmp/x/expansion cargo test --lib sample_save -- --ignored`, and
+    /// then the game with `XDG_DATA_HOME=/tmp/x`. `scripts/publish.sh` keeps it in `tests/saves`.
     #[test]
     #[ignore = "writes a save file"]
     fn sample_save() {
@@ -1288,7 +1306,8 @@ mod tests {
         campaign.squadron[0].modules[5] = 0.55;
         campaign.squadron[0].crew[1].health = Health::Dead;
         campaign.squadron[1].torpedoes = 1;
-        campaign.squadron[1].refits.push(Refit::Loader);
+        campaign.squadron[1].refits = Refit::ALL.into();
+        campaign.fallen.push("Vera Lund".into());
         let port = campaign
             .nodes
             .iter()
@@ -1299,7 +1318,7 @@ mod tests {
             .iter()
             .position(|node| node.next.contains(&port));
         campaign.travel(port);
-        crate::store::save(FILE, &campaign).expect("saved");
+        published::write(FILE, &campaign);
     }
 
     /// Plays whole campaigns with an automatic captain:

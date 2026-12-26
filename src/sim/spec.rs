@@ -131,6 +131,7 @@ pub const RANKS: usize = 8;
 const CLASSES: usize = 3 * 5 * RANKS;
 
 /// Declares the classes in the order of the trees: nation, line and rank all follow from it.
+/// The identifier is what saves keep and must not change; the name shown beside it may.
 macro_rules! fleet {
     ($([$([$($class:ident $name:literal,)+])+])+; $($extra:ident $label:literal,)+) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
