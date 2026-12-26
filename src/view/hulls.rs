@@ -1,12 +1,17 @@
 //! Ship models. Each faction has its own construction logic; dimensions follow the module
 //! layout in `sim::spec`, so what you see is what gets hit.
 
+mod earth;
+mod kit;
+mod saturn;
+mod venus;
 mod yards;
 
 use super::meshes::{Builder, Bvh, Paint, Ring, regular};
 use super::noise::hash;
 use crate::sim::spec::{Faction, HullVolume, ModuleKind, ShipClass, ShipSpec, spec};
 use bevy::prelude::*;
+use kit::Kit;
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 use std::sync::Arc;
 
@@ -143,34 +148,140 @@ pub fn model(class: ShipClass) -> ShipModel {
 pub fn assemble(class: ShipClass) -> ShipModel {
     let ship = spec(class);
     let paint = colors(ship.faction);
+    let mut kit = Kit::new(ship, &paint);
+    match class {
+        ShipClass::Dover => earth::dover(&mut kit),
+        ShipClass::Skagerrak => earth::skagerrak(&mut kit),
+        ShipClass::Cook => earth::cook(&mut kit),
+        ShipClass::Malacca => earth::malacca(&mut kit),
+        ShipClass::Sunda => earth::sunda(&mut kit),
+        ShipClass::Tasman => earth::tasman(&mut kit),
+        ShipClass::Bass => earth::bass(&mut kit),
+        ShipClass::Torres => earth::torres(&mut kit),
+        ShipClass::Drake => earth::drake(&mut kit),
+        ShipClass::Marmara => earth::marmara(&mut kit),
+        ShipClass::Caspian => earth::caspian(&mut kit),
+        ShipClass::Austral => earth::austral(&mut kit),
+        ShipClass::Palk => earth::palk(&mut kit),
+        ShipClass::Corinth => earth::corinth(&mut kit),
+        ShipClass::Bahama => earth::bahama(&mut kit),
+        ShipClass::Andaman => earth::andaman(&mut kit),
+        ShipClass::Coral => earth::coral(&mut kit),
+        ShipClass::Sargasso => earth::sargasso(&mut kit),
+        ShipClass::Pacific => earth::pacific(&mut kit),
+        ShipClass::Baltic => earth::baltic(&mut kit),
+        ShipClass::Aegean => earth::aegean(&mut kit),
+        ShipClass::Ionian => earth::ionian(&mut kit),
+        ShipClass::Caribbean => earth::caribbean(&mut kit),
+        ShipClass::Arctic => earth::arctic(&mut kit),
+        ShipClass::Kiel => earth::kiel(&mut kit),
+        ShipClass::Dardanelles => earth::dardanelles(&mut kit),
+        ShipClass::Suez => earth::suez(&mut kit),
+        ShipClass::Panama => earth::panama(&mut kit),
+        ShipClass::Bengal => earth::bengal(&mut kit),
+        ShipClass::Weddell => earth::weddell(&mut kit),
+        ShipClass::Ross => earth::ross(&mut kit),
+        ShipClass::Barents => earth::barents(&mut kit),
+        ShipClass::Dali => venus::dali(&mut kit),
+        ShipClass::Leda => venus::leda(&mut kit),
+        ShipClass::Ushas => venus::ushas(&mut kit),
+        ShipClass::Aino => venus::aino(&mut kit),
+        ShipClass::Niobe => venus::niobe(&mut kit),
+        ShipClass::Atalanta => venus::atalanta(&mut kit),
+        ShipClass::Rusalka => venus::rusalka(&mut kit),
+        ShipClass::Nokomis => venus::nokomis(&mut kit),
+        ShipClass::Diana => venus::diana(&mut kit),
+        ShipClass::Latona => venus::latona(&mut kit),
+        ShipClass::Sekhmet => venus::sekhmet(&mut kit),
+        ShipClass::Aphrodite => venus::aphrodite(&mut kit),
+        ShipClass::Kali => venus::kali(&mut kit),
+        ShipClass::Innini => venus::innini(&mut kit),
+        ShipClass::Hecate => venus::hecate(&mut kit),
+        ShipClass::Lavinia => venus::lavinia(&mut kit),
+        ShipClass::Sedna => venus::sedna(&mut kit),
+        ShipClass::Fortuna => venus::fortuna(&mut kit),
+        ShipClass::Tellus => venus::tellus(&mut kit),
+        ShipClass::Lada => venus::lada(&mut kit),
+        ShipClass::Eistla => venus::eistla(&mut kit),
+        ShipClass::Thetis => venus::thetis(&mut kit),
+        ShipClass::Guinevere => venus::guinevere(&mut kit),
+        ShipClass::Ovda => venus::ovda(&mut kit),
+        ShipClass::Gula => venus::gula(&mut kit),
+        ShipClass::Maat => venus::maat(&mut kit),
+        ShipClass::Anat => venus::anat(&mut kit),
+        ShipClass::Hathor => venus::hathor(&mut kit),
+        ShipClass::Ozza => venus::ozza(&mut kit),
+        ShipClass::Theia => venus::theia(&mut kit),
+        ShipClass::Nike => venus::nike(&mut kit),
+        ShipClass::Atla => venus::atla(&mut kit),
+        ShipClass::Atlas => saturn::atlas(&mut kit),
+        ShipClass::Telesto => saturn::telesto(&mut kit),
+        ShipClass::Helene => saturn::helene(&mut kit),
+        ShipClass::Polydeuces => saturn::polydeuces(&mut kit),
+        ShipClass::Calypso => saturn::calypso(&mut kit),
+        ShipClass::Janus => saturn::janus(&mut kit),
+        ShipClass::Epimetheus => saturn::epimetheus(&mut kit),
+        ShipClass::Methone => saturn::methone(&mut kit),
+        ShipClass::Anthe => saturn::anthe(&mut kit),
+        ShipClass::Pallene => saturn::pallene(&mut kit),
+        ShipClass::Narvi => saturn::narvi(&mut kit),
+        ShipClass::Kiviuq => saturn::kiviuq(&mut kit),
+        ShipClass::Skathi => saturn::skathi(&mut kit),
+        ShipClass::Fornjot => saturn::fornjot(&mut kit),
+        ShipClass::Paaliaq => saturn::paaliaq(&mut kit),
+        ShipClass::Tarvos => saturn::tarvos(&mut kit),
+        ShipClass::Ymir => saturn::ymir(&mut kit),
+        ShipClass::Fenrir => saturn::fenrir(&mut kit),
+        ShipClass::Pandora => saturn::pandora(&mut kit),
+        ShipClass::Albiorix => saturn::albiorix(&mut kit),
+        ShipClass::Siarnaq => saturn::siarnaq(&mut kit),
+        ShipClass::Erriapus => saturn::erriapus(&mut kit),
+        ShipClass::Dione => saturn::dione(&mut kit),
+        ShipClass::Ijiraq => saturn::ijiraq(&mut kit),
+        ShipClass::Surtur => saturn::surtur(&mut kit),
+        ShipClass::Loge => saturn::loge(&mut kit),
+        ShipClass::Hati => saturn::hati(&mut kit),
+        ShipClass::Skoll => saturn::skoll(&mut kit),
+        ShipClass::Bestla => saturn::bestla(&mut kit),
+        ShipClass::Bergelmir => saturn::bergelmir(&mut kit),
+        ShipClass::Thrymr => saturn::thrymr(&mut kit),
+        ShipClass::Aegir => saturn::aegir(&mut kit),
+        _ => return finish(ship, &paint, classic(class, ship, &paint)),
+    }
+    let mut sections = [Section::new(), Section::new(), Section::new()];
+    let flags = kit.done(&mut sections);
+    finish(ship, &paint, (sections, flags))
+}
+
+/// Classes drawn before the yards shared their tools.
+fn classic(class: ShipClass, ship: &ShipSpec, paint: &Colors) -> ([Section; 3], Vec<Flag>) {
     let mut sections = [Section::new(), Section::new(), Section::new()];
     let flags = match class {
         ShipClass::Gibraltar | ShipClass::Adriatic | ShipClass::Atlantic => {
-            earth(&ship, &paint, &mut sections)
+            earth(ship, paint, &mut sections)
         }
-        ShipClass::Bosporus => bosporus(&paint, &mut sections),
-        ShipClass::Akna => akna(&ship, &paint, &mut sections),
-        ShipClass::Artemis | ShipClass::Danu => venus(&ship, &paint, &mut sections),
-        ShipClass::Ishtar => ishtar(&ship, &paint, &mut sections),
-        ShipClass::Bering => yards::bering(&ship, &paint, &mut sections),
-        ShipClass::Magellan => yards::magellan(&ship, &paint, &mut sections),
-        ShipClass::Hormuz => yards::hormuz(&ship, &paint, &mut sections),
-        ShipClass::Indian => yards::indian(&ship, &paint, &mut sections),
-        ShipClass::Sif => yards::sif(&ship, &paint, &mut sections),
-        ShipClass::Freyja => yards::freyja(&ship, &paint, &mut sections),
-        ShipClass::Themis => yards::themis(&ship, &paint, &mut sections),
-        ShipClass::Lakshmi => yards::lakshmi(&ship, &paint, &mut sections),
-        ShipClass::Mimas => yards::mimas(&ship, &paint, &mut sections),
-        ShipClass::Enceladus => yards::enceladus(&ship, &paint, &mut sections),
-        ShipClass::Daphnis
-        | ShipClass::Prometheus
-        | ShipClass::Iapetus
-        | ShipClass::Titan
-        | ShipClass::Pan
-        | ShipClass::Hyperion
-        | ShipClass::Hauler
-        | ShipClass::Depot => saturn(&ship, &paint, &mut sections),
+        ShipClass::Bosporus => bosporus(paint, &mut sections),
+        ShipClass::Akna => akna(ship, paint, &mut sections),
+        ShipClass::Artemis | ShipClass::Danu => venus(ship, paint, &mut sections),
+        ShipClass::Ishtar => ishtar(ship, paint, &mut sections),
+        ShipClass::Bering => yards::bering(ship, paint, &mut sections),
+        ShipClass::Magellan => yards::magellan(ship, paint, &mut sections),
+        ShipClass::Hormuz => yards::hormuz(ship, paint, &mut sections),
+        ShipClass::Indian => yards::indian(ship, paint, &mut sections),
+        ShipClass::Sif => yards::sif(ship, paint, &mut sections),
+        ShipClass::Freyja => yards::freyja(ship, paint, &mut sections),
+        ShipClass::Themis => yards::themis(ship, paint, &mut sections),
+        ShipClass::Lakshmi => yards::lakshmi(ship, paint, &mut sections),
+        ShipClass::Mimas => yards::mimas(ship, paint, &mut sections),
+        ShipClass::Enceladus => yards::enceladus(ship, paint, &mut sections),
+        _ => saturn(ship, paint, &mut sections),
     };
+    (sections, flags)
+}
+
+/// Bells, turrets' seats and the other parts every ship has.
+fn finish(ship: &ShipSpec, paint: &Colors, hull: ([Section; 3], Vec<Flag>)) -> ShipModel {
+    let (mut sections, flags) = hull;
     let mut nozzles = Vec::new();
     for module in ship.modules_of(ModuleKind::Drive) {
         let shape = ship.modules[module].shape;
@@ -179,11 +290,35 @@ pub fn assemble(class: ShipClass) -> ShipModel {
         let (start, end) = (center.z - half.z * 1.15, center.z + half.z);
         let mouth = half.x * 1.08;
         sections[2].at(Transform::from_xyz(center.x, center.y, 0.0), |s| {
-            drive_bell(s, start, end, mouth * 0.42, mouth, &paint);
+            drive_bell(s, start, end, mouth * 0.42, mouth, paint);
         });
         nozzles.push((center.truncate().extend(end), mouth));
+        // Thrust frame between the hull and the bell, long enough for either to be short.
+        sections[2]
+            .machinery
+            .at(Transform::from_xyz(center.x, center.y, 0.0), |b| {
+                let r = half.x;
+                b.lathe(
+                    &[
+                        (start - half.z * 1.1, r * 0.4),
+                        (start - half.z * 0.9, r * 0.74),
+                        (start + half.z * 0.12, r * 0.74),
+                        (start + half.z * 0.26, r * 0.52),
+                        (start + half.z * 0.26, 0.0),
+                    ],
+                    28,
+                    |segment| {
+                        if segment == 1 {
+                            paint.dark
+                        } else {
+                            paint.metal
+                        }
+                    },
+                );
+            });
     }
-    fittings(&ship, &paint, &mut sections);
+    barbettes(ship, paint, &mut sections[1]);
+    fittings(ship, paint, &mut sections);
     let [bow, middle, stern] = &sections;
     let solid = [bow, middle, stern].map(|section| [&section.hull, &section.machinery]);
     let surface = Arc::new(Bvh::build(solid.into_iter().flatten()));
@@ -464,6 +599,52 @@ pub fn pod_nozzles(side: f32) -> [(Vec3, f32); 5] {
     ]
 }
 
+/// Drums that carry the turrets, from the deck below up to the ring they turn on.
+fn barbettes(ship: &ShipSpec, paint: &Colors, s: &mut Section) {
+    for mount in ship.railguns.iter().filter(|mount| mount.is_turret()) {
+        let (pivot, up, scale) = (
+            mount.position,
+            mount.position.y.signum(),
+            mount.scale as f32,
+        );
+        let deck = ship
+            .hull
+            .iter()
+            .filter(|volume| {
+                let offset = (pivot - volume.shape.center).abs();
+                offset.x <= volume.shape.half.x && offset.z <= volume.shape.half.z
+            })
+            .map(|volume| volume.shape.center.y * up + volume.shape.half.y)
+            .filter(|top| *top <= pivot.y * up)
+            .fold(f64::NEG_INFINITY, f64::max);
+        if !deck.is_finite() {
+            continue;
+        }
+        let height = (pivot.y * up - deck) as f32 - 1.8 * scale;
+        let base = pivot.as_vec3().with_y((deck * up) as f32);
+        let r = 2.9 * scale;
+        s.machinery.at(on_surface(base, Vec3::Y * up as f32), |b| {
+            b.lathe(
+                &[
+                    (-1.6 * scale, r * 1.12),
+                    (0.3 * scale, r * 1.12),
+                    (0.5 * scale, r),
+                    (height.max(0.5 * scale), r),
+                    (height.max(0.5 * scale), 0.0),
+                ],
+                28,
+                |segment| {
+                    if segment == 2 {
+                        paint.dark
+                    } else {
+                        paint.metal
+                    }
+                },
+            );
+        });
+    }
+}
+
 /// Parts every ship has, placed from its spec.
 fn fittings(ship: &ShipSpec, paint: &Colors, sections: &mut [Section; 3]) {
     let big = pod_scale(ship);
@@ -511,7 +692,7 @@ fn fittings(ship: &ShipSpec, paint: &Colors, sections: &mut [Section; 3]) {
                 big,
                 paint,
             );
-        } else if module.kind == ModuleKind::Sensors {
+        } else if module.kind == ModuleKind::Sensors && module.shape.half.y > module.shape.half.x {
             let half = module.shape.half.as_vec3();
             let base = center - Vec3::Y * half.y;
             antenna(
@@ -1244,7 +1425,11 @@ fn saturn(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 
     }
     habitat(
         ship,
-        &ship.hull[engine_index + 1..],
+        // Four galleries; what follows are the tunnels between them.
+        ship.hull[engine_index + 1..]
+            .chunks(4)
+            .next()
+            .unwrap_or(&[]),
         middle,
         paint,
         &mut dice,
@@ -2024,11 +2209,14 @@ mod tests {
             // The visible hull must exist where shots are resolved.
             for volume in &ship.hull {
                 let center = volume.shape.center.as_vec3();
-                let from = center + Vec3::Y * 100.0;
-                assert!(
-                    model.surface.cast(from, Vec3::NEG_Y, 200.0).is_some(),
-                    "{class:?}"
-                );
+                // Lattices are mostly holes, so look in several places.
+                let half = volume.shape.half.as_vec3();
+                let seen = (0..25).any(|step| {
+                    let aside = v((step % 5) as f32 - 1.9, 0.0, (step / 5) as f32 - 1.9) * 0.3;
+                    let from = center + aside * half + Vec3::Y * 100.0;
+                    model.surface.cast(from, Vec3::NEG_Y, 200.0).is_some()
+                });
+                assert!(seen, "{class:?}: nothing to see at {center}");
             }
             for mount in &ship.pdcs {
                 let position = mount.position.as_vec3();
@@ -2037,5 +2225,92 @@ mod tests {
                 assert!(hit.is_some(), "{class:?} turret floats at {position}");
             }
         }
+    }
+
+    /// Direction in ship space from the bow, turned `side` radians and raised `up`.
+    fn towards(side: f64, up: f64) -> bevy::math::DVec3 {
+        bevy::math::DVec3::new(side.sin() * up.cos(), up.sin(), -side.cos() * up.cos())
+    }
+
+    #[test]
+    fn no_gun_shoots_through_its_own_ship() {
+        let mut wrong = Vec::new();
+        for class in ShipClass::EVERY {
+            let (ship, model) = (spec(class), assemble(class));
+            let mounts = ship
+                .railguns
+                .iter()
+                .map(|mount| ("railgun", mount))
+                .chain(ship.pdcs.iter().map(|mount| ("canhão", mount)));
+            for (index, (kind, mount)) in mounts.enumerate() {
+                let (mut open, mut bad) = (0, 0);
+                for step in 0..24 * 13 {
+                    let side = f64::from(step % 24) / 24.0 * std::f64::consts::TAU;
+                    let up = (f64::from(step / 24) / 12.0 - 0.5) * 3.0;
+                    let dir = towards(side, up);
+                    let fires = crate::sim::ordnance::within_arc(mount, dir)
+                        && !ship.is_in_the_way(mount, dir);
+                    if !fires {
+                        continue;
+                    }
+                    open += 1;
+                    // From the end of the barrel, outwards.
+                    let from = mount.position
+                        + dir * mount.reach.max(3.0)
+                        + mount.axis * 1.6 * f64::from(u8::from(kind == "canhão"));
+                    let hit = model.surface.cast(from.as_vec3(), dir.as_vec3(), 400.0);
+                    bad += usize::from(hit.is_some());
+                }
+                // A tracer may graze an antenna; a slug may not touch anything.
+                let tolerance = if kind == "canhão" { 8 } else { 25 };
+                if bad * tolerance > open {
+                    wrong.push(format!(
+                        "{class:?} {kind} {index} at {}: {bad} of {open}",
+                        mount.position
+                    ));
+                }
+                let enough = if kind == "canhão" {
+                    60
+                } else if mount.is_turret() {
+                    70
+                } else {
+                    1
+                };
+                if open < enough {
+                    wrong.push(format!(
+                        "{class:?} {kind} {index} at {}: only {open} open",
+                        mount.position
+                    ));
+                }
+            }
+            // Some after turrets are masked by the bridge, as at sea, but never most of them.
+            let turrets = ship.railguns.iter().filter(|mount| mount.is_turret());
+            let masked = turrets
+                .clone()
+                .filter(|mount| ship.is_in_the_way(mount, bevy::math::DVec3::NEG_Z))
+                .count();
+            let bow_gun = ship.railguns.iter().any(|mount| !mount.is_turret());
+            if masked * 2 > turrets.count() && !bow_gun {
+                wrong.push(format!("{class:?}: {masked} turrets cannot fire ahead"));
+            }
+            for mount in &ship.tubes {
+                let from = mount.position + mount.axis * 1.0;
+                let hit = model
+                    .surface
+                    .cast(from.as_vec3(), mount.axis.as_vec3(), 300.0);
+                if let Some((at, _)) = hit {
+                    wrong.push(format!(
+                        "{class:?} tube at {} hits the hull after {at:.1} m",
+                        mount.position
+                    ));
+                }
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "{} problems:\n{}",
+            wrong.len(),
+            wrong.join("\n")
+        );
     }
 }

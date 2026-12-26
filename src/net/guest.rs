@@ -270,7 +270,8 @@ mod tests {
                 break;
             }
         }
-        table.run(2.0, |_, _| {});
+        // Long enough for every missile still in the air to be accounted for.
+        table.run(45.0, |_, _| {});
         for (original, copy) in table.original.ships.iter().zip(&table.copy.ships) {
             assert_eq!(
                 original.is_effective(),

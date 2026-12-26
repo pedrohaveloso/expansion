@@ -72,6 +72,8 @@ pub const BATTERY_SECONDS: f64 = 150.0;
 pub const BREACH_SECONDS: f64 = 14.0;
 /// Seconds for another crew member to take an empty post.
 const RELIEF_SECONDS: f64 = 7.0;
+/// Acceleration a crew in pressure suits and reclined seats can take all day, in g.
+const BEARABLE: f64 = 6.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ModuleState {
@@ -605,10 +607,10 @@ impl Ship {
         // A turn also presses people into their seats, the more so far from the middle.
         let arm = self.spec.length * 0.22;
         let load = (self.acc.length() + self.spin.length_squared() * arm) / G;
-        if load > 4.5 {
-            self.strain += (load - 4.5) * 0.0085 * dt;
+        if load > BEARABLE {
+            self.strain += (load - BEARABLE) * 0.0068 * dt;
         } else {
-            self.strain -= (4.5 - load) * 0.009 * dt;
+            self.strain -= (BEARABLE - load) * 0.008 * dt;
         }
         self.strain = self.strain.clamp(0.0, 1.3);
         if self.strain > 1.0 && rng.chance((self.strain - 1.0) * 0.5 * dt) {
@@ -761,7 +763,7 @@ impl Ship {
             .sum::<f64>();
         let workshop = 0.4 + 0.6 * self.output(ModuleKind::Engineering);
         let pressure = 0.6 + 0.4 * self.atmosphere;
-        let load = (1.0 - (self.acc.length() / G - 3.0).max(0.0) * 0.25).max(0.0);
+        let load = (1.0 - (self.acc.length() / G - 4.0).max(0.0) * 0.25).max(0.0);
         let mut effort = engineers * workshop * pressure * load * self.workshop;
 
         for index in 0..self.modules.len() {
@@ -932,7 +934,7 @@ mod tests {
     fn ship(class: ShipClass) -> Ship {
         Ship::new(
             ShipId(0),
-            Arc::new(spec(class)),
+            Arc::new(spec(class).clone()),
             "Teste".into(),
             0,
             DVec3::ZERO,
@@ -988,7 +990,7 @@ mod tests {
         ship.controls.throttle = 1.0;
         run(&mut ship, 10.0);
         let speed = ship.vel.length();
-        assert!((speed - 4.0 * G * 10.0).abs() < 1.0);
+        assert!((speed - ship.spec.cruise_g * G * 10.0).abs() < 1.0);
         ship.controls.throttle = 0.0;
         run(&mut ship, 10.0);
         assert!((ship.vel.length() - speed).abs() < 1e-6);

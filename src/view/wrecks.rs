@@ -433,7 +433,7 @@ fn cut_hulls(game: Res<Game>, mut breakers: ResMut<Breakers>, mut meshes: ResMut
         let (sender, receiver) = channel();
         std::thread::spawn(move || {
             // Nobody is left to receive it if the game closed meanwhile.
-            let _ = sender.send(shatter(&spec(class), &assemble(class).sections));
+            let _ = sender.send(shatter(spec(class), &assemble(class).sections));
         });
         working.insert(class, Mutex::new(receiver));
     }
@@ -669,17 +669,17 @@ mod tests {
             let ship = spec(class);
             let sections = assemble(class).sections;
             let plates: f32 = sections.iter().map(|section| area(&section.hull)).sum();
-            let seeds = seeds(&ship);
+            let seeds = seeds(ship);
             let mut pieces = blank(&seeds);
             for section in &sections {
-                scatter(&section.hull, &seeds, &mut pieces, 0, grain(&ship));
+                scatter(&section.hull, &seeds, &mut pieces, 0, grain(ship));
             }
             let dealt: f32 = pieces.iter().map(|piece| area(&piece[0].mesh)).sum();
             assert!(
                 (dealt / plates - 1.0).abs() < 0.01,
                 "{class:?}: {dealt} of {plates} m²"
             );
-            let fragments = shatter(&ship, &sections);
+            let fragments = shatter(ship, &sections);
             assert!(
                 fragments.len() >= 6,
                 "{class:?}: {} pieces",

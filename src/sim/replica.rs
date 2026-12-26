@@ -5,7 +5,7 @@
 //! damage: that comes from the original, together with the corrections that keep both
 //! battles in step.
 
-use super::ordnance::{Decoy, Round, SLUG_SPEED, Torpedo};
+use super::ordnance::{Decoy, Round, Torpedo};
 use super::ship::{Controls, Core, Health, PdcMode, RepairFocus, Ship};
 use super::spec::{ModuleKind, Role, ShipClass};
 use super::{Battle, DT, Event, Loss, ShipId, damage::Weapon, mission::Tally};
@@ -535,6 +535,16 @@ impl Battle {
     }
 
     fn add_slug(&mut self, owner: ShipId, pos: DVec3, vel: DVec3) -> u64 {
+        // The news tells of one projectile; the rest of a cartridge flies around it.
+        let rail = self.ships[owner.0].spec.arms.rail.spec();
+        for _ in 1..rail.pellets {
+            let dir = self.rng.scatter(vel.normalize_or(DVec3::X), rail.spread);
+            self.track_slug(owner, pos, dir * vel.length());
+        }
+        self.track_slug(owner, pos, vel)
+    }
+
+    fn track_slug(&mut self, owner: ShipId, pos: DVec3, vel: DVec3) -> u64 {
         self.next_round += 1;
         self.rounds.push(Round {
             id: self.next_round,
@@ -542,7 +552,7 @@ impl Battle {
             owner,
             team: self.ships[owner.0].team,
             pos,
-            prev_pos: pos - vel.normalize_or_zero() * SLUG_SPEED * DT,
+            prev_pos: pos - vel * DT,
             vel,
             age: 0.0,
             life: 6.0,

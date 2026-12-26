@@ -10,7 +10,7 @@ use crate::sim::{ShipId, Verdict};
 use crate::view::game::{Mode, Setup};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 /// People in one battle, the host included.
 pub const MAX_PLAYERS: usize = 4;
 /// Longest name shown on the field.
@@ -55,7 +55,7 @@ pub enum ToGuest {
     WrongVersion {
         protocol: u32,
     },
-    Lobby(Lobby),
+    Lobby(Box<Lobby>),
     Start(Box<Start>),
     Dispatch {
         battle: u32,

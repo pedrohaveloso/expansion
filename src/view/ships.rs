@@ -11,8 +11,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 
 const MAX_SCARS: usize = 220;
@@ -28,7 +27,7 @@ pub struct ClassMeshes {
 
 #[derive(Resource)]
 pub struct Shipyard {
-    /// Every finished model, in main memory.
+    /// Finished models, in main memory.
     models: HashMap<ShipClass, ShipModel>,
     /// The ones on the graphics card, which could not hold them all.
     pub classes: HashMap<ShipClass, ClassMeshes>,
@@ -136,9 +135,54 @@ fn upload(meshes: &mut Assets<Mesh>, section: &hulls::Section) -> [Option<Handle
     })
 }
 
-/// Hulls being modelled on other threads, in the order they are likely to be needed.
+/// Finished models kept in main memory for ships that are not on screen.
+const KEPT: usize = 14;
+
+/// Hulls being modelled on other threads. Nothing is built before somebody needs it: there
+/// are far too many classes to make them all.
 #[derive(Resource)]
-struct Slipway(Mutex<Receiver<(ShipClass, ShipModel)>>);
+struct Slipway {
+    orders: Sender<ShipClass>,
+    finished: Mutex<Receiver<(ShipClass, ShipModel)>>,
+    ordered: HashSet<ShipClass>,
+}
+
+impl Slipway {
+    fn open() -> Self {
+        let (orders, queue) = channel::<ShipClass>();
+        let queue = Arc::new(Mutex::new(queue));
+        let (sender, finished) = channel();
+        // Leaves cores for the game itself.
+        let hands = std::thread::available_parallelism().map_or(1, |cores| cores.get().div_ceil(2));
+        for _ in 0..hands {
+            let (queue, sender) = (queue.clone(), sender.clone());
+            std::thread::spawn(move || {
+                loop {
+                    let order = queue.lock().ok().and_then(|queue| queue.recv().ok());
+                    let Some(class) = order else {
+                        // The game was closed.
+                        return;
+                    };
+                    if sender.send((class, hulls::model(class))).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+        Self {
+            orders,
+            finished: Mutex::new(finished),
+            ordered: HashSet::default(),
+        }
+    }
+
+    fn order(&mut self, class: ShipClass) {
+        if self.ordered.insert(class) {
+            // Fails only while the game is closing.
+            self.orders.send(class).ok();
+        }
+    }
+}
 
 fn build_shipyard(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, setup: Res<Setup>) {
     let pdc_heads = Faction::ALL.map(|f| upload(&mut meshes, &hulls::pdc_head(f)));
@@ -158,32 +202,16 @@ fn build_shipyard(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, setu
         scar: meshes.add(scar.into_mesh(RenderAssetUsages::RENDER_WORLD)),
     });
 
-    // The ship on screen first; the rest is shared out, leaving cores for the game itself.
-    let first = setup.player;
-    let rest = ShipClass::EVERY.into_iter().filter(|class| *class != first);
-    let queue: Arc<[ShipClass]> = std::iter::once(first).chain(rest).collect();
-    let next = Arc::new(AtomicUsize::new(0));
-    let (sender, receiver) = channel();
-    let hands = std::thread::available_parallelism().map_or(1, |cores| cores.get().div_ceil(2));
-    for _ in 0..hands {
-        let (queue, next, sender) = (queue.clone(), next.clone(), sender.clone());
-        std::thread::spawn(move || {
-            while let Some(class) = queue.get(next.fetch_add(1, Ordering::Relaxed)) {
-                if sender.send((*class, hulls::model(*class))).is_err() {
-                    // The game was closed.
-                    return;
-                }
-            }
-        });
-    }
-    commands.insert_resource(Slipway(Mutex::new(receiver)));
+    let mut slipway = Slipway::open();
+    slipway.order(setup.player);
+    commands.insert_resource(slipway);
 }
 
 /// Collects finished models and keeps on the graphics card only the classes in use: those of
 /// the battle, or the ship on the menu.
 fn launch_hulls(
-    slipway: Res<Slipway>,
-    setup: Res<Setup>,
+    mut slipway: ResMut<Slipway>,
+    stage: Res<super::tree::OnStage>,
     screen: Res<State<Screen>>,
     game: Option<Res<Game>>,
     mut yard: ResMut<Shipyard>,
@@ -192,15 +220,33 @@ fn launch_hulls(
     let Shipyard {
         models, classes, ..
     } = &mut *yard;
-    if let Ok(queue) = slipway.0.lock() {
-        models.extend(queue.try_iter());
+    let arrived: Vec<_> = slipway
+        .finished
+        .lock()
+        .map_or_default(|queue| queue.try_iter().collect());
+    for (class, _) in &arrived {
+        slipway.ordered.remove(class);
     }
+    models.extend(arrived);
     let wanted: HashSet<ShipClass> = match game {
         Some(game) if *screen.get() == Screen::Battle => {
             game.battle.ships.iter().map(|s| s.spec.class).collect()
         }
-        _ => std::iter::once(setup.player).collect(),
+        _ => std::iter::once(stage.0).collect(),
     };
+    for class in &wanted {
+        if !models.contains_key(class) {
+            slipway.order(*class);
+        }
+    }
+    let spare: Vec<ShipClass> = models
+        .keys()
+        .copied()
+        .filter(|class| !wanted.contains(class))
+        .collect();
+    for class in spare.iter().skip(KEPT) {
+        models.remove(class);
+    }
     // Ships still on screen hold their own handles, so nothing vanishes early.
     classes.retain(|class, _| wanted.contains(class));
     // One upload per frame, so none of them causes a hitch.
@@ -320,7 +366,8 @@ pub fn spawn_display(
         for mount in ship.railguns.iter().filter(|mount| mount.is_turret()) {
             let side = Vec3::Y * mount.position.y.signum() as f32;
             root.spawn((
-                turret_transform(mount.position.as_vec3(), side, Vec3::NEG_Z),
+                turret_transform(mount.position.as_vec3(), side, Vec3::NEG_Z)
+                    .with_scale(Vec3::splat(mount.scale as f32)),
                 Visibility::default(),
             ))
             .with_children(|head| spawn_parts(head, &yard.rail_heads[index], &materials));
@@ -532,7 +579,8 @@ fn aim_turrets(
         let mount = ship.spec.railguns[view.gun];
         let side = Vec3::Y * mount.position.y.signum() as f32;
         let aim = ship.railguns[view.gun].aim.as_vec3();
-        *transform = turret_transform(mount.position.as_vec3(), side, aim);
+        *transform = turret_transform(mount.position.as_vec3(), side, aim)
+            .with_scale(Vec3::splat(mount.scale as f32));
         visibility.set_if_neq(shown(!ship.destroyed));
     }
 }

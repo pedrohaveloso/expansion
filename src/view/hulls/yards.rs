@@ -22,7 +22,7 @@ fn lamps(s: &mut Section, x: f32, y: f32, z: f32) {
 }
 
 /// Girder between two points, `half` thick across and along the hull.
-fn arm(s: &mut Section, from: Vec3, to: Vec3, half: Vec2, paint: Paint) {
+pub(super) fn arm(s: &mut Section, from: Vec3, to: Vec3, half: Vec2, paint: Paint) {
     let along = to - from;
     let turn = Quat::from_rotation_arc(Vec3::X, along.normalize());
     let place = Transform::from_translation(from + along * 0.5).with_rotation(turn);

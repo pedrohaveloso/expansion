@@ -1,10 +1,12 @@
 //! Automatic captain: holds a preferred range, burns, dodges, and shares the player's limits.
 
+use super::arms::Envelope;
 use super::damage::Weapon;
 use super::math::Rng;
-use super::ordnance::rail_solution;
+use super::navigation;
+use super::ordnance::{missile_reach, rail_solution};
 use super::ship::{Controls, Core, PdcMode, Ship};
-use super::spec::ModuleKind;
+use super::spec::{Branch, ModuleKind};
 use super::{Battle, ShipId};
 use bevy::math::DVec3;
 use serde::{Deserialize, Serialize};
@@ -134,7 +136,16 @@ impl Pilot {
 
         // Velocity we would like to have relative to the enemy.
         // Long hulls shoot from further out; small ones have to get close.
-        let preferred = (me.spec.length * 52.0).clamp(2_600.0, 9_000.0);
+        let habit = match me.spec.class.branch() {
+            // Buckshot opens like a fan: worth nothing from afar.
+            _ if me.spec.arms.rail.spec().pellets > 1 => 0.5,
+            Branch::Assault => 0.8,
+            Branch::Escort => 0.85,
+            Branch::Line => 1.0,
+            Branch::Gunnery => 1.15,
+            Branch::Missiles => 1.1,
+        };
+        let preferred = (me.spec.length * 52.0).clamp(2_600.0, 9_000.0) * habit;
         let approach = ((distance - preferred) * 0.055).clamp(-220.0, 520.0);
         let tangent = (self.side - sight * self.side.dot(sight)).normalize_or(DVec3::Y);
         let mut wanted = sight * approach + tangent * 140.0;
@@ -200,16 +211,36 @@ impl Pilot {
             // The first shots of a battle are ranging shots.
             let settling = 1.0 + ((40.0 - battle.time) / 12.0).clamp(0.0, 2.0);
             controls.rail_aim = Some((dir + self.aim_error * settling).normalize());
+            if let Some(up) = navigation::bank(me, controls.heading, dir) {
+                controls.up = up;
+            }
             // Green crews hold fire until the shot is easy.
             controls.aim_part = self.favourite;
-            controls.fire_rail = flight < 0.9 + 1.5 * self.skill
-                && me.heat < 0.9
-                && battle.clear_line(me.pos, enemy.pos);
+            // A cartridge of pellets is wasted from afar.
+            let patience = if me.spec.arms.rail.spec().pellets > 1 {
+                0.45
+            } else {
+                0.9 + 1.5 * self.skill
+            };
+            controls.fire_rail =
+                flight < patience && me.heat < 0.9 && battle.clear_line(me.pos, enemy.pos);
         }
-        let in_reach = distance < 45_000.0 && enemy.is_effective();
+        // Veterans wait until running away would not save the target.
+        let reach = missile_reach(me, enemy);
+        let in_reach = enemy.is_effective()
+            && match reach.envelope {
+                Envelope::Sure => true,
+                Envelope::Marginal => rng.chance((1.0 - self.skill) * 0.01),
+                Envelope::Beyond => false,
+            };
         if self.salvo_wait <= 0.0 && in_reach && me.torpedoes > 0 {
             self.salvo_left = rng.range(4.0, 9.0);
-            self.salvo_wait = rng.range(28.0, 50.0) - 10.0 * self.skill;
+            // Missile ships live by saturating the defence, and carry enough to insist.
+            let haste = match me.spec.class.branch() {
+                Branch::Missiles => 0.3,
+                _ => 1.0,
+            };
+            self.salvo_wait = (rng.range(28.0, 50.0) - 10.0 * self.skill) * haste;
         }
         controls.fire_torpedo = self.salvo_left > 0.0;
         controls.drop_decoy = danger < 3.0 + 3.0 * self.skill && threats.len() > 1;
@@ -250,7 +281,9 @@ impl Pilot {
             .first()
             .map_or(f64::INFINITY, |(_, t)| *t);
         controls.drop_decoy = danger < 5.0;
-        controls.fire_torpedo = me.torpedoes > 0 && self.salvo_wait <= 0.0;
+        controls.fire_torpedo = me.torpedoes > 0
+            && self.salvo_wait <= 0.0
+            && missile_reach(me, battle.ship(hunter)).envelope != Envelope::Beyond;
         if self.salvo_wait <= -3.0 {
             self.salvo_wait = 20.0;
         }

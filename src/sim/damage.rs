@@ -28,7 +28,7 @@ impl Weapon {
         match self {
             Self::Pdc => "Projétil de 40 mm",
             Self::Slug => "Projétil de railgun",
-            Self::Torpedo => "Torpedo",
+            Self::Torpedo => "Míssil",
             Self::Fragment => "Estilhaço",
         }
     }
@@ -392,7 +392,7 @@ mod tests {
     use std::sync::Arc;
 
     fn ship() -> Ship {
-        let spec = Arc::new(spec(ShipClass::Gibraltar));
+        let spec = Arc::new(spec(ShipClass::Gibraltar).clone());
         Ship::new(ShipId(0), spec, "Alvo".into(), 0, DVec3::ZERO)
     }
 

@@ -1,5 +1,6 @@
 //! Rounds, torpedoes, decoys and the fire control that launches them.
 
+use super::arms::{EJECTION, Envelope, IGNITION, Missile, MissileSpec};
 use super::damage::{Impact, Weapon};
 use super::math::{G, closest_approach, lead_direction, rotate_toward};
 use super::ship::{PdcMode, Ship};
@@ -8,30 +9,14 @@ use super::{Battle, DT, Event, ShipId, first_contact};
 use bevy::math::DVec3;
 use serde::{Deserialize, Serialize};
 
-pub const PDC_SPEED: f64 = 2400.0;
-pub const SLUG_SPEED: f64 = 14_000.0;
 pub const TORPEDO_RADIUS: f64 = 1.7;
 /// Longest flight at which defence cannons still open fire, seconds.
 pub const PDC_TORPEDO_REACH: f64 = 1.1;
-/// Range at which defence cannons engage ships, metres.
-pub const PDC_SHIP_RANGE: f64 = 4200.0;
 
-const PDC_INTERVAL: f64 = 1.0 / 24.0;
 const PDC_LIFE: f64 = 3.0;
-const PDC_SPREAD: f64 = 0.0062;
-const PDC_SLEW: f64 = 2.6;
-const RAIL_SPREAD: f64 = 0.000_14;
 const RAIL_SLEW: f64 = 0.9;
-const TORPEDO_ACCELERATION: f64 = 26.0 * G;
-const TORPEDO_DELTA_V: f64 = 9000.0;
-const TORPEDO_CLOSING_SPEED: f64 = 1900.0;
-const TORPEDO_IGNITION: f64 = 0.9;
-/// Defence cannon rounds needed to kill a torpedo.
-const TORPEDO_HITS: u32 = 4;
-const TORPEDO_LIFE: f64 = 110.0;
-const PROXIMITY_FUSE: f64 = 20.0;
-/// Lateral acceleration of the terminal weave, m/s².
-const WEAVE: f64 = 60.0;
+/// Distance from the target at which a carrier lets its load go, metres.
+const RELEASE: f64 = 5_200.0;
 
 #[derive(Debug, Clone)]
 pub struct Round {
@@ -57,6 +42,7 @@ pub enum Seek {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Torpedo {
     pub id: u64,
+    pub model: Missile,
     pub owner: ShipId,
     pub team: u8,
     pub seek: Seek,
@@ -68,7 +54,8 @@ pub struct Torpedo {
     pub nose: DVec3,
     pub age: f64,
     pub delta_v: f64,
-    pub hits_left: u32,
+    /// Defence cannon damage left before it breaks up.
+    pub integrity: f64,
 }
 
 impl Torpedo {
@@ -113,25 +100,20 @@ impl Impact {
 
 /// Proportional navigation with a closing-speed limit. Arguments are the target relative to
 /// the torpedo; the result is the commanded acceleration.
-pub fn guide(rel_pos: DVec3, rel_vel: DVec3, target_acc: DVec3) -> DVec3 {
+pub fn guide(missile: &MissileSpec, rel_pos: DVec3, rel_vel: DVec3, target_acc: DVec3) -> DVec3 {
+    let (limit, top) = (missile.acceleration, missile.closing);
     let distance = rel_pos.length();
     let Some(sight) = rel_pos.try_normalize() else {
         return DVec3::ZERO;
     };
     let closing = -rel_vel.dot(sight);
-    let expected = (distance * TORPEDO_ACCELERATION).sqrt() * 0.7;
-    let time = distance / closing.max(expected.min(TORPEDO_CLOSING_SPEED)).max(50.0);
+    let expected = (distance * limit).sqrt() * 0.7;
+    let time = distance / closing.max(expected.min(top)).max(50.0);
     let miss = rel_vel * time + target_acc * (0.5 * time * time);
     let sideways = miss - sight * miss.dot(sight);
-    let steer = (sideways * (3.5 / (time * time))).clamp_length_max(TORPEDO_ACCELERATION * 0.96);
-    let spare = (TORPEDO_ACCELERATION.powi(2) - steer.length_squared())
-        .max(0.0)
-        .sqrt();
-    let push = if closing < TORPEDO_CLOSING_SPEED {
-        spare
-    } else {
-        0.0
-    };
+    let steer = (sideways * (3.5 / (time * time))).clamp_length_max(limit * 0.96);
+    let spare = (limit.powi(2) - steer.length_squared()).max(0.0).sqrt();
+    let push = if closing < top { spare } else { 0.0 };
     steer + sight * push
 }
 
@@ -147,8 +129,48 @@ pub fn rail_solution(
         target.part_position(part) - muzzle,
         target.vel - shooter.vel,
         target.acc,
-        SLUG_SPEED,
+        shooter.spec.arms.rail.spec().speed,
     )
+}
+
+/// Reach of a ship's missiles against a target, as both are moving now.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Reach {
+    pub envelope: Envelope,
+    pub distance: f64,
+    /// Farthest hit if the target keeps going as it is, metres.
+    pub most: f64,
+    /// Farthest hit if it turns and runs, metres.
+    pub sure: f64,
+}
+
+pub fn missile_reach(shooter: &Ship, target: &Ship) -> Reach {
+    let missile = shooter.spec.arms.missile.spec();
+    let offset = target.pos - shooter.pos;
+    let distance = offset.length();
+    let sight = offset.normalize_or(DVec3::NEG_Z);
+    let closing = (shooter.vel - target.vel).dot(sight);
+    // Judged at the edge of the hull and with something to spare for steering.
+    let most = missile.reach(closing, 0.0) * 0.94 + target.spec.radius;
+    let run = if target.output(ModuleKind::Drive) > 0.0 && target.main_power() > 0.0 {
+        target.spec.cruise_g * G
+    } else {
+        0.0
+    };
+    let sure = missile.reach(closing, run) * 0.94 + target.spec.radius;
+    let envelope = if distance <= sure {
+        Envelope::Sure
+    } else if distance <= most {
+        Envelope::Marginal
+    } else {
+        Envelope::Beyond
+    };
+    Reach {
+        envelope,
+        distance,
+        most,
+        sure,
+    }
 }
 
 pub fn within_arc(mount: &Mount, local_dir: DVec3) -> bool {
@@ -191,7 +213,8 @@ impl Battle {
             self.inbound(ShipId(index))
         };
         let mut engaged = vec![0u32; threats.len()];
-        let spread = PDC_SPREAD / ship.fire_control().max(0.25);
+        let cannon = ship.spec.arms.cannon.spec();
+        let spread = cannon.spread / ship.fire_control().max(0.25);
 
         for gun in 0..self.ships[index].pdcs.len() {
             let ship = &self.ships[index];
@@ -201,7 +224,8 @@ impl Battle {
             if powered && output > 0.0 && ship.pdcs[gun].ammo > 0 {
                 aim = if let Some(dir) = manual {
                     let local = ship.rot.inverse() * dir;
-                    within_arc(&mount, local).then_some(local)
+                    (within_arc(&mount, local) && !ship.spec.is_in_the_way(&mount, local))
+                        .then_some(local)
                 } else {
                     self.pick_pdc_target(ship, &mount, &threats, &mut engaged)
                 };
@@ -211,11 +235,11 @@ impl Battle {
             state.cooldown -= DT;
             state.firing = false;
             let Some(goal) = aim else {
-                state.aim = rotate_toward(state.aim, mount.axis, PDC_SLEW * 0.3 * DT);
+                state.aim = rotate_toward(state.aim, mount.axis, cannon.slew * 0.3 * DT);
                 state.cooldown = state.cooldown.max(0.0);
                 continue;
             };
-            state.aim = rotate_toward(state.aim, goal, PDC_SLEW * output * DT);
+            state.aim = rotate_toward(state.aim, goal, cannon.slew * output * DT);
             if state.aim.angle_between(goal) > 0.02 {
                 state.cooldown = state.cooldown.max(0.0);
                 continue;
@@ -224,7 +248,7 @@ impl Battle {
             let aim = state.aim;
             while self.ships[index].pdcs[gun].cooldown <= 0.0 {
                 let ship = &mut self.ships[index];
-                ship.pdcs[gun].cooldown += PDC_INTERVAL / output;
+                ship.pdcs[gun].cooldown += cannon.interval / output;
                 ship.pdcs[gun].ammo = ship.pdcs[gun].ammo.saturating_sub(1);
                 let dir = ship.rot * self.rng.scatter(aim, spread);
                 let pos = ship.to_world(mount.position + mount.axis * 1.6 + aim * 2.0);
@@ -236,9 +260,9 @@ impl Battle {
                     team: ship.team,
                     pos,
                     prev_pos: pos - ship.vel * DT,
-                    vel: ship.vel + dir * PDC_SPEED,
+                    vel: ship.vel + dir * cannon.speed,
                     age: 0.0,
-                    life: PDC_LIFE,
+                    life: PDC_LIFE.max(cannon.range * 1.4 / cannon.speed),
                 });
             }
         }
@@ -252,6 +276,7 @@ impl Battle {
         threats: &[(usize, f64)],
         engaged: &mut [u32],
     ) -> Option<DVec3> {
+        let cannon = ship.spec.arms.cannon.spec();
         let muzzle = ship.to_world(mount.position);
         let mut best: Option<(f64, usize, DVec3)> = None;
         for (slot, &(torpedo, time)) in threats.iter().enumerate() {
@@ -260,12 +285,17 @@ impl Battle {
                 torpedo.pos - muzzle,
                 torpedo.vel - ship.vel,
                 torpedo.acc,
-                PDC_SPEED,
+                cannon.speed,
             ) else {
                 continue;
             };
             let local = ship.rot.inverse() * dir;
-            if flight > PDC_TORPEDO_REACH || !within_arc(mount, local) {
+            // A quiet missile is noticed late.
+            let warning = PDC_TORPEDO_REACH * torpedo.model.spec().signature;
+            if flight > warning
+                || !within_arc(mount, local)
+                || ship.spec.is_in_the_way(mount, local)
+            {
                 continue;
             }
             let score = time + f64::from(engaged[slot]) * 0.6;
@@ -283,7 +313,7 @@ impl Battle {
         let mut nearest: Option<(f64, DVec3)> = None;
         for enemy in &self.ships {
             let distance = enemy.pos.distance(ship.pos);
-            if enemy.team == ship.team || !enemy.is_effective() || distance > PDC_SHIP_RANGE {
+            if enemy.team == ship.team || !enemy.is_effective() || distance > cannon.range {
                 continue;
             }
             if !self.clear_line(muzzle, enemy.pos) {
@@ -293,11 +323,14 @@ impl Battle {
                 enemy.pos - muzzle,
                 enemy.vel - ship.vel,
                 enemy.acc,
-                PDC_SPEED,
+                cannon.speed,
             );
             if let Some((dir, _)) = lead {
                 let local = ship.rot.inverse() * dir;
-                if within_arc(mount, local) && nearest.is_none_or(|(other, _)| distance < other) {
+                if within_arc(mount, local)
+                    && !ship.spec.is_in_the_way(mount, local)
+                    && nearest.is_none_or(|(other, _)| distance < other)
+                {
                     nearest = Some((distance, local));
                 }
             }
@@ -311,7 +344,8 @@ impl Battle {
         let ship = &mut self.ships[index];
         let power = ship.main_power();
         let gunners = 0.4 + 0.6 * ship.role_strength(Role::Gunner);
-        let spread = RAIL_SPREAD / ship.fire_control().max(0.2);
+        let rail = ship.spec.arms.rail.spec();
+        let spread = rail.spread / ship.fire_control().max(0.2);
         for gun in 0..ship.railguns.len() {
             let mount = ship.spec.railguns[gun];
             let output = ship.modules[mount.module].output();
@@ -326,30 +360,34 @@ impl Battle {
                 && output > 0.0
                 && ship.slugs > 0
                 && ship.safety <= 0.0;
-            if !(ours && ship.controls.fire_rail && on_target && ready) {
+            if !(ours && ship.controls.fire_rail && on_target && ready)
+                || mount.is_turret() && ship.spec.is_in_the_way(&mount, state.aim)
+            {
                 continue;
             }
             let aim = state.aim;
             state.cooldown = ship.spec.rail_reload;
             ship.slugs -= 1;
             self.tallies[index].slugs_fired += 1;
-            ship.heat += 0.045;
-            let dir = ship.rot * self.rng.scatter(aim, spread);
+            ship.heat += rail.heat;
             let pos = ship.to_world(mount.muzzle(aim));
-            // Recoil of a 14 kg slug on a hull of thousands of tonnes.
-            ship.vel -= dir * 0.12;
-            self.next_round += 1;
-            self.rounds.push(Round {
-                id: self.next_round,
-                weapon: Weapon::Slug,
-                owner: ShipId(index),
-                team: ship.team,
-                pos,
-                prev_pos: pos - ship.vel * DT,
-                vel: ship.vel + dir * SLUG_SPEED,
-                age: 0.0,
-                life: 6.0,
-            });
+            // Recoil of a few kilos of slug on a hull of thousands of tonnes.
+            ship.vel -= ship.rot * aim * 0.12;
+            for _ in 0..rail.pellets {
+                let dir = ship.rot * self.rng.scatter(aim, spread);
+                self.next_round += 1;
+                self.rounds.push(Round {
+                    id: self.next_round,
+                    weapon: Weapon::Slug,
+                    owner: ShipId(index),
+                    team: ship.team,
+                    pos,
+                    prev_pos: pos - ship.vel * DT,
+                    vel: ship.vel + dir * rail.speed,
+                    age: 0.0,
+                    life: 6.0,
+                });
+            }
             if self.replica.is_some() {
                 self.unconfirmed_shots += 1;
                 self.guns_ahead = self.ticks;
@@ -394,19 +432,21 @@ impl Battle {
         self.tallies[index].torpedoes_fired += 1;
         let nose = ship.rot * mount.axis;
         let pos = ship.to_world(mount.position);
+        let model = ship.spec.arms.missile;
         self.torpedoes.push(Torpedo {
             id: self.next_torpedo,
+            model,
             owner: ShipId(index),
             team: ship.team,
             seek: Seek::Ship(target),
             pos,
             prev_pos: pos - ship.vel * DT,
-            vel: ship.vel + nose * 45.0,
+            vel: ship.vel + nose * EJECTION,
             acc: DVec3::ZERO,
             nose,
             age: 0.0,
-            delta_v: TORPEDO_DELTA_V,
-            hits_left: TORPEDO_HITS,
+            delta_v: model.spec().delta_v,
+            integrity: model.spec().hardness,
         });
         self.next_torpedo += 1;
         self.events.push(Event::TorpedoLaunched {
@@ -439,7 +479,7 @@ impl Battle {
         for torpedo in &mut self.torpedoes {
             if torpedo.seek == Seek::Ship(ShipId(index))
                 && torpedo.pos.distance(pos) < 12_000.0
-                && self.rng.chance(0.42)
+                && self.rng.chance(0.42 * (1.0 - torpedo.model.spec().wits))
             {
                 torpedo.seek = Seek::Decoy(last);
             }
@@ -452,7 +492,7 @@ impl Battle {
     pub(super) fn step_torpedoes(&mut self) {
         let mut torpedoes = std::mem::take(&mut self.torpedoes);
         torpedoes.retain_mut(|torpedo| {
-            if torpedo.hits_left == 0 {
+            if torpedo.integrity <= 0.0 {
                 self.events.push(Event::TorpedoKilled {
                     pos: torpedo.pos,
                     vel: torpedo.vel,
@@ -460,12 +500,59 @@ impl Battle {
                 return false;
             }
             self.fly_torpedo(torpedo);
-            torpedo.age < TORPEDO_LIFE && !self.torpedo_arrives(torpedo)
+            if torpedo.age > torpedo.model.spec().life {
+                // Out of battery: it destroys itself instead of drifting among the ships.
+                self.events.push(Event::TorpedoKilled {
+                    pos: torpedo.pos,
+                    vel: torpedo.vel,
+                });
+                return false;
+            }
+            !self.torpedo_arrives(torpedo) && !self.releases(torpedo)
         });
+        // Whatever carriers released meanwhile.
+        torpedoes.append(&mut self.torpedoes);
         self.torpedoes = torpedoes;
     }
 
+    /// Opens a carrier close to its target. The load keeps its speed and spreads out.
+    fn releases(&mut self, carrier: &Torpedo) -> bool {
+        let Some((model, count)) = carrier.model.spec().splits else {
+            return false;
+        };
+        let Seek::Ship(target) = carrier.seek else {
+            return false;
+        };
+        let distance = self.ships[target.0].pos.distance(carrier.pos);
+        if carrier.age < IGNITION * 2.0 || distance > RELEASE {
+            return false;
+        }
+        let side = carrier.nose.any_orthonormal_vector();
+        let up = carrier.nose.cross(side);
+        for slot in 0..count {
+            let turn = std::f64::consts::TAU * slot as f64 / count as f64;
+            let out = side * turn.cos() + up * turn.sin();
+            let vel = carrier.vel + out * 110.0;
+            let pos = carrier.pos + out * 6.0;
+            self.torpedoes.push(Torpedo {
+                id: self.next_torpedo,
+                model,
+                pos,
+                prev_pos: pos - vel * DT,
+                vel,
+                acc: DVec3::ZERO,
+                age: IGNITION,
+                delta_v: model.spec().delta_v,
+                integrity: model.spec().hardness,
+                ..carrier.clone()
+            });
+            self.next_torpedo += 1;
+        }
+        true
+    }
+
     pub(super) fn fly_torpedo(&mut self, torpedo: &mut Torpedo) {
+        let missile = torpedo.model.spec();
         torpedo.age += DT;
         torpedo.prev_pos = torpedo.pos;
         if torpedo.seek == Seek::Lost {
@@ -499,27 +586,28 @@ impl Battle {
         };
         torpedo.acc = DVec3::ZERO;
         if let Some((pos, vel, acc)) = target
-            && torpedo.age > TORPEDO_IGNITION
+            && torpedo.age > IGNITION
             && torpedo.delta_v > 0.0
         {
             let distance = pos.distance(torpedo.pos);
             // Rocks in the way are skirted before the terminal run.
             let mut command = match self.detour(torpedo.pos, pos, 60.0) {
                 Some(way) => guide(
+                    missile,
                     way - torpedo.pos,
                     vel * 0.2 - torpedo.vel * 0.9,
                     DVec3::ZERO,
                 ),
-                None => guide(pos - torpedo.pos, vel - torpedo.vel, acc),
+                None => guide(missile, pos - torpedo.pos, vel - torpedo.vel, acc),
             };
             if (900.0..8000.0).contains(&distance) {
                 // Weave to spoil the defenders' lead.
                 let side = torpedo.nose.any_orthonormal_vector();
                 let phase = torpedo.age * 3.4 + (torpedo.id % 7) as f64;
                 let up = torpedo.nose.cross(side);
-                command += (side * phase.cos() + up * phase.sin()) * WEAVE;
+                command += (side * phase.cos() + up * phase.sin()) * missile.weave;
             }
-            torpedo.acc = command.clamp_length_max(TORPEDO_ACCELERATION);
+            torpedo.acc = command.clamp_length_max(missile.acceleration);
             torpedo.delta_v -= torpedo.acc.length() * DT;
             if let Some(dir) = torpedo.acc.try_normalize() {
                 torpedo.nose = rotate_toward(torpedo.nose, dir, 3.5 * DT);
@@ -531,7 +619,7 @@ impl Battle {
 
     /// Fuses the warhead on contact, or at the point of closest approach on a near miss.
     fn torpedo_arrives(&mut self, torpedo: &Torpedo) -> bool {
-        if torpedo.age < TORPEDO_IGNITION {
+        if torpedo.age < IGNITION {
             return false;
         }
         if let Some((_, at)) = self.blocked_by(torpedo.prev_pos, torpedo.pos) {
@@ -549,7 +637,7 @@ impl Battle {
             let from = torpedo.prev_pos - ship.prev_pos;
             let to = torpedo.pos - ship.pos;
             let (fraction, distance) = closest_approach(from, to);
-            if distance > ship.spec.radius + PROXIMITY_FUSE {
+            if distance > ship.spec.radius + torpedo.model.spec().fuse {
                 continue;
             }
             let unrotate = ship.rot.inverse();
@@ -562,12 +650,12 @@ impl Battle {
                 && at <= length
             {
                 let pos = ship.pos + ship.rot * (origin + dir * at);
-                self.warhead(index, pos, torpedo.vel, torpedo.owner, true);
+                self.warhead(index, torpedo, pos, true);
                 return true;
             }
             if fraction < 1.0 {
                 let pos = ship.pos + from.lerp(to, fraction);
-                self.warhead(index, pos, torpedo.vel, torpedo.owner, false);
+                self.warhead(index, torpedo, pos, false);
                 return true;
             }
         }
@@ -602,6 +690,7 @@ mod tests {
             let pos = pos + DVec3::new(0.0, index as f64 * 60.0, index as f64 * 25.0);
             battle.torpedoes.push(Torpedo {
                 id: index as u64,
+                model: Missile::Minuano,
                 owner: ShipId(1),
                 team: 1,
                 seek: Seek::Ship(target),
@@ -611,8 +700,8 @@ mod tests {
                 acc: DVec3::ZERO,
                 nose: DVec3::NEG_X,
                 age: 5.0,
-                delta_v: TORPEDO_DELTA_V,
-                hits_left: TORPEDO_HITS,
+                delta_v: Missile::Minuano.spec().delta_v,
+                integrity: Missile::Minuano.spec().hardness,
             });
         }
     }
@@ -634,7 +723,7 @@ mod tests {
         battle.ships[id.0].controls.pdc_mode = PdcMode::Hold;
         battle.ships[id.0].controls.heading = DVec3::Y;
         battle.ships[id.0].controls.throttle = 1.0;
-        incoming(&mut battle, id, DVec3::X * 20_000.0, 1);
+        incoming(&mut battle, id, DVec3::X * 9_000.0, 1);
         assert_eq!(arrivals(&mut battle), 1);
         let hit = battle
             .events
@@ -643,13 +732,69 @@ mod tests {
         assert!(hit);
     }
 
+    /// Whether one missile fired from `distance` at a drifting or fleeing ship gets there.
+    fn gets_there(missile: Missile, distance: f64, flees: bool) -> bool {
+        let (mut battle, id) = duel(ShipClass::Artemis);
+        // Whoever fired has to exist to be credited with a kill.
+        battle.add_ship(
+            ShipClass::Artemis,
+            "Ataque".into(),
+            1,
+            DVec3::Y * 9.0e5,
+            None,
+        );
+        let ship = &mut battle.ships[id.0];
+        ship.controls.pdc_mode = PdcMode::Hold;
+        if flees {
+            ship.face(DVec3::NEG_X);
+            ship.controls.throttle = 1.0;
+        }
+        incoming(&mut battle, id, DVec3::X * distance, 1);
+        let torpedo = &mut battle.torpedoes[0];
+        torpedo.model = missile;
+        torpedo.delta_v = missile.spec().delta_v;
+        torpedo.age = 0.0;
+        torpedo.vel = DVec3::NEG_X * EJECTION;
+        arrivals(&mut battle) > 0
+    }
+
+    #[test]
+    fn the_reach_on_screen_is_the_reach_in_battle() {
+        for missile in Missile::ALL {
+            let spec = missile.spec();
+            if spec.splits.is_some() {
+                continue;
+            }
+            let (most, sure) = (spec.reach(0.0, 0.0), {
+                let run = super::super::spec::spec(ShipClass::Artemis).cruise_g * G;
+                spec.reach(0.0, run)
+            });
+            assert!(gets_there(missile, most * 0.93, false), "{}", spec.name);
+            assert!(!gets_there(missile, most * 1.12, false), "{}", spec.name);
+            assert!(gets_there(missile, sure * 0.93, true), "{}", spec.name);
+        }
+    }
+
+    #[test]
+    fn a_carrier_opens_into_its_load() {
+        let (mut battle, id) = duel(ShipClass::Gibraltar);
+        incoming(&mut battle, id, DVec3::X * 9_000.0, 1);
+        battle.torpedoes[0].model = Missile::Cascalho;
+        let mut most = 0;
+        for _ in 0..600 {
+            battle.step();
+            most = most.max(battle.torpedoes.len());
+        }
+        assert_eq!(most, 6);
+    }
+
     #[test]
     fn point_defense_stops_one_torpedo_but_not_a_salvo() {
         let (mut battle, id) = duel(ShipClass::Gibraltar);
-        incoming(&mut battle, id, DVec3::X * 20_000.0, 1);
+        incoming(&mut battle, id, DVec3::X * 9_000.0, 1);
         assert_eq!(arrivals(&mut battle), 0);
         let (mut battle, id) = duel(ShipClass::Gibraltar);
-        incoming(&mut battle, id, DVec3::X * 20_000.0, 14);
+        incoming(&mut battle, id, DVec3::X * 9_000.0, 16);
         assert!(arrivals(&mut battle) > 0);
     }
 
@@ -658,20 +803,41 @@ mod tests {
     #[ignore = "balance report, not a check"]
     #[expect(clippy::print_stdout, reason = "the report is the point")]
     fn leakage_report() {
-        for class in ShipClass::ALL {
-            let mut row = format!("{class:?}:");
-            for count in [1, 2, 4, 6, 8, 12, 16] {
-                let mut leaked = 0;
-                for seed in 0..8 {
+        use crate::sim::spec::{Branch, Faction, RANKS};
+        const SALVO: usize = 8;
+        const TRIES: u64 = 8;
+        let leaked = |class: ShipClass| {
+            let total: usize = (0..TRIES)
+                .map(|seed| {
                     let mut battle = Battle::new(seed);
                     let id = battle.add_ship(class, "Defesa".into(), 0, DVec3::ZERO, None);
                     // Whoever fired them has to exist to be credited with a kill.
                     battle.add_ship(class, "Ataque".into(), 1, DVec3::X * 9.0e5, None);
-                    let from = battle.rng.direction() * 20_000.0;
-                    incoming(&mut battle, id, from, count);
-                    leaked += arrivals(&mut battle);
-                }
-                let _ = write!(row, "  {count}->{:.1}", leaked as f64 / 8.0);
+                    let from = battle.rng.direction() * 9_000.0;
+                    incoming(&mut battle, id, from, SALVO);
+                    arrivals(&mut battle)
+                })
+                .sum();
+            total as f64 / TRIES as f64
+        };
+        println!("missiles that get through, out of {SALVO}, by rank");
+        for branch in Branch::ALL {
+            let mut row = format!("{:10}", branch.name());
+            let cells: Vec<f64> = std::thread::scope(|scope| {
+                let jobs: Vec<_> = (0..RANKS)
+                    .map(|rank| {
+                        scope.spawn(move || {
+                            let of = |faction| ShipClass::tree(faction)[branch as usize][rank];
+                            Faction::ALL.map(|f| leaked(of(f))).iter().sum::<f64>() / 3.0
+                        })
+                    })
+                    .collect();
+                jobs.into_iter()
+                    .map(|job| job.join().expect("measured"))
+                    .collect()
+            });
+            for cell in cells {
+                let _ = write!(row, "  {cell:.1}");
             }
             println!("{row}");
         }
