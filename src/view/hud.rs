@@ -175,7 +175,7 @@ fn spawn_hud(
             spawn_markers(root, f);
             spawn_status(root, f, me);
             spawn_weapons(root, f, &palette.icons, me);
-            spawn_target(root, f, &telescope);
+            spawn_target(root, f, &telescope, me);
 
             root.spawn(Node {
                 position_type: PositionType::Absolute,
@@ -227,7 +227,7 @@ fn spawn_hud(
             root.spawn(Node {
                 position_type: PositionType::Absolute,
                 width: percent(100),
-                bottom: px(250),
+                bottom: px(196),
                 justify_content: JustifyContent::Center,
                 ..default()
             })
@@ -439,7 +439,7 @@ fn block(at: Vec2, size: Vec2) -> Node {
     }
 }
 
-const SLOT: f32 = 96.0;
+const SLOT: f32 = 80.0;
 
 /// How many separate units a slot stands for.
 fn units(me: &Ship, icon: Icon) -> usize {
@@ -481,11 +481,11 @@ fn spawn_weapons(
         column.spawn((f.bold("", 14.0, GOOD), Readout::Assist));
         column.spawn((
             Node {
-                padding: UiRect::axes(px(12), px(4)),
+                padding: UiRect::axes(px(10), px(3)),
                 ..default()
             },
             BackgroundColor(PANEL),
-            children![(f.text("", 14.0, TEXT), Readout::Flight)],
+            children![(f.text("", 13.0, TEXT), Readout::Flight)],
         ));
         column
             .spawn(Node {
@@ -584,10 +584,10 @@ fn spawn_slot(
             ImageNode::new(image.clone()),
             Node {
                 position_type: PositionType::Absolute,
-                left: px(24),
-                top: px(12),
-                width: px(44),
-                height: px(44),
+                left: px(17),
+                top: px(10),
+                width: px(37),
+                height: px(37),
                 ..default()
             },
         ));
@@ -601,17 +601,17 @@ fn spawn_slot(
         };
         slot.spawn((
             f.bold(slot_key(icon), 12.0, DIM),
-            corner(px(6), Val::Auto, px(3), Val::Auto),
+            corner(px(5), Val::Auto, px(2), Val::Auto),
         ));
         slot.spawn((
-            f.bold("", 17.0, TEXT),
+            f.bold("", 15.0, TEXT),
             SlotText::Count(icon),
-            corner(Val::Auto, px(6), Val::Auto, px(20)),
+            corner(Val::Auto, px(5), Val::Auto, px(16)),
         ));
         slot.spawn((
             f.text("", 11.0, DIM),
             SlotText::State(icon),
-            corner(px(6), Val::Auto, Val::Auto, px(6)),
+            corner(px(5), Val::Auto, Val::Auto, px(3)),
         ));
         if lamps > 0 {
             slot.spawn(Node {
@@ -619,8 +619,8 @@ fn spawn_slot(
                 flex_wrap: FlexWrap::Wrap,
                 row_gap: px(2),
                 column_gap: px(2),
-                height: px(44),
-                ..corner(Val::Auto, px(5), px(6), Val::Auto)
+                height: px(36),
+                ..corner(Val::Auto, px(4), px(5), Val::Auto)
             })
             .with_children(|stack| {
                 for unit in 0..lamps {
@@ -816,7 +816,7 @@ fn update_slots(
     }
 }
 
-fn spawn_target(root: &mut ChildSpawnerCommands, f: &Fonts, telescope: &TelescopeImage) {
+fn spawn_target(root: &mut ChildSpawnerCommands, f: &Fonts, telescope: &TelescopeImage, me: &Ship) {
     root.spawn((
         TelescopePanel,
         panel(Node {
@@ -837,6 +837,7 @@ fn spawn_target(root: &mut ChildSpawnerCommands, f: &Fonts, telescope: &Telescop
         ));
         column.spawn((f.bold("", 15.0, FOE), Readout::Target));
         column.spawn((f.text("", 13.0, TEXT), Readout::TargetState));
+        super::reach::spawn_band(column, f, me.spec.arms.missile.spec());
     });
 }
 

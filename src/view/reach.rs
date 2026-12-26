@@ -1,15 +1,15 @@
-//! Whether our missiles would get there: a band under the reticle with the distance at which
-//! a hit is certain, the farthest one possible, and where the target is right now.
+//! Whether our missiles would get there: a band on the target panel with the distance at
+//! which a hit is certain, the farthest one possible, and where the target is right now.
 
-use super::chart::Chart;
 use super::game::{Game, Screen, step_battle};
 use super::ui::{BAD, DIM, Fonts, GOOD, LINE, PANEL, TEXT, WARN, distance, set_text};
-use crate::sim::arms::Envelope;
+use crate::sim::arms::{Envelope, MissileSpec};
 use crate::sim::ordnance::{Reach, missile_reach};
 use crate::sim::spec::ModuleKind;
 use bevy::prelude::*;
 
-const WIDTH: f32 = 380.0;
+/// As wide as the picture of the target.
+const WIDTH: f32 = 338.0;
 
 #[derive(Component)]
 struct Band;
@@ -31,7 +31,7 @@ pub struct ReachPlugin;
 
 impl Plugin for ReachPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(Screen::Battle), spawn).add_systems(
+        app.add_systems(
             Update,
             update.after(step_battle).run_if(in_state(Screen::Battle)),
         );
@@ -59,15 +59,13 @@ fn advice(reach: &Reach) -> String {
         Envelope::Sure => "Alcança, mesmo que o alvo fuja".into(),
         Envelope::Marginal => "Só alcança se o alvo não fugir".into(),
         Envelope::Beyond => format!(
-            "Fora de alcance: aproxime-se {}",
+            "Longe demais: faltam {}",
             distance(reach.distance - reach.most)
         ),
     }
 }
 
-fn spawn(mut commands: Commands, fonts: Res<Fonts>, game: Res<Game>) {
-    let f = &*fonts;
-    let missile = game.me().spec.arms.missile.spec();
+pub fn spawn_band(column: &mut ChildSpawnerCommands, f: &Fonts, missile: &MissileSpec) {
     let block = |part: Part, tint: Color, width: f32| {
         (
             part,
@@ -81,76 +79,62 @@ fn spawn(mut commands: Commands, fonts: Res<Fonts>, game: Res<Game>) {
             BackgroundColor(tint),
         )
     };
-    commands
+    column
         .spawn((
             Band,
             Node {
-                position_type: PositionType::Absolute,
-                width: percent(100),
-                bottom: px(178),
-                justify_content: JustifyContent::Center,
+                width: px(WIDTH),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(4),
+                display: Display::None,
                 ..default()
             },
-            Pickable::IGNORE,
-            Visibility::Hidden,
-            DespawnOnExit(Screen::Battle),
         ))
-        .with_children(|row| {
-            row.spawn((
+        .with_children(|column| {
+            column
+                .spawn(Node {
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..default()
+                })
+                .with_children(|line| {
+                    line.spawn(f.bold(&format!("Míssil {}", missile.name), 13.0, TEXT));
+                    line.spawn((f.bold("", 13.0, GOOD), Line::Advice));
+                });
+            column.spawn((
                 Node {
-                    box_sizing: BoxSizing::ContentBox,
-                    width: px(WIDTH),
-                    padding: UiRect::axes(px(12), px(6)),
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(4),
+                    width: percent(100),
+                    height: px(9),
+                    border: UiRect::all(px(1)),
+                    overflow: Overflow::clip(),
                     ..default()
                 },
+                BorderColor::all(LINE),
                 BackgroundColor(PANEL),
-            ))
-            .with_children(|column| {
-                column
-                    .spawn(Node {
-                        justify_content: JustifyContent::SpaceBetween,
-                        ..default()
-                    })
-                    .with_children(|line| {
-                        line.spawn(f.bold(&format!("Míssil {}", missile.name), 13.0, TEXT));
-                        line.spawn((f.bold("", 13.0, GOOD), Line::Advice));
-                    });
-                column.spawn((
-                    Node {
-                        width: percent(100),
-                        height: px(9),
-                        border: UiRect::all(px(1)),
-                        overflow: Overflow::clip(),
-                        ..default()
-                    },
-                    BorderColor::all(LINE),
-                    BackgroundColor(PANEL),
-                    children![
-                        block(Part::Marginal, WARN.with_alpha(0.55), 0.0),
-                        block(Part::Sure, GOOD.with_alpha(0.8), 0.0),
-                        block(Part::Target, TEXT, 3.0),
-                    ],
-                ));
-                column.spawn((f.text("", 12.0, DIM), Line::Scale));
-            });
+                children![
+                    block(Part::Marginal, WARN.with_alpha(0.55), 0.0),
+                    block(Part::Sure, GOOD.with_alpha(0.8), 0.0),
+                    block(Part::Target, TEXT, 3.0),
+                ],
+            ));
+            column.spawn((f.text("", 12.0, DIM), Line::Scale));
         });
 }
 
 fn update(
     game: Res<Game>,
-    chart: Res<Chart>,
-    mut band: Single<&mut Visibility, With<Band>>,
-    mut parts: Query<(&Part, &mut Node)>,
+    mut band: Single<&mut Node, (With<Band>, Without<Part>)>,
+    mut parts: Query<(&Part, &mut Node), Without<Band>>,
     mut lines: Query<(&Line, &mut Text, &mut TextColor)>,
 ) {
-    let reach = current(&game).filter(|_| !game.is_out());
-    band.set_if_neq(if reach.is_some() && !chart.open {
-        Visibility::Inherited
+    let reach = current(&game);
+    let display = if reach.is_some() {
+        Display::Flex
     } else {
-        Visibility::Hidden
-    });
+        Display::None
+    };
+    if band.display != display {
+        band.display = display;
+    }
     let Some(reach) = reach else {
         return;
     };
@@ -177,8 +161,7 @@ fn update(
             Line::Scale => set_text(
                 &mut text,
                 format!(
-                    "Alvo a {}. Garantido até {}, máximo {}",
-                    distance(reach.distance),
+                    "Garantido até {}, máximo {}",
                     distance(reach.sure),
                     distance(reach.most)
                 ),
@@ -199,6 +182,6 @@ mod tests {
             most: 28_600.0,
             sure: 21_000.0,
         };
-        assert_eq!(advice(&reach), "Fora de alcance: aproxime-se 2,4 km");
+        assert_eq!(advice(&reach), "Longe demais: faltam 2,4 km");
     }
 }

@@ -86,7 +86,7 @@ No mapa, clicar em um inimigo o seleciona, o botão direito gira a vista e a rod
 
 A nave tem inércia, mas os propulsores gastam sozinhos a deriva lateral: ao soltar o `W`, ela segue para a frente e para de escorregar em alguns segundos. Em Configurações, "Pilotagem" muda isso para assistida, em que o motor também corrige o rumo, ou para inércia pura.
 
-Com um alvo selecionado, a faixa acima das armas mostra se o míssil chega até ele: no verde acerta mesmo que o alvo fuja, no amarelo só se ele não fugir.
+Com um alvo selecionado, a faixa no painel dele, no canto superior direito, mostra se o míssil chega até ele: no verde acerta mesmo que o alvo fuja, no amarelo só se ele não fugir.
 
 Volume, velocidade do mouse, qualidade gráfica e tamanho da interface ficam em Configurações, também disponível na pausa.
 

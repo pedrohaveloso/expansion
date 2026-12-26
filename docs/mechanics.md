@@ -149,7 +149,7 @@ O alcance é contra um alvo parado em relação à nave que atira. Se ele foge, 
 - O Serpe e o Surucucu são detectados mais tarde, então os canhões têm menos tempo.
 - Iscas têm 42% de chance de desviar cada míssil a menos de 12 km. Alguns buscadores reduzem essa chance.
 
-A faixa acima das armas mostra se o míssil chega: verde é a distância em que acerta mesmo que o alvo fuja, amarelo é o máximo se ele não fugir, e o traço branco é o alvo. O mapa tático mostra os mesmos limites em círculos. Capitães veteranos só atiram na faixa verde, e os das naves de mísseis lançam salvas bem mais seguidas que os outros.
+A faixa no painel do alvo mostra se o míssil chega: verde é a distância em que acerta mesmo que o alvo fuja, amarelo é o máximo se ele não fugir, e o traço branco é o alvo. O mapa tático mostra os mesmos limites em círculos. Capitães veteranos só atiram na faixa verde, e os das naves de mísseis lançam salvas bem mais seguidas que os outros.
 
 ### Railguns
 
