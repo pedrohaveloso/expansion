@@ -32,3 +32,10 @@ language = "system"
 entry = "tests/check_release.sh"
 files = '^(scripts/(check-release|changelog)|tests/check_release)\.sh$'
 pass_filenames = false
+
+[[repos]]
+repo = "https://github.com/gitleaks/gitleaks"
+rev = "v8.30.1"
+
+[[repos.hooks]]
+id = "gitleaks"
