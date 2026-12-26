@@ -62,6 +62,7 @@ O computador pode estar em uso: não envie teclado nem mouse sintéticos para te
 - Não existe barra de vida. Uma nave só perde capacidade quando um módulo quebra ou alguém se fere. Não introduza pontos de vida do casco.
 - O computador do inimigo obedece às mesmas regras do jogador: mesma munição, mesmo Δv, mesmos limites de aceleração.
 - Mudou um número de combate? Rode `scripts/balance.sh` e compare com o arquivo da versão anterior em `docs/balance`.
+- Para criar ou refazer uma tela, use a skill `impeccable`, com `PRODUCT.md` e `DESIGN.md`. O detector dela não lê Rust: confira pelas capturas (`--album`).
 - Nas telas, cada dado aparece uma vez, nenhum texto repete outro, e imagem ou pictograma vem antes de palavra. Tintas, letras e botões vêm de `view/ui.rs`.
 - Toda arma tem modelo próprio em `view/hulls/arsenal.rs`, usado na batalha e na interface.
 - Interface em português; código, identificadores e commits em inglês.

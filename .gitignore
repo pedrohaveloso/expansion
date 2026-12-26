@@ -19,7 +19,13 @@ perf.data*
 *.pem
 
 # Personal settings of tools and editors
-/.claude/
+/.claude/*
+!/.claude/skills/
+/.claude/skills/*
+!/.claude/skills/impeccable/
+!/.claude/agents/
+/.claude/agents/*
+!/.claude/agents/impeccable-*.md
 CLAUDE.local.md
 .idea/
 .vscode/

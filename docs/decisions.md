@@ -229,3 +229,7 @@ A fonte passou de Inter para Barlow, também OFL: condensada, com mais texto em 
 ## 2026-12-26: cada arma com seu modelo
 
 Eram 39 armas com nomes e números diferentes e três desenhos, um por nação. A diferença só existia no texto. Agora cada uma tem um modelo, usado na batalha e nas imagens da interface, para que a pessoa reconheça na tela o que está voando.
+
+## 2026-12-26: skill de interface no repositório
+
+A skill [impeccable](https://github.com/pbakaus/impeccable) (Apache 2.0) fica em `.claude/skills/impeccable`, com `PRODUCT.md` e `DESIGN.md` na raiz, para que qualquer pessoa ou agente siga o mesmo sistema visual. O detector automático dela não foi ligado: ele só lê HTML e CSS.

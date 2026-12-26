@@ -125,7 +125,7 @@ Quem publica a própria versão precisa de outra chave de assinatura e de outro 
 ## Documentação
 
 - [Projeto de jogo](docs/design.md): o que o jogo quer ser e por quê.
-- [Sistema visual](DESIGN.md): como a interface se parece e por quê.
+- [Produto](PRODUCT.md) e [sistema visual](DESIGN.md): para quem é, como a interface se parece e por quê.
 - [Mecânicas](docs/mechanics.md): dano, armas, calor, tripulação e números de balanceamento.
 - [Arquitetura](docs/architecture.md): como o código se divide e onde mexer.
 - [Segurança](docs/security.md): o que protege quem joga em rede e quem atualiza, e o teste de cada proteção.
