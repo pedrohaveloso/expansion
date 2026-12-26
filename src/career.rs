@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 
 /// Research asked for the first ship of a line, the second, and so on.
 const PRICES: [u32; RANKS] = [80, 200, 420, 750, 1_200, 1_800, 2_600, 3_600];
+/// Most a battle decided by another computer can earn: that computer counts the hits.
+const SHARED_REWARD: u32 = 10_000;
 /// Ships on each side of a career battle.
 const SIDE: usize = 4;
 
@@ -207,7 +209,12 @@ pub fn reward(battle: &Battle, ship: ShipId, verdict: Verdict) -> u32 {
     } else {
         1.0
     };
-    ((service + deeds) * grade * outcome).round() as u32
+    let earned = ((service + deeds) * grade * outcome).round() as u32;
+    if battle.is_replica() {
+        earned.min(SHARED_REWARD)
+    } else {
+        earned
+    }
 }
 
 /// Even teams around the player's rank: people first, then automatic captains.
@@ -374,5 +381,18 @@ mod tests {
         let fought = reward(&battle, ShipId(0), Verdict::Won(1));
         let won = reward(&battle, ShipId(0), Verdict::Won(0));
         assert!(watched > 0 && fought > watched * 2 && won > fought);
+    }
+
+    #[test]
+    fn another_computer_cannot_hand_out_a_fortune() {
+        let sides: [&[ShipClass]; 2] = [&[ShipClass::Gibraltar], &[ShipClass::Artemis]];
+        let mut battle = Battle::skirmish(1, &sides, 9_000.0, 0.5);
+        battle.tallies[0].slugs_hit = 4;
+        let alone = reward(&battle, ShipId(0), Verdict::Won(0));
+        battle.follow(ShipId(0));
+        assert_eq!(reward(&battle, ShipId(0), Verdict::Won(0)), alone);
+        battle.tallies[0].slugs_hit = u32::MAX;
+        battle.director.wave = u32::MAX;
+        assert_eq!(reward(&battle, ShipId(0), Verdict::Won(0)), SHARED_REWARD);
     }
 }
