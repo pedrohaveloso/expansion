@@ -945,7 +945,7 @@ mod tests {
     fn ship(class: ShipClass) -> Ship {
         Ship::new(
             ShipId(0),
-            Arc::new(spec(class)),
+            Arc::new(spec(class).clone()),
             "Teste".into(),
             0,
             DVec3::ZERO,

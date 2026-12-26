@@ -13,7 +13,7 @@ use crate::sim::ai::Order;
 use crate::sim::math::{G, lead_direction};
 use crate::sim::mission::{Fate, Objective};
 use crate::sim::navigation::{AT_REST, stopping_distance};
-use crate::sim::ordnance::{PDC_SPEED, rail_solution};
+use crate::sim::ordnance::rail_solution;
 use crate::sim::ship::{Core, Health, ModuleState, PdcMode, RepairFocus, Ship};
 use crate::sim::spec::ModuleKind;
 use crate::sim::{Battle, ESCAPE_RANGE, Event, Loss, ShipId, Verdict};
@@ -227,7 +227,7 @@ fn spawn_hud(
             root.spawn(Node {
                 position_type: PositionType::Absolute,
                 width: percent(100),
-                bottom: px(196),
+                bottom: px(250),
                 justify_content: JustifyContent::Center,
                 ..default()
             })
@@ -376,6 +376,9 @@ fn spawn_status(root: &mut ChildSpawnerCommands, f: &Fonts, me: &Ship) {
     .with_children(|column| {
         let title = format!("{}, classe {}", me.name, me.spec.name);
         column.spawn(f.bold(&title, 15.0, TEXT));
+        let arms = me.spec.arms;
+        let carries = format!("{}, {}", arms.rail.spec().name, arms.cannon.spec().name);
+        column.spawn(f.text(&carries, 12.0, DIM));
         column
             .spawn(Node {
                 width: px(SCHEMATIC.x),
@@ -850,8 +853,8 @@ const HELP: [(&str, &str); 25] = [
     ("A D Espaço Z", "propulsores laterais"),
     ("Y", "igualar velocidade com o alvo"),
     ("F", "manter o nariz na solução de tiro"),
-    ("1 2 3 e clique", "railgun, canhões, torpedos"),
-    ("G", "lançar torpedos direto"),
+    ("1 2 3 e clique", "railgun, canhões, mísseis"),
+    ("G", "lançar mísseis direto"),
     ("H", "escolher o sistema a atingir"),
     ("R", "modo dos canhões automáticos"),
     ("V", "soltar iscas"),
@@ -1173,7 +1176,7 @@ fn describe(game: &Game, event: &Event, mine: bool) -> Option<(String, Color)> {
         Event::TorpedoLaunched { ship, target } => {
             let shooter = game.battle.ship(*ship);
             if *target == game.player {
-                (format!("{} lançou torpedo contra nós", shooter.name), WARN)
+                (format!("{} lançou míssil contra nós", shooter.name), WARN)
             } else {
                 return None;
             }
@@ -1345,9 +1348,9 @@ fn alert(me: &Ship, threats: &[(usize, f64)]) -> (String, Color) {
     }
     if let Some((_, time)) = threats.first() {
         let plural = if threats.len() > 1 {
-            "torpedos"
+            "mísseis"
         } else {
-            "torpedo"
+            "míssil"
         };
         let tint = if *time < 6.0 { BAD } else { WARN };
         return (
@@ -1616,7 +1619,12 @@ fn place_markers(
                 object
                     .filter(|_| helm.trigger == Trigger::Pdc)
                     .and_then(|(pos, vel, acc)| {
-                        lead_direction(pos - me.pos, vel - me.vel, acc, PDC_SPEED)
+                        lead_direction(
+                            pos - me.pos,
+                            vel - me.vel,
+                            acc,
+                            me.spec.arms.cannon.spec().speed,
+                        )
                     })
                     .filter(|(_, flight)| *flight < 2.8)
                     .and_then(|(dir, _)| far(dir))

@@ -225,6 +225,13 @@ fn draw(game: Res<Game>, helm: Res<Helm>, chart: Res<Chart>, mut gizmos: Gizmos)
             .circle(flat(Vec3::ZERO), ESCAPE_RANGE as f32, faint(WARN, 0.5))
             .resolution(128);
     }
+    if let Some(reach) = super::reach::current(&game) {
+        for (radius, color) in [(reach.most, WARN), (reach.sure, GOOD)] {
+            gizmos
+                .circle(flat(Vec3::ZERO), radius as f32, faint(color, 0.6))
+                .resolution(128);
+        }
+    }
     for ship in game.battle.ships.iter().filter(|ship| ship.is_effective()) {
         let at = game.place(game.position(ship));
         let color = if ship.team == me.team { FRIEND } else { FOE };
