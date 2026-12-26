@@ -1,0 +1,54 @@
+# Segurança
+
+O jogo troca dados com outros computadores e substitui o próprio executável. Esta página lista o que ele recusa, onde a recusa acontece e qual teste falha se ela sumir.
+
+Uma proteção nova entra aqui com o teste dela. O teste tenta a violação e também um caso legítimo, para que recusar tudo não passe por acerto. Antes de concluir, retire a proteção e veja o teste falhar.
+
+## Atualização
+
+O jogo baixa versões de um endereço público. Quem controlar esse endereço não pode controlar o jogo.
+
+| Proteção | Onde | Teste |
+| --- | --- | --- |
+| Só vale uma versão assinada com a chave do projeto | `Release::open`, em `update.rs` | `nobody_else_can_publish` |
+| O pacote precisa ter o hash assinado | `Source::update` | `a_swapped_package_is_refused` |
+| Uma versão igual ou mais antiga é ignorada | `Source::look` | `the_same_or_an_older_release_changes_nothing` |
+| Uma falha no meio deixa o jogo atual no lugar | `Source::update` | `a_missing_package_or_a_garbled_manifest_leaves_the_game_alone` |
+
+## Sala
+
+Quem tem o código pode se conectar, com o jogo original ou com um programa qualquer.
+
+| Proteção | Onde | Teste |
+| --- | --- | --- |
+| O código não leva o endereço de casa quando há servidor de encontro | `code_for`, em `net/link.rs` | `the_code_hides_home_addresses_when_there_is_a_relay` |
+| Sala cheia não aceita mais ninguém | `host` | `nobody_enters_a_full_room_or_with_a_bad_code` |
+| Conexão muda perde o lugar em 8 s | `host` | `silent_connections_do_not_hold_the_door` |
+| Quem não se apresenta com a versão certa também | `Room::dismiss_strangers`, em `view/online.rs` | `whoever_never_says_hello_is_shown_the_door` |
+| Quem para de ler é desligado, e a fila dele não cresce sem fim | `Peer::send` | `whoever_stops_reading_is_let_go` |
+| Mensagem de convidado tem até 64 KB | `read_steady` | `a_message_too_large_ends_the_conversation` |
+
+## Batalha
+
+O anfitrião decide a batalha, mas nenhum dos lados confia no outro.
+
+| Proteção | Onde | Teste |
+| --- | --- | --- |
+| Comandos têm direção normalizada, potência limitada e alvo existente | `Console::controls`, em `sim/replica.rs` | `nonsense_from_the_wire_does_no_harm` |
+| Um convite precisa descrever uma batalha possível | `Visit::sit` | `only_battles_that_make_sense_are_joined` |
+| Uma campanha recebida passa pela mesma conferência de uma salva | `Campaign::is_usable` | `campaigns_from_nowhere_are_refused`, `impossible_campaigns_are_refused` |
+| Posição que não é um número é ignorada | `Motion::is_sound` | `ships_reported_nowhere_stay_where_they_are` |
+| Mísseis só citam naves presentes | `Torpedo::is_sound` | `torpedoes_of_missing_ships_are_ignored` |
+| Eventos só citam naves e peças presentes | `Event::fits` | `events_about_missing_parts_are_ignored` |
+| Feitos só citam naves presentes, cada uma perdida uma vez | `Tally::fits` | `deeds_against_missing_ships_wait_until_they_arrive`, `nobody_is_lost_twice` |
+| Uma batalha tem até 400 naves | `Battle::hear` | `a_crowd_of_newcomers_stops_at_the_limit` |
+| Uma batalha decidida em outro computador rende até 10.000 pontos | `reward`, em `career.rs` | `another_computer_cannot_hand_out_a_fortune` |
+
+O anfitrião ainda pode trapacear dentro desses limites, por exemplo inventando acertos. Isso é aceito, porque quem joga escolhe em que sala entra.
+
+## Repositório
+
+- `gitleaks` roda no prek a cada commit e procura chaves e senhas.
+- `cargo deny` roda antes de publicar e recusa dependências com falha conhecida ou licença fora da lista.
+- `unsafe` é proibido no `Cargo.toml`.
+- A chave que assina as versões fica fora do repositório, e `.gitignore` recusa arquivos `.key` e `.pem`.

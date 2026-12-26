@@ -541,6 +541,7 @@ async fn watch_quality(id: PeerId, connection: &Connection, notices: &Sender<Not
 #[cfg(test)]
 mod tests {
     use super::*;
+    use iroh::SecretKey;
     use std::time::Instant;
 
     fn wait<T>(link: &Link, mut pick: impl FnMut(Notice) -> Option<T>) -> T {
@@ -654,6 +655,40 @@ mod tests {
             matches!(notice, Notice::Left(_)).then_some(())
         });
         entered(&code);
+    }
+
+    #[test]
+    fn a_message_too_large_ends_the_conversation() {
+        let host = Link::host(1, Reach::Local);
+        let code = opened(&host);
+        let runtime = runtime();
+        let (_endpoint, connection, _streams) = runtime.block_on(async {
+            let (endpoint, connection) = intrude(&code).await;
+            let mut streams = connection.open_bi().await.expect("stream");
+            for size in [LARGEST_FROM_GUEST, LARGEST_FROM_GUEST + 1] {
+                let length = u32::try_from(size).expect("small").to_le_bytes();
+                streams.0.write_all(&length).await.expect("sent");
+                streams.0.write_all(&vec![0; size]).await.ok();
+            }
+            (endpoint, connection, streams)
+        });
+        assert_eq!(message(&host).2.len(), LARGEST_FROM_GUEST);
+        assert_eq!(runtime.block_on(dismissal(&connection)), Some(BYE));
+    }
+
+    #[test]
+    fn the_code_hides_home_addresses_when_there_is_a_relay() {
+        let id = SecretKey::from_bytes(&[7; 32]).public();
+        let home = TransportAddr::Ip("203.0.113.9:4433".parse().expect("address"));
+        let relay = TransportAddr::Relay("https://relay.example".parse().expect("relay"));
+        let ways = |addresses: Vec<TransportAddr>| {
+            let code = code_for(&EndpointAddr::from_parts(id, addresses));
+            let ticket: EndpointTicket = code.parse().expect("code");
+            let address = ticket.endpoint_addr();
+            (address.ip_addrs().count(), address.relay_urls().count())
+        };
+        assert_eq!(ways(vec![home.clone(), relay]), (0, 1));
+        assert_eq!(ways(vec![home]), (1, 0));
     }
 
     #[test]

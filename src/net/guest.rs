@@ -416,6 +416,34 @@ mod tests {
     }
 
     #[test]
+    fn ships_reported_nowhere_stay_where_they_are() {
+        let (mut original, mut copy, mut guest) = duel();
+        let start = copy.ships[0].pos;
+        original.ships[0].pos = DVec3::new(f64::NAN, 0.0, 0.0);
+        deliver(&original, &mut copy, &mut guest);
+        assert_eq!(copy.ships[0].pos, start);
+        original.ships[0].pos = start + DVec3::Y * 500.0;
+        original.step();
+        deliver(&original, &mut copy, &mut guest);
+        assert_ne!(copy.ships[0].pos, start);
+    }
+
+    #[test]
+    fn events_about_missing_parts_are_ignored() {
+        let (_, mut copy, _) = duel();
+        let modules = copy.ships[0].modules.len();
+        for (ship, module, heard) in [
+            (ShipId(0), modules - 1, 1),
+            (ShipId(0), modules, 0),
+            (ShipId(2), 0, 0),
+        ] {
+            let news = News::Event(Event::FireStarted { ship, module });
+            let events = Guest::hear(&mut copy, vec![news], 0);
+            assert_eq!(events.len(), heard, "{ship:?} {module}");
+        }
+    }
+
+    #[test]
     fn deeds_against_missing_ships_wait_until_they_arrive() {
         let gone = ShipId(2);
         let killed = Tally {

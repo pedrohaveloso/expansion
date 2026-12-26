@@ -1522,10 +1522,26 @@ mod tests {
         rocks.rocks[0].radius = f64::NAN;
         let mut newcomer = sound.clone();
         newcomer.joined[0].pos = DVec3::INFINITY;
-        let mut crowd = sound;
+        let mut crowd = sound.clone();
         let ship = crowd.joined[0].clone();
         crowd.joined.resize(MAX_ROSTER, ship);
-        for (broken, start) in [("rocks", rocks), ("newcomer", newcomer), ("crowd", crowd)] {
+        let mut distance = sound.clone();
+        distance.setup.distance = f64::NAN;
+        let mut gravel = sound.clone();
+        gravel.rocks.resize(201, sound.rocks[0]);
+        let mut lesson = sound.clone();
+        lesson.mode = Mode::Lesson(0);
+        let mut seat = sound;
+        seat.ship = ShipId(MAX_ROSTER);
+        for (broken, start) in [
+            ("rocks", rocks),
+            ("newcomer", newcomer),
+            ("crowd", crowd),
+            ("distance", distance),
+            ("gravel", gravel),
+            ("lesson", lesson),
+            ("seat", seat),
+        ] {
             assert!(visit().sit(start, false).is_none(), "{broken}");
         }
     }
