@@ -131,6 +131,8 @@ Quem publica a própria versão precisa de outra chave de assinatura e de outro 
 - [Decisões](docs/decisions.md): o que foi escolhido e por quê.
 - [Histórico](CHANGELOG.md): o que mudou em cada versão.
 
-## Créditos
+## Licença
+
+O Expansion é software livre, sob a [GNU GPL](LICENSE) versão 3 ou, se você preferir, qualquer versão posterior. Dá para usar, estudar, modificar e distribuir. Quem distribui o jogo, modificado ou não, precisa oferecer o código-fonte sob a mesma licença.
 
 A interface usa a fonte [Inter](https://rsms.me/inter/), sob a [licença OFL](assets/fonts/LICENSE.txt).

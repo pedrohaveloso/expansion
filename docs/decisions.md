@@ -215,3 +215,7 @@ Os relatórios de equilíbrio passaram a ficar em `docs/balance`, um arquivo por
 ## 2026-12-26: testes no Windows
 
 A versão de Windows é compilada no Linux, e nada rodava lá antes de chegar aos jogadores. A troca do executável em uso, a pasta de dados e a rede dependem do sistema, por isso os testes rodam também em um Windows do GitHub Actions. O restante continua local, no prek e na publicação.
+
+## 2026-12-26: licença GPL 3.0 ou posterior
+
+Sem licença, ninguém tinha permissão clara para usar ou modificar o código. A GPL dá essa permissão e mantém abertas as versões que outras pessoas distribuírem. É a versão 3 porque várias dependências usam a Apache 2.0, que não combina com a GPL 2.
