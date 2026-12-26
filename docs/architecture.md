@@ -82,7 +82,8 @@ Um computador cria a sala e roda a batalha de verdade. Os outros constroem a mes
 - **Correção.** Vinte vezes por segundo chega um boletim (`Report`) com posição, giro e comandos de todas as naves, mísseis e iscas, mais a condição interna de um quinto das naves. `Battle::correct` refaz o voo desde aquele instante e puxa a cópia 30% em direção ao resultado; acima de 60 m, ela salta.
 - **Notícias.** O que não pode se perder (acertos, avarias, tiros de railgun, reforços, resultado) vai em ordem e com garantia (`News`).
 - **Tiros.** O disparo do convidado aparece na tela dele na hora. Quem decide se acertou é o anfitrião.
-- **Desconfiança.** Tudo que chega é validado: direções normalizadas, índices conferidos, tamanhos limitados.
+- **Desconfiança.** Tudo que chega é validado: direções normalizadas, índices conferidos, tamanhos limitados. Um dado novo que cite uma nave precisa da mesma conferência, em `Event::fits`, `Tally::fits` ou `Torpedo::is_sound`. A cópia aceita até 400 naves (`MAX_ROSTER`), contando as destruídas.
+- **Lugares na sala.** Quem se conecta tem 8 segundos para se apresentar com a versão certa, ou perde o lugar. A pista `Steady` guarda até 1.024 mensagens por pessoa; quando enche, o anfitrião encerra a conexão, e o jogo do convidado tenta voltar.
 
 Duas pistas de envio em `link.rs`: `Steady`, em ordem e garantida, e `Swift`, em que só o mais novo importa. Mensagens grandes da pista rápida vão cada uma em um fluxo próprio, para um pacote perdido não segurar as outras.
 

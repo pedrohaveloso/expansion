@@ -193,3 +193,9 @@ Um cenário novo só com outro planeta ao fundo não mudaria a batalha. Por isso
 Com 120 classes, conferir uma por uma na mão não funciona. O relatório de duelos põe cada classe contra todas as outras do mesmo posto, e um script ajustou cadência e blindagem das que ficavam fora da faixa. O ajuste mostrou que o assalto vencia demais por causa dos canhões contra naves, e não da chapa, então foram eles que perderam força.
 
 Um duelo não mede tudo. Naves de artilharia e de mísseis pesados rendem mais com escolta, por isso algumas ficaram abaixo da média de propósito.
+
+## 2026-12-26: limites contra um jogo modificado do outro lado
+
+Uma auditoria mostrou que alguém com o código da sala podia ocupar a memória do anfitrião ou todos os lugares, e que um anfitrião modificado podia fechar o jogo do convidado, encher a batalha de naves ou dar pesquisa sem fim. Agora as filas e o número de naves têm limite, e dados que citam naves inexistentes são ignorados. As mensagens continuam iguais, então `PROTOCOL` não mudou.
+
+Quem conta os acertos numa partida pela rede é o anfitrião, por isso cada uma rende no máximo 10.000 pontos de pesquisa. Recalcular os acertos no computador do convidado não serviria, porque a cópia da batalha não decide dano.
