@@ -27,6 +27,8 @@ struct Globe {
     /// Strength and colour of the lit rim of air.
     air: f32,
     glow: [f32; 3],
+    /// Longitude turned to the battlefield, in degrees east.
+    facing: f32,
     /// Height above the plane of the rings, when the battle is among them.
     among_rings: Option<f32>,
 }
@@ -49,6 +51,15 @@ fn sky(place: Place) -> Sky {
             tilt,
             air,
             glow,
+            facing: match planet {
+                // The Atlantic with both its shores.
+                Planet::Earth => -38.0,
+                // The great canyon.
+                Planet::Mars => -72.0,
+                // The storm.
+                Planet::Jupiter => -48.0,
+                Planet::Moon | Planet::Saturn | Planet::Venus | Planet::Neptune => 0.0,
+            },
             among_rings: None,
         })
     };
@@ -275,6 +286,10 @@ fn spawn_globe(
     glows: &mut Assets<GlowMaterial>,
 ) {
     let turn = Quat::from_rotation_z(globe.tilt) * Quat::from_rotation_x(-FRAC_PI_2 + 0.16);
+    // Maps begin at the far side of Greenwich.
+    let shown = turn.inverse() * -globe.dir;
+    let spin = shown.y.atan2(shown.x) - (globe.facing + 180.0).to_radians();
+    let turn = turn * Quat::from_rotation_z(spin);
     let sphere = meshes.add(planet_mesh(turn, globe.planet));
     let mut position = globe.dir.normalize() * FAR;
     if let Some(height) = globe.among_rings {

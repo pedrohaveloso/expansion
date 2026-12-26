@@ -111,7 +111,7 @@ pub fn load_style(
                 .collect(),
         ),
         flags: palette.flags.clone(),
-        places: hang(Place::ALL.into_iter().map(vistas::draw).collect()),
+        places: hang(vistas::views()),
         missiles: hang(gear.missiles),
         rails: hang(gear.rails),
         cannons: hang(gear.cannons),

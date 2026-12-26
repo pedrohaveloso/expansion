@@ -487,7 +487,6 @@ mod tests {
     #[test]
     #[ignore = "draws pictures instead of checking anything"]
     fn kit_sheet() {
-        use crate::sim::field::Place;
         use crate::view::{glyphs, vistas};
         const SHEET: UVec2 = UVec2::new(1960, 1560);
         let mut sheet = [19u8, 41, 79, 255].repeat((SHEET.x * SHEET.y) as usize);
@@ -523,9 +522,9 @@ mod tests {
             let (x, y) = (index % 22 * 88 + 10, 790 + index / 22 * 88);
             place(glyphs::draw(*glyph), x, y, UVec2::splat(64));
         }
-        for (index, view) in Place::ALL.into_iter().enumerate() {
+        for (index, view) in vistas::views().into_iter().enumerate() {
             let (x, y) = (index % 5 * 390, 1160 + index / 5 * 200);
-            place(vistas::draw(view), x, y, UVec2::new(380, 190));
+            place(view, x, y, UVec2::new(380, 190));
         }
         std::fs::create_dir_all("target/gallery").expect("folder");
         let sheet = picture(SHEET, sheet).try_into_dynamic().expect("picture");

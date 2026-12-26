@@ -13,6 +13,7 @@ use super::sheet;
 use super::ships::{Shipyard, spawn_display};
 use super::tree::{Browsing, Depth, Errand, OnStage, Progress, Turntable};
 use super::ui::{Livery, Style, Tone, WARN, clickable, column, meter, row};
+use super::vistas::SIZE as VIEW;
 use super::world::Palette;
 use crate::campaign::{Phase, SECTORS};
 use crate::sim::field::Place;
@@ -216,11 +217,11 @@ fn place_group(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, tall: 
     // The view is twice as wide as it is tall; what does not fit is left out evenly.
     let shape = height / (WIDTH - 6.0);
     let rect = if shape < 0.5 {
-        let spare = (144.0 - 288.0 * shape) / 2.0;
-        Rect::new(0.0, spare, 288.0, 144.0 - spare)
+        let spare = (VIEW.y - VIEW.x * shape) / 2.0;
+        Rect::new(0.0, spare, VIEW.x, VIEW.y - spare)
     } else {
-        let spare = (288.0 - 144.0 / shape) / 2.0;
-        Rect::new(spare, 0.0, 288.0 - spare, 144.0)
+        let spare = (VIEW.x - VIEW.y / shape) / 2.0;
+        Rect::new(spare, 0.0, VIEW.x - spare, VIEW.y)
     };
     page.spawn(column(7.0)).with_children(|block| {
         group_title(block, f, "Local");

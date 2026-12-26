@@ -1,10 +1,14 @@
-//! Every texture in the game, painted by code: hull plating, machinery, flags, planets, sprites.
+//! Textures: hull plating, machinery, flags and sprites painted by code, and the maps of the
+//! planets, which are photographs.
 
 use super::blocks;
-use super::noise::{fbm, fbm3, hash};
+use super::noise::{fbm, hash};
 use crate::sim::spec::Faction;
 use bevy::asset::RenderAssetUsages;
-use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
+use bevy::image::{
+    CompressedImageFormats, ImageAddressMode, ImageFilterMode, ImageSampler,
+    ImageSamplerDescriptor, ImageType,
+};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
@@ -537,22 +541,27 @@ fn byte(value: f32) -> u8 {
     (value.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
 }
 
-/// Repeating surface map, squeezed into the layout the graphics card reads directly.
-fn tiled(data: Vec<u8>, format: TextureFormat) -> Image {
-    let (levels, all) = mip_chain(data, SIZE, SIZE);
+/// Texture and its smaller copies in the layout the graphics card reads directly.
+fn squeezed(data: Vec<u8>, width: usize, height: usize, format: TextureFormat) -> Image {
+    let (levels, all) = mip_chain(data, width, height);
     let mut packed = Vec::new();
     let mut start = 0;
     for level in 0..levels {
-        let side = (SIZE >> level).max(1);
-        let texels = &all[start..start + side * side * 4];
+        let (w, h) = ((width >> level).max(1), (height >> level).max(1));
+        let texels = &all[start..start + w * h * 4];
         packed.extend(if format == TextureFormat::Bc5RgUnorm {
-            blocks::compress(texels, side, side, blocks::normals)
+            blocks::compress(texels, w, h, blocks::normals)
         } else {
-            blocks::compress(texels, side, side, blocks::colors)
+            blocks::compress(texels, w, h, blocks::colors)
         });
-        start += side * side * 4;
+        start += w * h * 4;
     }
-    let mut image = assembled(packed, SIZE, SIZE, levels, format);
+    assembled(packed, width, height, levels, format)
+}
+
+/// Repeating surface map.
+fn tiled(data: Vec<u8>, format: TextureFormat) -> Image {
+    let mut image = squeezed(data, SIZE, SIZE, format);
     image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
         address_mode_u: ImageAddressMode::Repeat,
         address_mode_v: ImageAddressMode::Repeat,
@@ -577,20 +586,27 @@ fn mip_chain(data: Vec<u8>, w: usize, h: usize) -> (u32, Vec<u8>) {
     let (mut start, mut width, mut height, mut levels) = (0, w, h, 1);
     while width > 1 || height > 1 {
         let (next_w, next_h) = ((width / 2).max(1), (height / 2).max(1));
-        let mut level = Vec::with_capacity(next_w * next_h * 4);
-        for y in 0..next_h {
-            for x in 0..next_w {
-                for channel in 0..4 {
-                    let mut sum = 0u32;
-                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                        let sx = (x * 2 + dx).min(width - 1);
-                        let sy = (y * 2 + dy).min(height - 1);
-                        sum += u32::from(all[start + (sy * width + sx) * 4 + channel]);
+        let from = &all[start..start + width * height * 4];
+        let mut level = vec![0u8; next_w * next_h * 4];
+        // Maps of planets are large enough to be worth sharing among the cores.
+        let share = next_h.div_ceil(8).max(64);
+        std::thread::scope(|scope| {
+            for (part, rows) in level.chunks_mut(share * next_w * 4).enumerate() {
+                scope.spawn(move || {
+                    for (index, byte) in rows.iter_mut().enumerate() {
+                        let (texel, channel) = (index / 4, index % 4);
+                        let (x, y) = (texel % next_w, part * share + texel / next_w);
+                        let mut sum = 0u32;
+                        for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                            let sx = (x * 2 + dx).min(width - 1);
+                            let sy = (y * 2 + dy).min(height - 1);
+                            sum += u32::from(from[(sy * width + sx) * 4 + channel]);
+                        }
+                        *byte = (sum / 4) as u8;
                     }
-                    level.push((sum / 4) as u8);
-                }
+                });
             }
-        }
+        });
         start = all.len();
         all.extend(level);
         (width, height) = (next_w, next_h);
@@ -780,188 +796,63 @@ pub enum Planet {
     Neptune,
 }
 
-/// Equirectangular colour map of a planet.
-pub fn planet(planet: Planet) -> Image {
-    painted_rows(2048, 1024, move |u, v| {
-        let longitude = u * std::f32::consts::TAU;
-        let latitude = (0.5 - v) * std::f32::consts::PI;
-        paint_planet(planet, latitude, longitude)
-    })
-}
-
-/// Colour of a planet at a point of the unit sphere.
-pub fn surface_of(planet: Planet, point: [f32; 3]) -> [f32; 3] {
-    let longitude = point[2].atan2(point[0]).rem_euclid(std::f32::consts::TAU);
-    paint_planet(planet, point[1].clamp(-1.0, 1.0).asin(), longitude)
-}
-
-fn paint_planet(planet: Planet, latitude: f32, longitude: f32) -> [f32; 3] {
-    let p = [
-        latitude.cos() * longitude.cos(),
-        latitude.sin(),
-        latitude.cos() * longitude.sin(),
-    ];
+/// Photographs of the real planets, north up and Greenwich in the middle. Where they come
+/// from and what was done to them is in `assets/planets/LICENSE.txt`.
+fn map(planet: Planet) -> &'static [u8] {
     match planet {
-        Planet::Saturn => saturn(p, latitude),
-        Planet::Venus => venus(p, latitude),
-        Planet::Moon => moon(p),
-        Planet::Earth => earth(p, latitude),
-        Planet::Mars => mars(p, latitude),
-        Planet::Jupiter => jupiter(p, latitude, longitude),
-        Planet::Neptune => neptune(p, latitude),
+        Planet::Saturn => include_bytes!("../../assets/planets/saturn.jpg"),
+        Planet::Venus => include_bytes!("../../assets/planets/venus.jpg"),
+        Planet::Moon => include_bytes!("../../assets/planets/moon.jpg"),
+        Planet::Earth => include_bytes!("../../assets/planets/earth.jpg"),
+        Planet::Mars => include_bytes!("../../assets/planets/mars.jpg"),
+        Planet::Jupiter => include_bytes!("../../assets/planets/jupiter.jpg"),
+        Planet::Neptune => include_bytes!("../../assets/planets/neptune.jpg"),
     }
 }
 
-pub fn painted_rows(w: usize, h: usize, paint: impl Fn(f32, f32) -> [f32; 3] + Sync) -> Image {
-    let mut data = vec![255u8; w * h * 4];
-    let threads = std::thread::available_parallelism().map_or(4, usize::from);
-    let rows = h.div_ceil(threads);
-    std::thread::scope(|scope| {
-        for (chunk, block) in data.chunks_mut(rows * w * 4).enumerate() {
-            let paint = &paint;
-            scope.spawn(move || {
-                for (index, pixel) in block.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-                    let (x, y) = (index % w, chunk * rows + index / w);
-                    let color = paint((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
-                    pixel[..3].copy_from_slice(&color.map(byte));
-                }
-            });
-        }
+/// Size and RGBA8 texels of a picture that came with the game.
+pub fn unpack(file: &[u8], kind: &str) -> Option<(UVec2, Vec<u8>)> {
+    let picture = Image::from_buffer(
+        file,
+        ImageType::Extension(kind),
+        CompressedImageFormats::NONE,
+        true,
+        ImageSampler::Default,
+        RenderAssetUsages::all(),
+    );
+    let picture = picture.inspect_err(|error| error!("picture not read: {error}"));
+    let picture = picture.ok()?;
+    let size = picture.size();
+    Some((size, picture.data?))
+}
+
+/// Size and texels of the map of a planet.
+pub fn planet_map(planet: Planet) -> Option<(UVec2, Vec<u8>)> {
+    unpack(map(planet), "jpg")
+}
+
+/// Map of a planet, ready for the graphics card.
+pub fn planet(planet: Planet) -> Image {
+    let Some((size, texels)) = planet_map(planet) else {
+        return Image::default();
+    };
+    let mut image = squeezed(
+        texels,
+        size.x as usize,
+        size.y as usize,
+        TextureFormat::Bc1RgbaUnormSrgb,
+    );
+    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::Repeat,
+        anisotropy_clamp: 8,
+        ..trilinear()
     });
-    with_mips(data, w, h, TextureFormat::Rgba8UnormSrgb)
+    image
 }
 
 pub fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     let t = t.clamp(0.0, 1.0);
     [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t)
-}
-
-fn saturn(p: [f32; 3], latitude: f32) -> [f32; 3] {
-    let swirl = (fbm3([p[0] * 5.0, p[1] * 26.0, p[2] * 5.0], 5, 60) - 0.5) * 0.035;
-    let band = latitude + swirl;
-    let coarse = fbm3([0.0, band * 7.0, 0.0], 3, 61);
-    let fine = fbm3([0.0, band * 34.0, 4.0], 4, 62);
-    let base = mix(rgb(0xB99A69), rgb(0xEAD9AE), coarse * 1.5 - 0.25);
-    let color = mix(base, rgb(0x9A7B52), (fine - 0.5) * 0.9);
-    mix(color, rgb(0x8E9A94), (latitude.abs() - 1.05) * 2.2)
-}
-
-fn venus(p: [f32; 3], latitude: f32) -> [f32; 3] {
-    let shear = latitude.abs() * 1.6;
-    let (sin, cos) = shear.sin_cos();
-    let q = [p[0] * cos - p[2] * sin, p[1], p[0] * sin + p[2] * cos];
-    let warp = fbm3([q[0] * 2.0, q[1] * 5.0, q[2] * 2.0], 4, 70);
-    let cloud = fbm3(
-        [q[0] * 2.5 + warp, q[1] * 9.0 + warp * 2.0, q[2] * 2.5],
-        6,
-        71,
-    );
-    mix(rgb(0xB9824A), rgb(0xF5E3BC), cloud * 1.7 - 0.35)
-}
-
-fn moon(p: [f32; 3]) -> [f32; 3] {
-    let maria = fbm3(p.map(|c| c * 1.7), 5, 80);
-    let rough = fbm3(p.map(|c| c * 14.0), 5, 81);
-    let mut light = 0.62 + (rough - 0.5) * 0.35;
-    light *= 1.0 - ((maria - 0.52) * 5.0).clamp(0.0, 1.0) * 0.45;
-    let sphere = Vec3::from_array(p);
-    for index in 0..260 {
-        let z = hash(index, 1, 82) * 2.0 - 1.0;
-        let angle = hash(index, 2, 82) * std::f32::consts::TAU;
-        let ring = (1.0 - z * z).sqrt();
-        let center = Vec3::new(ring * angle.cos(), z, ring * angle.sin());
-        let radius = 0.012 + 0.075 * hash(index, 3, 82).powi(5);
-        let distance = sphere.distance(center) / radius;
-        if distance < 1.0 {
-            light *= 0.86 + 0.1 * distance;
-        } else if distance < 1.25 {
-            light *= 1.14;
-        } else if distance < 6.0 && radius > 0.045 {
-            let offset = sphere - center;
-            let ray = (offset.x.atan2(offset.y) * 9.0).sin().max(0.0);
-            light *= 1.0 + 0.14 * ray * (1.0 - distance / 6.0);
-        }
-    }
-    let light = light.clamp(0.0, 1.0);
-    [light, light * 0.98, light * 0.95]
-}
-
-/// Seas, dry and green land, ice, and weather over all of it.
-fn earth(p: [f32; 3], latitude: f32) -> [f32; 3] {
-    let land = fbm3(p.map(|c| c * 1.5), 7, 101) + (fbm3(p.map(|c| c * 6.0), 4, 102) - 0.5) * 0.16;
-    let shore = ((land - 0.52) * 34.0).clamp(0.0, 1.0);
-    let wet = fbm3(p.map(|c| c * 3.1), 4, 103);
-    let sea = mix(rgb(0x0A2A4E), rgb(0x1C5B7A), (land - 0.40) * 6.5);
-    // Deserts gather around the tropics.
-    let dry = (1.0 - ((latitude.abs() - 0.42) / 0.24).powi(2)).max(0.0) + (0.5 - wet) * 2.0;
-    let ground = mix(rgb(0x35522A), rgb(0xA98A58), dry);
-    let ground = mix(ground, rgb(0x5C5648), (land - 0.62) * 7.0);
-    let surface = mix(sea, ground, shore);
-    let frost = ((latitude.abs() - 1.12 + (wet - 0.5) * 0.35) * 9.0).clamp(0.0, 1.0);
-    let surface = mix(surface, rgb(0xE8EEF2), frost);
-    let warp = fbm3(p.map(|c| c * 2.2), 4, 104);
-    let cloud = fbm3(
-        [
-            p[0] * 3.4 + warp * 1.6,
-            p[1] * 6.4 + warp,
-            p[2] * 3.4 - warp,
-        ],
-        6,
-        105,
-    );
-    mix(
-        surface,
-        rgb(0xF4F7FA),
-        ((cloud - 0.52) * 5.2).clamp(0.0, 0.94),
-    )
-}
-
-fn mars(p: [f32; 3], latitude: f32) -> [f32; 3] {
-    let broad = fbm3(p.map(|c| c * 1.9), 6, 111);
-    let rough = fbm3(p.map(|c| c * 11.0), 5, 112);
-    let base = mix(rgb(0x8A4A2C), rgb(0xC98455), broad * 1.8 - 0.4);
-    let color = mix(base, rgb(0x4A332B), ((0.46 - broad) * 6.0).clamp(0.0, 0.7));
-    // One long wound near the equator.
-    let along = p[2].atan2(p[0]);
-    let canyon = latitude + 0.13 + (fbm3(p.map(|c| c * 7.0), 3, 113) - 0.5) * 0.10;
-    let depth = (1.0 - (canyon / 0.022).powi(2)).max(0.0) * (1.0 - (along / 0.62).powi(2)).max(0.0);
-    let color = mix(color, rgb(0x33211C), depth * 0.85);
-    let light = 0.86 + (rough - 0.5) * 0.5;
-    let color = color.map(|c| c * light);
-    let frost = ((latitude.abs() - 1.30 + (rough - 0.5) * 0.12) * 16.0).clamp(0.0, 1.0);
-    mix(color, rgb(0xE9E4DE), frost)
-}
-
-fn jupiter(p: [f32; 3], latitude: f32, longitude: f32) -> [f32; 3] {
-    // The storm, and the belts bending around it.
-    let spot = Vec2::new(
-        (longitude - 4.1) * latitude.cos() / 0.24,
-        (latitude + 0.38) / 0.12,
-    );
-    let near = (-spot.length_squared() * 0.5).exp();
-    let curl = fbm3([p[0] * 9.0, p[1] * 30.0, p[2] * 9.0], 5, 121) - 0.5;
-    let band = latitude + curl * 0.055 + near * 0.05 * spot.y.signum();
-    let coarse = (band * 15.0).sin() * 0.5 + 0.5;
-    let fine = fbm3([curl * 0.8, band * 26.0, 2.0], 5, 122);
-    let base = mix(
-        rgb(0x9A6A48),
-        rgb(0xE9DCC4),
-        coarse * 0.75 + fine * 0.5 - 0.12,
-    );
-    let streak = fbm3([p[0] * 5.0, band * 60.0, p[2] * 5.0], 4, 123);
-    let color = mix(base, rgb(0x7B5138), (streak - 0.55) * 1.8);
-    let color = mix(color, rgb(0x8F8A86), (latitude.abs() - 0.95) * 1.7);
-    let core = (1.0 - spot.length()).clamp(0.0, 0.35) / 0.35;
-    let swirl = ((spot.length() * 14.0 + curl * 9.0).sin() * 0.5 + 0.5) * 0.25;
-    mix(color, mix(rgb(0xB4532F), rgb(0xD98A62), swirl), core)
-}
-
-fn neptune(p: [f32; 3], latitude: f32) -> [f32; 3] {
-    let curl = fbm3([p[0] * 3.0, p[1] * 13.0, p[2] * 3.0], 5, 131) - 0.5;
-    let band = fbm3([0.0, (latitude + curl * 0.08) * 6.0, 1.0], 3, 132);
-    let color = mix(rgb(0x16307E), rgb(0x3E74C9), band * 1.6 - 0.3);
-    let wisps = fbm3([p[0] * 4.0, p[1] * 34.0, p[2] * 4.0], 5, 133);
-    mix(color, rgb(0xC9DDF2), ((wisps - 0.64) * 6.0).clamp(0.0, 0.7))
 }
 
 /// Radial profile of the rings: u runs from the inner to the outer edge.

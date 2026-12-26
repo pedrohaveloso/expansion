@@ -364,9 +364,7 @@ mod tests {
             }
         });
         clock("views of the places", &mut || {
-            for place in crate::sim::field::Place::ALL {
-                drop(vistas::draw(place));
-            }
+            drop(vistas::views());
         });
         clock("arsenal", &mut || drop(portraits::armory()));
         clock("sprite atlas", &mut || drop(textures::sprite_atlas()));

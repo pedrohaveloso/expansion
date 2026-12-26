@@ -1,0 +1,9 @@
+The maps in this folder come from Solar System Scope (https://www.solarsystemscope.com/textures/),
+which made them from imagery of NASA and other agencies. They were obtained from Wikimedia Commons
+and are licensed under Creative Commons Attribution 4.0 International
+(https://creativecommons.org/licenses/by/4.0/).
+
+Changes: every map was resized and compressed again. earth.jpg joins the day map and the cloud map,
+with softer oceans and the shadow of the clouds. mars.jpg has less saturated colours.
+
+The small views in assets/places.jpg show these planets and are under the same licence.
