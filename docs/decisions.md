@@ -4,11 +4,11 @@ Registro em ordem cronológica. Uma decisão revista ganha uma entrada nova que 
 
 ## 2026-12-25: universo original
 
-A ideia inicial era usar as facções, bandeiras e naves de uma série de TV. O jogo usa um universo próprio, porque esses desenhos têm dono, mesmo em um projeto que não será publicado. Da ficção científica realista ficam as mecânicas: inércia, virar para frear, defesa de ponto, munição contada e aceleração que machuca a tripulação.
+A ideia inicial era usar as facções, bandeiras e naves de uma série de TV. O jogo usa um universo próprio, porque esses desenhos têm dono. Da ficção científica realista ficam as mecânicas: inércia, virar para frear, defesa de ponto, munição contada e aceleração que machuca a tripulação.
 
 ## 2026-12-25: Bevy sobre Vulkan
 
-O Bevy renderiza por wgpu, que usa Vulkan no Linux e no Windows. Isso evita escrever à mão iluminação PBR, sombras, bloom, interface e áudio. A máquina de referência tem uma GTX 1050 com 2 GB de memória de vídeo, então texturas e malhas são dimensionadas para ela.
+O Bevy renderiza por wgpu, que usa Vulkan no Linux e no Windows. Isso evita escrever à mão iluminação PBR, sombras, bloom, interface e áudio. A placa de referência é uma GTX 1050 com 2 GB de memória de vídeo, então texturas e malhas são dimensionadas para ela.
 
 ## 2026-12-25: simulação separada da renderização
 
@@ -52,7 +52,7 @@ A simulação informa o torque aplicado, e a tela acende só os bocais que produ
 
 ## 2026-12-25: sons abafados pelo casco
 
-O usuário pediu sons mais próximos de batalhas espaciais de séries. Medimos características gerais de alguns trechos (cerca de 75% da energia abaixo de 200 Hz, quase nada acima de 2 kHz) e apagamos a gravação. Os sons continuam sintetizados do zero, com um filtro que imita a vibração chegando pelo casco. Um teste em `audio.rs` protege esse perfil.
+Os sons deviam lembrar mais as batalhas espaciais de séries. A referência foram só características gerais de alguns trechos (cerca de 75% da energia abaixo de 200 Hz, quase nada acima de 2 kHz), e nenhuma gravação entrou no projeto. Os sons continuam sintetizados do zero, com um filtro que imita a vibração chegando pelo casco. Um teste em `audio.rs` protege esse perfil.
 
 ## 2026-12-25: até três lados e 16 naves
 
@@ -80,11 +80,11 @@ Entraram para salvar preferências, recordes e campanha. O Bevy já dependia dos
 
 ## 2026-12-25: W corrige a deriva, X para, mapa leva
 
-Substitui a regra de `W` e `S` descrita em "a câmera não gira a nave". O usuário achou a nave difícil de controlar: apontar e acelerar somava velocidades, e a nave nunca ia para onde se olhava. Com a assistência, `W` cancela a deriva, `X` para a nave e `E` ou o mapa a levam a um ponto. A física não mudou, só quem faz a conta. Dá para desligar em Configurações.
+Substitui a regra de `W` e `S` descrita em "a câmera não gira a nave". A nave era difícil de controlar: apontar e acelerar somava velocidades, e a nave nunca ia para onde se olhava. Com a assistência, `W` cancela a deriva, `X` para a nave e `E` ou o mapa a levam a um ponto. A física não mudou, só quem faz a conta. Dá para desligar em Configurações.
 
 ## 2026-12-25: olhar livre com o motor ligado
 
-Pedido do usuário. `W` duas vezes mantém o rumo e libera a câmera; `C` faz o mesmo enquanto for segurado. Para isso, descer pelos propulsores passou de `C` para `Z`, igualar velocidade passou para `Y` e a rolagem manual saiu, porque o horizonte se nivela sozinho.
+Com o motor ligado, a câmera ficava presa ao rumo. `W` duas vezes mantém o rumo e libera a câmera; `C` faz o mesmo enquanto for segurado. Para isso, descer pelos propulsores passou de `C` para `Z`, igualar velocidade passou para `Y` e a rolagem manual saiu, porque o horizonte se nivela sozinho.
 
 ## 2026-12-25: mapa com grade e hastes
 
@@ -92,11 +92,11 @@ O campo é tridimensional, e um mapa de cima esconderia a altura. O mapa mostra 
 
 ## 2026-12-25: um tiro pode destruir, conforme o lugar
 
-O usuário pediu o critério do modo realista de War Thunder: se o tiro acerta um ponto que destruiria a nave, ela é destruída. Um limite de dano por tiro foi considerado e descartado. O que impede mortes logo no início é a trava de armas de 12 s.
+O critério é o do modo realista de War Thunder: se o tiro acerta um ponto que destruiria a nave, ela é destruída. Um limite de dano por tiro foi considerado e descartado. O que impede mortes logo no início é a trava de armas de 12 s.
 
 ## 2026-12-25: giro limitado por aceleração na ponta
 
-O usuário achou o giro lento e perguntou se um mais rápido seria realista. O limite passou a ser o que a tripulação e a estrutura aguentam na extremidade do casco: 5 g sustentados e 3 g de arranque. As corvetas ficaram cerca de 45% mais rápidas, e os cruzadores, mais que o dobro.
+O giro era lento, e um mais rápido ainda é realista. O limite passou a ser o que a tripulação e a estrutura aguentam na extremidade do casco: 5 g sustentados e 3 g de arranque. As corvetas ficaram cerca de 45% mais rápidas, e os cruzadores, mais que o dobro.
 
 ## 2026-12-25: destroços cortados em pedaços irregulares
 
@@ -104,7 +104,7 @@ Antes a nave se separava em proa, meio e popa. Agora o corte segue células irre
 
 ## 2026-12-25: oito classes por nação
 
-O usuário pediu bem mais naves. Entraram 12, com desenhos próprios e um papel que as antigas não cobriam: batedor, escolta antitorpedo, atirador, aríete, barcaça de torpedos. Missões com papéis fixos continuam usando a linha principal de quatro classes, para não refazer o equilíbrio delas.
+Quatro classes por nação davam pouca variedade. Entraram 12, com desenhos próprios e um papel que as antigas não cobriam: batedor, escolta antitorpedo, atirador, aríete, barcaça de torpedos. Missões com papéis fixos continuam usando a linha principal de quatro classes, para não refazer o equilíbrio delas.
 
 ## 2026-12-25: só as naves em uso ocupam a placa de vídeo
 
@@ -112,11 +112,11 @@ Com 26 modelos carregados, o passeio automático esgotou os 2 GB da GTX 1050 e o
 
 ## 2026-12-25: assistência de voo desligada por padrão
 
-Pedido do usuário depois de jogar. `W` volta a somar velocidade na direção da câmera, sem corrigir a deriva. Parar, viajar até um ponto e igualar velocidade continuam automáticos, porque são ordens diretas.
+A correção automática tirava o controle da deriva de quem pilota. `W` volta a somar velocidade na direção da câmera, sem corrigir a deriva. Parar, viajar até um ponto e igualar velocidade continuam automáticos, porque são ordens diretas.
 
 ## 2026-12-25: partidas online com um computador decidindo
 
-Pedido do usuário: jogar com amigos, sem instalar nada além do jogo e com pouco atraso. Um dos computadores decide a batalha e os outros acompanham com previsão e correção. Fazer cada um calcular tudo sozinho foi descartado, porque Linux e Windows podem arredondar senos e cossenos de forma diferente, e as batalhas se separariam aos poucos.
+A partida online não pode exigir outra instalação e precisa de pouco atraso. Um dos computadores decide a batalha e os outros acompanham com previsão e correção. Fazer cada um calcular tudo sozinho foi descartado, porque Linux e Windows podem arredondar senos e cossenos de forma diferente, e as batalhas se separariam aos poucos.
 
 ## 2026-12-25: iroh para a conexão
 
@@ -132,7 +132,7 @@ O código leva a identidade da sala e o servidor de encontro, sem o IP. Só há 
 
 ## 2026-12-25: nomes novos para nações, classes e naves
 
-O usuário achou os nomes pouco militares e sem ligação com as nações. As nações passaram a se chamar Coalizão Terrestre, Diretório de Vênus e Frente Livre de Saturno. Cada uma tem um tema para as classes (estreitos e oceanos, relevo de Vênus, luas de Saturno) e um prefixo para as naves. As entradas anteriores deste arquivo usam os nomes antigos.
+Os nomes eram pouco militares e não tinham ligação com as nações. As nações passaram a se chamar Coalizão Terrestre, Diretório de Vênus e Frente Livre de Saturno. Cada uma tem um tema para as classes (estreitos e oceanos, relevo de Vênus, luas de Saturno) e um prefixo para as naves. As entradas anteriores deste arquivo usam os nomes antigos.
 
 ## 2026-12-25: o jogo se chama Expansion
 
@@ -140,13 +140,13 @@ O nome anterior, Cold Vector, aparece só em mensagens antigas de commit. Mudara
 
 ## 2026-12-25: atualização automática e obrigatória
 
-O jogo compilado foi para amigos no Windows, e reenviar o arquivo a cada mudança não era prático. Agora ele consulta a última versão ao abrir, baixa, confere e troca o próprio executável. É obrigatória quando há internet, porque uma partida online exige que todos tenham a mesma versão. Se a consulta falhar, o jogo abre como está; se o download falhar, a pessoa escolhe entre tentar de novo e jogar.
+Distribuir um arquivo novo a cada mudança não é prático. O jogo consulta a última versão ao abrir, baixa, confere e troca o próprio executável. É obrigatória quando há internet, porque uma partida online exige que todos tenham a mesma versão. Se a consulta falhar, o jogo abre como está; se o download falhar, a pessoa escolhe entre tentar de novo e jogar.
 
 Um programa separado para atualizar foi descartado: seria mais um arquivo para enviar, e o jogo consegue fazer isso sozinho, porque o Windows deixa renomear um executável aberto.
 
 ## 2026-12-25: versões assinadas
 
-Quem conseguisse trocar os arquivos publicados poderia rodar qualquer coisa no computador dos jogadores. Por isso cada versão leva uma assinatura Ed25519, feita com uma chave que nunca sai do computador do autor, e o jogo recusa o que não confere. A assinatura cobre o número da versão e o hash de cada arquivo.
+Quem conseguisse trocar os arquivos publicados poderia rodar qualquer coisa no computador dos jogadores. Por isso cada versão leva uma assinatura Ed25519, feita com uma chave que fica fora do repositório, e o jogo recusa o que não confere. A assinatura cobre o número da versão e o hash de cada arquivo.
 
 `reqwest`, `rustls`, `blake3` e `ruzstd` viraram dependências diretas, mas já vinham com a iroh e o Bevy.
 
@@ -156,17 +156,17 @@ O código fica em `expansion` e o jogo compilado em `expansion-releases`, para q
 
 ## 2026-12-25: árvores de tecnologia com 40 naves por nação
 
-Pedido do usuário, com War Thunder como referência de estrutura: a árvore desce por postos, em colunas por tipo de nave, e o jogador começa com uma nave básica. São cinco linhas porque cinco papéis se distinguem de verdade nesta simulação: velocidade e defesa, mísseis, equilíbrio, railgun e blindagem. Algumas naves abrem dois ou três caminhos, para a escolha importar.
+A referência de estrutura é War Thunder: a árvore desce por postos, em colunas por tipo de nave, e o jogador começa com uma nave básica. São cinco linhas porque cinco papéis se distinguem de verdade nesta simulação: velocidade e defesa, mísseis, equilíbrio, railgun e blindagem. Algumas naves abrem dois ou três caminhos, para a escolha importar.
 
 Substitui as oito classes por nação. A batalha personalizada aceita qualquer nave, para não travar quem só quer experimentar. Os outros modos exigem pesquisa, porque sem isso a árvore não teria função.
 
 ## 2026-12-25: um modelo para cada nave
 
-Pedido do usuário: nada de casco genérico. Cada classe parte de uma ideia (um canhão com cabine, um tambor revólver, uma harpa de mísseis, uma refinaria armada) e tem função própria em `view/hulls/`. As ferramentas comuns ficam em `kit.rs` e carregam só os hábitos de cada nação, não formas prontas.
+Nenhum casco é genérico. Cada classe parte de uma ideia (um canhão com cabine, um tambor revólver, uma harpa de mísseis, uma refinaria armada) e tem função própria em `view/hulls/`. As ferramentas comuns ficam em `kit.rs` e carregam só os hábitos de cada nação, não formas prontas.
 
 ## 2026-12-25: armas não atravessam a própria nave
 
-O usuário pediu para conferir se os tiros passavam por dentro da nave. Passavam, inclusive em classes antigas: as torres do Adriático e do Atlântico atiravam através do escudo de proa, e os mísseis da Dafne, do Jápeto e do Mimas saíam pela cabine. As torres subiram para barbetas, os tubos mudaram de lugar e, em batalha, uma arma com o casco na frente segura o tiro. A nave também rola sozinha para dar linha de tiro às torres.
+Alguns tiros passavam por dentro da própria nave, inclusive em classes antigas: as torres do Adriático e do Atlântico atiravam através do escudo de proa, e os mísseis da Dafne, do Jápeto e do Mimas saíam pela cabine. As torres subiram para barbetas, os tubos mudaram de lugar e, em batalha, uma arma com o casco na frente segura o tiro. A nave também rola sozinha para dar linha de tiro às torres.
 
 ## 2026-12-25: cada nação com suas armas, e alcance de míssil
 
@@ -174,15 +174,15 @@ Antes todas as naves tinham o mesmo míssil, a mesma railgun e o mesmo canhão. 
 
 ## 2026-12-25: pilotagem estabilizada por padrão
 
-O usuário achou o voo difícil ao jogar com amigos e pediu um meio-termo que não deixasse de ser realista. Motor, giro e propulsores ficaram mais fortes, e os propulsores passaram a gastar a deriva lateral sozinhos. A velocidade para a frente continua intacta e virar ainda exige planejar. Substitui a decisão "assistência de voo desligada por padrão"; a inércia pura continua em Configurações. Um limite de velocidade foi descartado, porque tiraria a manobra de virar e frear.
+Em partidas reais, o voo se mostrou difícil. Este é um meio-termo que continua realista: motor, giro e propulsores ficaram mais fortes, e os propulsores passaram a gastar a deriva lateral sozinhos. A velocidade para a frente continua intacta e virar ainda exige planejar. Substitui a decisão "assistência de voo desligada por padrão"; a inércia pura continua em Configurações. Um limite de velocidade foi descartado, porque tiraria a manobra de virar e frear.
 
 ## 2026-12-25: texturas com o dobro da resolução e menos memória
 
-O usuário queria mais detalhe sem o jogo pesar mais. Comprimidas em BC1 e BC5, as texturas de 2048 ocupam menos que as de 1024 sem compressão. A compressão é feita na abertura, e não guardada em arquivo: as texturas continuam geradas por código e o executável não cresce.
+O objetivo era mais detalhe sem o jogo pesar mais. Comprimidas em BC1 e BC5, as texturas de 2048 ocupam menos que as de 1024 sem compressão. A compressão é feita na abertura, e não guardada em arquivo: as texturas continuam geradas por código e o executável não cresce.
 
 ## 2026-12-25: imagens da árvore na mesma escala
 
-O usuário notou que naves de 28 m e de 218 m pareciam iguais. Todas usam agora os mesmos metros por pixel. Como as menores ficam pequenas, clicar abre a nave em 3D ao lado, para girar e aproximar. As imagens são desenhadas pelo processador a partir dos modelos, para nunca ficarem desatualizadas nem ocuparem espaço no executável.
+Na árvore, naves de 28 m e de 218 m pareciam iguais. Todas usam agora os mesmos metros por pixel. Como as menores ficam pequenas, clicar abre a nave em 3D ao lado, para girar e aproximar. As imagens são desenhadas pelo processador a partir dos modelos, para nunca ficarem desatualizadas nem ocuparem espaço no executável.
 
 ## 2026-12-25: dez lugares
 
@@ -199,3 +199,19 @@ Um duelo não mede tudo. Naves de artilharia e de mísseis pesados rendem mais c
 Uma auditoria mostrou que alguém com o código da sala podia ocupar a memória do anfitrião ou todos os lugares, e que um anfitrião modificado podia fechar o jogo do convidado, encher a batalha de naves ou dar pesquisa sem fim. Agora as filas e o número de naves têm limite, e dados que citam naves inexistentes são ignorados. As mensagens continuam iguais, então `PROTOCOL` não mudou.
 
 Quem conta os acertos numa partida pela rede é o anfitrião, por isso cada uma rende no máximo 10.000 pontos de pesquisa. Recalcular os acertos no computador do convidado não serviria, porque a cópia da batalha não decide dano.
+
+## 2026-12-26: um salvamento ilegível é guardado
+
+Um arquivo que o jogo não entendia era tratado como ausente, e o salvamento seguinte gravava por cima. Mudar o identificador de uma classe de nave bastaria para zerar a carreira de quem atualizasse. Agora o arquivo é renomeado para `career.old-1.json`, com o próximo número livre, antes de o jogo começar do zero.
+
+Isso evita a perda definitiva, mas quem joga ainda veria a carreira vazia. Por isso `tests/saves` tem os arquivos que cada versão publicada gravava, e os testes exigem que todos continuem abrindo sem perder nenhum valor. A campanha é a exceção: ela pode recusar formatos antigos, desde que `VERSION` mude.
+
+## 2026-12-26: a publicação confere o que era só combinado
+
+Aumentar `PROTOCOL`, medir o equilíbrio e escrever o que mudou dependiam de alguém lembrar. `scripts/check-release.sh` compara o código com a última versão e recusa a publicação quando falta algo. Nem toda mudança na simulação separa as versões, então quem publica pode declarar que elas ainda jogam juntas.
+
+Os relatórios de equilíbrio passaram a ficar em `docs/balance`, um arquivo por versão. As sementes são fixas, então a diferença entre dois arquivos vem do código.
+
+## 2026-12-26: testes no Windows
+
+A versão de Windows é compilada no Linux, e nada rodava lá antes de chegar aos jogadores. A troca do executável em uso, a pasta de dados e a rede dependem do sistema, por isso os testes rodam também em um Windows do GitHub Actions. O restante continua local, no prek e na publicação.

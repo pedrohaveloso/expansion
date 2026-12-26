@@ -4,7 +4,7 @@
 
 Jogo de batalha entre naves espaciais para Windows e Linux, feito em Rust com Bevy e Vulkan. As naves têm inércia: para frear, é preciso virar e queimar o motor na direção oposta. Não existe barra de vida. Cada tiro atravessa a blindagem e atinge o que estiver no caminho, seja um reator, um tanque ou um tripulante.
 
-É um projeto pessoal, feito para jogar com amigos. O universo, as naves, as bandeiras e os sons são originais e gerados por código, inspirados na ficção científica que leva a física a sério.
+Dá para jogar sozinho ou em até quatro pessoas pela internet. O universo, as naves, as bandeiras e os sons são originais e gerados por código, inspirados na ficção científica que leva a física a sério.
 
 ## Baixar
 
@@ -13,9 +13,9 @@ Jogo de batalha entre naves espaciais para Windows e Linux, feito em Rust com Be
 
 É um arquivo só, sem instalador. Na primeira vez, o Windows avisa que o programa é desconhecido, porque ele não tem certificado pago: clique em "Mais informações" e em "Executar assim mesmo".
 
-A partir daí o jogo se atualiza sozinho ao abrir, quando há internet. Ele só aceita versões assinadas pelo autor.
+A partir daí o jogo se atualiza sozinho ao abrir, quando há internet. Ele só aceita versões com a assinatura do projeto. O que mudou em cada uma está no [histórico](CHANGELOG.md).
 
-Precisa de uma placa de vídeo com Vulkan. Foi feito para rodar bem em uma GTX 1050 de 2 GB.
+Precisa de uma placa de vídeo com Vulkan. A referência de desempenho é uma GTX 1050 de 2 GB.
 
 ## Modos
 
@@ -90,11 +90,11 @@ Com um alvo selecionado, a faixa no painel dele, no canto superior direito, most
 
 Volume, velocidade do mouse, qualidade gráfica e tamanho da interface ficam em Configurações, também disponível na pausa.
 
-Configurações, recordes e campanha ficam em `~/.local/share/expansion`, ou em `%APPDATA%\expansion` no Windows.
+Configurações, recordes, carreira e campanha ficam em `~/.local/share/expansion`, ou em `%APPDATA%\expansion` no Windows. Se o jogo não conseguir ler um desses arquivos, ele começa do zero e guarda o antigo na mesma pasta, com um nome como `career.old-1.json`.
 
 ## Compilar
 
-Precisa de Rust estável. No Debian, também dos pacotes `libasound2-dev` e `libudev-dev`.
+Precisa do [rustup](https://rustup.rs), que instala sozinho a versão do Rust indicada em `rust-toolchain.toml`. No Debian, também dos pacotes `libasound2-dev` e `libudev-dev`.
 
 ```bash
 cargo run --release     # joga sem instalar
@@ -104,19 +104,32 @@ cargo run --release     # joga sem instalar
 Para gerar a versão de Windows a partir do Linux:
 
 ```bash
-cargo install cargo-xwin
-rustup target add x86_64-pc-windows-msvc
+cargo install --locked cargo-xwin
 ./scripts/windows.sh    # cria dist/Expansion.exe
 ```
 
 O script precisa de `clang`, `lld` e `llvm`. Na primeira vez ele baixa o SDK da Microsoft e, com isso, aceita a licença dele. Uma versão compilada assim não se atualiza sozinha.
+
+## Mexer no código
+
+```bash
+cargo install --locked cargo-deny prek
+prek install                # confere formatação, Clippy, testes e segredos a cada commit
+cargo test                  # leva cerca de meio minuto depois da primeira compilação
+```
+
+Os testes não abrem janela. Para ver uma tela sem jogar até ela, há opções como `--page` e `--demo`, descritas em [Arquitetura](docs/architecture.md#ver-sem-jogar). A simulação fica em `src/sim/` e não depende da renderização, então dá para mudar uma regra e testá-la sem abrir o jogo.
+
+Quem publica a própria versão precisa de outra chave de assinatura e de outro endereço de atualização. O passo a passo está em [Publicação e atualização](docs/architecture.md#publicação-e-atualização).
 
 ## Documentação
 
 - [Projeto de jogo](docs/design.md): o que o jogo quer ser e por quê.
 - [Mecânicas](docs/mechanics.md): dano, armas, calor, tripulação e números de balanceamento.
 - [Arquitetura](docs/architecture.md): como o código se divide e onde mexer.
+- [Segurança](docs/security.md): o que protege quem joga em rede e quem atualiza, e o teste de cada proteção.
 - [Decisões](docs/decisions.md): o que foi escolhido e por quê.
+- [Histórico](CHANGELOG.md): o que mudou em cada versão.
 
 ## Créditos
 

@@ -125,12 +125,68 @@ Texturas e sons são gerados antes do primeiro quadro. Os modelos das naves são
 
 ## Salvamento
 
-`store.rs` grava JSON no diretório de dados do usuário, em um arquivo temporário que depois é renomeado. Preferências e recordes completam campos ausentes com o valor padrão. A campanha tem número de versão: um salvamento incompatível é ignorado, então aumente `VERSION` em `campaign.rs` ao mudar o formato ou o número de módulos de uma classe.
+`store.rs` grava JSON na pasta de dados do sistema, em um arquivo temporário que depois é renomeado. Preferências, recordes e carreira completam campos ausentes com o valor padrão. A campanha tem número de versão: aumente `VERSION` em `campaign.rs` ao mudar o formato ou o número de módulos de uma classe, e os salvamentos antigos passam a ser recusados. Um arquivo ilegível ou recusado vira `nome.old-1.json`, para o próximo salvamento não gravar por cima.
+
+`tests/saves` tem os arquivos que cada versão publicada gravava, com todos os campos fora do valor padrão. Os testes `published_saves_still_load` exigem que eles abram sem perder nada. Antes de mudar um tipo salvo:
+
+- Campo novo: precisa de valor padrão.
+- Campo ou variante com outro nome: mantenha o nome gravado com `#[serde(rename = "...")]`.
+- Classe de nave: o identificador em `fleet!` é o que fica gravado e não pode mudar nem sair da lista. O nome mostrado, ao lado dele, pode.
+- Campo removido: cite-o na lista de descartados do teste, como `flight_assist` em `settings.rs`.
+- Não edite os arquivos de uma versão publicada. `scripts/publish.sh` acrescenta os da versão nova.
 
 ## Publicação e atualização
 
-`scripts/publish.sh` compila para os dois sistemas com `EXPANSION_OFFICIAL=1`, comprime os executáveis com zstd e chama `examples/release.rs`, que escreve `update.bin`: 64 bytes de assinatura e depois a versão, o tamanho e o hash de cada pacote. Tudo sobe como rascunho para `expansion-releases` e só então fica visível.
+`scripts/publish.sh` começa por `scripts/check-release.sh`, que compara o código com a última versão publicada e recusa a publicação se:
+
+- `CHANGELOG.md` não tem nada em "Não publicado";
+- a simulação, a rede, a campanha, a carreira ou `view/game.rs` mudaram e `PROTOCOL` não. Se as duas versões ainda jogam juntas, `--same-protocol` confirma isso;
+- algum arquivo de uma versão antiga em `tests/saves` mudou;
+- a simulação ou a campanha mudaram e falta o relatório da versão em `docs/balance`.
+
+Depois rodam formatação, Clippy, `cargo deny` e testes, e só então algum arquivo é alterado. O texto do `CHANGELOG.md` vira a nota da versão.
+
+O script compila para os dois sistemas com `EXPANSION_OFFICIAL=1`, comprime os executáveis com zstd e chama `examples/release.rs`, que escreve `update.bin`: 64 bytes de assinatura e depois a versão, o tamanho e o hash de cada pacote. Tudo sobe como rascunho para `expansion-releases` e só então fica visível.
 
 No jogo, `update.rs` roda em uma thread própria: baixa `update.bin` da última versão, confere a assinatura com a chave pública embutida, compara as versões, baixa o pacote do sistema, confere o hash, renomeia o executável atual para `.old` e grava o novo no lugar. `view/update.rs` mostra o andamento e reabre o jogo, que apaga o `.old` na abertura seguinte.
 
+Para publicar uma versão própria, a partir de uma cópia do projeto:
+
+1. Crie uma chave com `cargo run --example release -- key ~/.config/expansion/release.key`. O comando mostra a parte pública. O arquivo é secreto e não pode ir para o repositório: quem o tiver pode mandar uma atualização a todos os jogadores, e sem ele os jogos já instalados recusam as próximas versões.
+2. Ponha a parte pública em `SIGNER` e o endereço do seu repositório de versões em `RELEASES`, em `src/update.rs`.
+3. Ponha o mesmo repositório em `releases`, em `scripts/publish.sh`.
+
 Compilações comuns não se atualizam. Para ensaiar sem publicar, aponte `EXPANSION_RELEASES` para um servidor local com os mesmos caminhos do GitHub (`latest/download/update.bin` e `download/v…/…`).
+
+## Ver sem jogar
+
+Estas opções abrem uma tela ou uma batalha direto. Use uma pasta de dados separada, para não mexer nos seus salvamentos:
+
+```bash
+export XDG_DATA_HOME=/caminho/temporario
+cargo run -- --tour                                   # percorre todas as telas e modos e fecha
+cargo run -- --page 3 --shot /caminho/a.png 4         # captura uma página do menu
+cargo run -- --demo --mode 2 --rate 4 --shot /caminho/b.png 8 --burst 6
+```
+
+| Opção | Efeito |
+| --- | --- |
+| `--demo` | o computador pilota todas as naves |
+| `--mode` | 0 personalizada, 1 a 8 operações, 20 sobrevivência, 21 carreira, 30 a 34 lições |
+| `--place` | posição em `Place::ALL` |
+| `--ship` | posição em `ShipClass::ALL` |
+| `--preset` | na personalizada: 0 duelo, 1 esquadras, 2 três nações |
+| `--distance` | metros entre os lados |
+| `--rate` | velocidade do tempo |
+| `--page` | página do menu, de 0 (início) a 9 (árvore); 7 é jogar com amigos e 8, carreira |
+| `--shot` | arquivo e segundos de espera |
+| `--burst` | número de capturas, com 2 s de intervalo |
+| `--doom` | explode a nave do jogador depois desse tempo de batalha, em segundos |
+| `--chart` | abre o mapa tático |
+| `--host` | abre uma sala e escreve o código no log; com `--demo`, inicia quando alguém entra |
+| `--guests` | com `--host --demo`, quantas pessoas esperar |
+| `--join` | entra na sala do código |
+
+Faça uma captura por vez: em paralelo, os modelos demoram a carregar e a imagem sai vazia.
+
+`cargo test` não recompila o binário: rode `cargo build` antes de conferir algo na tela.

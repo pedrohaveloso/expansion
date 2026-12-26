@@ -258,13 +258,13 @@ Duelos vencidos contra todas as outras naves do mesmo posto, a 14 km:
 
 Um duelo dura em média 94 s, e 0,38 nave explode em cada um. Das 120 classes, 106 vencem entre 30% e 70%. As que mais fogem disso são Anat (87%) e Paaliaq (86%), para cima, e Kiviuq (14%), Danu (17%) e Ishtar (20%), para baixo. As três últimas dependem de distância, que o duelo não dá a elas.
 
-Para medir de novo:
+`docs/balance` tem o relatório completo de cada versão. Para medir de novo, depois de mudar um número:
 
 ```bash
-cargo test --release --lib leakage_report -- --ignored --nocapture      # defesa de ponto
-cargo test --release --lib balance_report -- --ignored --nocapture      # duelos
-cargo test --release --lib operations_report -- --ignored --nocapture   # vitórias por operação
-cargo test --release --lib campaign_report -- --ignored --nocapture     # campanhas inteiras
+./scripts/balance.sh 0.4.0      # grava docs/balance/0.4.0.txt
+git diff --no-index docs/balance/0.3.1.txt docs/balance/0.4.0.txt
 ```
+
+As sementes são fixas, então o mesmo código dá sempre o mesmo arquivo, e qualquer diferença vem do que mudou. Uma piora não impede a publicação, mas precisa ser intencional: se o motivo não for óbvio, registre-o em `docs/decisions.md`. Para rodar um só relatório, use o nome dele, como em `cargo test --release --lib leakage_report -- --ignored --nocapture`.
 
 Nas operações, o piloto automático vence entre 0% e 100% das vezes, conforme a nave: "Pedra sobre pedra" e "Porto fechado" são as mais fáceis, "Rota de fuga" e "Três bandeiras", as mais difíceis. Ele não terminou nenhuma de 30 campanhas, chegando em geral aos setores 2 e 3. Uma pessoa deve ir melhor, porque ele não planeja a rota nem as compras e foge do bloqueio quando perde as armas.

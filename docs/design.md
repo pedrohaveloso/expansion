@@ -4,7 +4,7 @@ O que o Expansion quer ser: comandar uma nave de guerra em que cada tiro tem con
 
 ## O que a pesquisa mostrou
 
-Li avaliações e discussões de jogadores sobre jogos de combate espacial realista e campanhas com perdas permanentes (dezembro de 2026). Os pontos que se repetem:
+As fontes são avaliações e discussões de jogadores sobre jogos de combate espacial realista e campanhas com perdas permanentes (dezembro de 2026). Os pontos que se repetem:
 
 - Dano localizado é o que mais agrada, desde que o jogador entenda o que aconteceu. Sem relatório, a derrota parece sorte.
 - Campanhas curtas e lineares cansam. Pedem frotas que continuem entre missões e liberdade para montar batalhas sem precisar desbloquear.
