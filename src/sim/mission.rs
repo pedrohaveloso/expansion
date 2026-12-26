@@ -247,12 +247,17 @@ impl Battle {
     fn endless_wave(&mut self, wave: u32) -> Vec<ShipClass> {
         const COST: [u32; 3] = [2, 5, 9];
         let faction = super::spec::Faction::ALL[self.rng.index(3)];
-        let options = ShipClass::of(faction);
+        // Newer hulls show up as the night goes on.
+        let newest = 2 + wave as usize;
+        let options: Vec<ShipClass> = ShipClass::of(faction)
+            .filter(|class| class.rank() <= newest)
+            .collect();
         let mut budget = (1 + wave + wave / 3) * (1 + self.director.guests);
         let mut fleet = Vec::new();
         while budget >= COST[0] && fleet.len() < 7 {
             let affordable: Vec<_> = options
-                .into_iter()
+                .iter()
+                .copied()
                 .filter(|class| COST[usize::from(class.tier())] <= budget)
                 .collect();
             let class = affordable[self.rng.index(affordable.len())];

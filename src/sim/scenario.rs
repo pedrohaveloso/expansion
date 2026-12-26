@@ -1,6 +1,7 @@
 //! Hand-made battles: the operations and the endless mode.
 
 use super::ai::{Order, Pilot};
+use super::field::Place;
 use super::mission::{Objective, Reinforcement};
 use super::spec::{Faction, ShipClass, spec};
 use super::{Battle, ShipId, WEAPONS_LOCK};
@@ -32,7 +33,7 @@ pub const OPERATIONS: [Operation; 8] = [
     Operation {
         title: "Comboio de gelo",
         briefing: "Três cargueiros precisam de dois minutos e meio para sair da área. Basta que um chegue.",
-        advice: "Fique entre o comboio e os torpedos: seus canhões também protegem quem está perto.",
+        advice: "Fique entre o comboio e os mísseis: seus canhões também protegem quem está perto.",
         build: convoy,
     },
     Operation {
@@ -50,12 +51,12 @@ pub const OPERATIONS: [Operation; 8] = [
     Operation {
         title: "Quatro minutos",
         briefing: "O resgate chega em quatro minutos. Até lá, os inimigos vêm em grupos.",
-        advice: "Guarde iscas e torpedos para o fim, e use as calmarias para reparar.",
+        advice: "Guarde iscas e mísseis para o fim, e use as calmarias para reparar.",
         build: last_stand,
     },
     Operation {
         title: "Pedra sobre pedra",
-        briefing: "Lanchas torpedeiras se escondem num campo denso de asteroides. Limpe a área.",
+        briefing: "Lanchas de mísseis se escondem num campo denso de asteroides. Limpe a área.",
         advice: "De perto, os canhões em fogo livre valem mais que a railgun.",
         build: ambush,
     },
@@ -68,15 +69,17 @@ pub const OPERATIONS: [Operation; 8] = [
     Operation {
         title: "Peso morto",
         briefing: "Um encouraçado com tripulação veterana e duas escoltas. Você tem uma esquadra leve.",
-        advice: "Espalhe a esquadra, desarme as torres e termine com torpedos.",
+        advice: "Espalhe a esquadra, desarme as torres e termine com mísseis.",
         build: giant,
     },
 ];
 
 impl Operation {
-    pub fn battle(&self, player: ShipClass, skill: f64, seed: u64) -> Battle {
+    pub fn battle(&self, player: ShipClass, skill: f64, place: Place, seed: u64) -> Battle {
+        let mut battle = Battle::new(seed);
+        battle.place = place;
         let mut setting = Setting {
-            battle: Battle::new(seed),
+            battle,
             player,
             skill,
         };
@@ -89,8 +92,9 @@ impl Operation {
 }
 
 /// Waves without end, alone among the rocks.
-pub fn endless(player: ShipClass, skill: f64, seed: u64) -> Battle {
+pub fn endless(player: ShipClass, skill: f64, place: Place, seed: u64) -> Battle {
     let mut battle = Battle::new(seed);
+    battle.place = place;
     battle.objective = Objective::Endless;
     battle.director.skill = skill;
     let mut setting = Setting {
@@ -415,7 +419,7 @@ mod tests {
     fn every_operation_starts_undecided_with_the_player_in_front() {
         for operation in &OPERATIONS {
             for player in C::ALL {
-                let battle = operation.battle(player, 0.5, 1);
+                let battle = operation.battle(player, 0.5, Place::Saturn, 1);
                 assert_eq!(battle.ships[0].spec.class, player, "{}", operation.title);
                 assert_eq!(battle.ships[0].team, 0);
                 assert_eq!(battle.verdict(), Verdict::Ongoing, "{}", operation.title);
@@ -438,7 +442,7 @@ mod tests {
 
     #[test]
     fn endless_mode_sends_a_first_wave() {
-        let mut battle = endless(C::Gibraltar, 0.5, 3);
+        let mut battle = endless(C::Gibraltar, 0.5, Place::Saturn, 3);
         for _ in 0..(20.0 / DT) as usize {
             battle.step();
         }
@@ -459,7 +463,7 @@ mod tests {
                     scope.spawn(move || {
                         let (mut wins, mut time) = (0, 0.0);
                         for seed in 0..10 {
-                            let mut battle = operation.battle(player, 0.4, seed);
+                            let mut battle = operation.battle(player, 0.4, Place::Saturn, seed);
                             battle.set_pilot(ShipId(0), Some(Pilot::new(0.7, seed)));
                             if battle.objective == Objective::Escape {
                                 battle.order_ship(ShipId(0), Order::Withdraw);

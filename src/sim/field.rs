@@ -5,12 +5,120 @@ use super::{Battle, Event, Loss, ShipId};
 use bevy::math::DVec3;
 use serde::{Deserialize, Serialize};
 
+/// Where a battle happens. Each place has its own sky and its own things to hide behind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub enum Place {
+    #[default]
+    Saturn,
+    Rings,
+    Venus,
+    Moon,
+    Earth,
+    Mars,
+    Jupiter,
+    Belt,
+    Graveyard,
+    Comet,
+}
+
+/// What drifts through a battlefield.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Terrain {
+    Stone,
+    Ice,
+    /// Wreckage of old battles, pulled together by its own weight.
+    Scrap,
+    /// Propellant spheres of an orbital depot.
+    Tanks,
+}
+
+impl Place {
+    pub const ALL: [Self; 10] = [
+        Self::Saturn,
+        Self::Rings,
+        Self::Venus,
+        Self::Moon,
+        Self::Earth,
+        Self::Mars,
+        Self::Jupiter,
+        Self::Belt,
+        Self::Graveyard,
+        Self::Comet,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Saturn => "Saturno",
+            Self::Rings => "Anéis",
+            Self::Venus => "Vênus",
+            Self::Moon => "Lua",
+            Self::Earth => "Terra",
+            Self::Mars => "Marte",
+            Self::Jupiter => "Júpiter",
+            Self::Belt => "Cinturão",
+            Self::Graveyard => "Cemitério",
+            Self::Comet => "Cometa",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            Self::Saturn => "Asteroides soltos diante do planeta e dos anéis.",
+            Self::Rings => {
+                "Dentro dos anéis de Saturno: um disco denso de blocos de gelo. Suba ou desça para sair dele."
+            }
+            Self::Venus => "Rocha escura contra as nuvens claras.",
+            Self::Moon => "Poucos esconderijos e luz dura.",
+            Self::Earth => {
+                "Parque de tanques em órbita: esferas enormes, muito próximas umas das outras."
+            }
+            Self::Mars => "Detritos das luas, espalhados e pequenos.",
+            Self::Jupiter => "Campo largo sob a Grande Mancha.",
+            Self::Belt => "Longe de tudo, com o dobro de rochas.",
+            Self::Graveyard => "Restos de uma batalha antiga, no escuro além de Netuno.",
+            Self::Comet => {
+                "Um núcleo de gelo de cinco quilômetros no meio do campo, e a cauda atrás dele."
+            }
+        }
+    }
+
+    pub fn terrain(self) -> Terrain {
+        match self {
+            Self::Rings | Self::Comet => Terrain::Ice,
+            Self::Earth => Terrain::Tanks,
+            Self::Graveyard => Terrain::Scrap,
+            Self::Saturn | Self::Venus | Self::Moon | Self::Mars | Self::Jupiter | Self::Belt => {
+                Terrain::Stone
+            }
+        }
+    }
+
+    /// Obstacles relative to an ordinary field, their size, and how flat the field is.
+    fn spread(self) -> (f64, f64, f64) {
+        match self {
+            Self::Rings => (2.4, 0.55, 0.10),
+            Self::Belt => (2.0, 1.0, 0.6),
+            Self::Mars => (1.2, 0.6, 0.45),
+            Self::Moon => (0.6, 1.2, 0.45),
+            Self::Jupiter => (1.0, 1.25, 0.7),
+            Self::Earth => (1.1, 0.8, 0.3),
+            Self::Graveyard => (1.4, 0.8, 0.5),
+            Self::Comet => (1.2, 0.5, 0.6),
+            Self::Saturn | Self::Venus => (1.0, 1.0, 0.45),
+        }
+    }
+}
+
+/// Radius of the nucleus of the comet, metres.
+const NUCLEUS: f64 = 2_500.0;
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Rock {
     pub center: DVec3,
     pub radius: f64,
     /// Shape and texture variation.
     pub seed: u32,
+    pub terrain: Terrain,
 }
 
 /// Closing speed at which a hull simply comes apart, m/s.
@@ -44,15 +152,22 @@ impl Rock {
 }
 
 impl Battle {
-    /// Scatters rocks through a ball of radius `reach`, clear of every ship already placed.
+    /// Scatters what the place is made of through a ball of radius `reach`, clear of every
+    /// ship already there. `count` is for an ordinary place; some have more, some less.
     pub fn scatter_rocks(&mut self, count: usize, reach: f64) {
+        let (density, scale, flatness) = self.place.spread();
+        let terrain = self.place.terrain();
+        let count = (count as f64 * density).round() as usize;
+        if self.place == Place::Comet && count > 0 {
+            self.place_nucleus(reach);
+        }
         let mut attempts = 0;
         while self.rocks.len() < count && attempts < count * 30 {
             attempts += 1;
             // Many small ones, a few that can hide a cruiser.
-            let radius = 90.0 + 620.0 * self.rng.unit().powi(3);
+            let radius = (90.0 + 620.0 * self.rng.unit().powi(3)) * scale;
             let center = self.rng.direction() * reach * self.rng.unit().cbrt();
-            let center = center * DVec3::new(1.0, 0.45, 1.0);
+            let center = center * DVec3::new(1.0, flatness, 1.0);
             let crowded = self
                 .ships
                 .iter()
@@ -67,7 +182,29 @@ impl Battle {
                     center,
                     radius,
                     seed,
+                    terrain,
                 });
+            }
+        }
+    }
+
+    /// The one thing on the field bigger than any ship, wherever it leaves everybody room.
+    fn place_nucleus(&mut self, reach: f64) {
+        for _ in 0..60 {
+            let center = self.rng.direction() * DVec3::new(1.0, 0.4, 1.0) * reach * 0.45;
+            let clear = self
+                .ships
+                .iter()
+                .all(|ship| ship.pos.distance(center) > NUCLEUS + 1_600.0);
+            if clear {
+                let seed = self.rng.next_u64() as u32;
+                self.rocks.push(Rock {
+                    center,
+                    radius: NUCLEUS,
+                    seed,
+                    terrain: Terrain::Ice,
+                });
+                return;
             }
         }
     }
@@ -219,7 +356,7 @@ fn overlap(ship: &Ship, center: DVec3, radius: f64) -> Option<(DVec3, f64, DVec3
 #[cfg(test)]
 mod tests {
     use super::super::damage::Weapon;
-    use super::super::ordnance::{Round, SLUG_SPEED};
+    use super::super::ordnance::Round;
     use super::super::spec::ShipClass;
     use super::*;
 
@@ -228,6 +365,25 @@ mod tests {
             center,
             radius,
             seed: 0,
+            terrain: Terrain::Stone,
+        }
+    }
+
+    #[test]
+    fn every_place_leaves_room_for_the_ships() {
+        for place in Place::ALL {
+            let sides: [&[ShipClass]; 2] = [&[ShipClass::Atlantic; 4], &[ShipClass::Titan; 4]];
+            let mut battle = Battle::skirmish(7, &sides, 16_000.0, 0.5);
+            battle.place = place;
+            battle.scatter_rocks(14, 12_400.0);
+            assert!(battle.rocks.len() >= 8, "{place:?}: {}", battle.rocks.len());
+            for rock in &battle.rocks {
+                assert_eq!(rock.terrain, place.terrain());
+                for ship in &battle.ships {
+                    let gap = ship.pos.distance(rock.center) - rock.radius;
+                    assert!(gap > 800.0, "{place:?}: {gap:.0} m");
+                }
+            }
         }
     }
 
@@ -257,7 +413,7 @@ mod tests {
             team: 0,
             pos: DVec3::X * 6000.0,
             prev_pos: DVec3::X * 6000.0,
-            vel: DVec3::NEG_X * SLUG_SPEED,
+            vel: DVec3::NEG_X * 14_000.0,
             age: 0.0,
             life: 5.0,
         });

@@ -1,7 +1,7 @@
-//! Scenery and shared render assets: materials, sun, stars and the planet behind the battle.
+//! Scenery and shared render assets: materials, sun and stars.
 
 use super::noise::hash;
-use super::textures::{self, Icon, Planet, SurfaceImages};
+use super::textures::{self, Icon, SurfaceImages};
 use crate::sim::spec::Faction;
 use bevy::asset::{RenderAssetUsages, embedded_asset, load_embedded_asset};
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
@@ -16,7 +16,6 @@ use bevy::render::mesh::allocator::MeshAllocatorSettings;
 use bevy::render::render_resource::AsBindGroup;
 use bevy::render::slab_allocator::SlabAllocatorSettings;
 use bevy::shader::ShaderRef;
-use std::f32::consts::FRAC_PI_2;
 
 /// Direction toward the sun. The atmosphere shader repeats this value.
 pub const SUN: Vec3 = Vec3::new(0.62, 0.38, 0.69);
@@ -86,8 +85,9 @@ pub struct Palette {
     pub sprites_add: Handle<StandardMaterial>,
     pub sprites_blend: Handle<StandardMaterial>,
     pub rock: Handle<StandardMaterial>,
-    planets: [Handle<StandardMaterial>; 3],
-    ring: Handle<StandardMaterial>,
+    /// The same stone, frozen.
+    pub ice: Handle<StandardMaterial>,
+    pub ring: Handle<StandardMaterial>,
 }
 
 pub fn faction_index(faction: Faction) -> usize {
@@ -101,9 +101,6 @@ pub fn faction_index(faction: Faction) -> usize {
 /// Moves with the camera, so it never gets closer.
 #[derive(Component)]
 pub struct Backdrop;
-
-#[derive(Component)]
-pub struct PlanetRoot;
 
 pub struct WorldPlugin;
 
@@ -141,11 +138,9 @@ fn load_palette(
     commands.insert_resource(ShaderKeeper { _shader: shader });
 
     // Painting takes a while; every texture is independent, so use all cores.
-    let (hulls, machinery, rock, flags, planets) = std::thread::scope(|scope| {
+    let (hulls, machinery, rock, flags) = std::thread::scope(|scope| {
         let hulls = Faction::ALL.map(|f| scope.spawn(move || textures::hull_surface(f)));
         let flags = Faction::ALL.map(|f| scope.spawn(move || textures::flag(f)));
-        let planets = [Planet::Saturn, Planet::Venus, Planet::Moon]
-            .map(|p| scope.spawn(move || textures::planet(p)));
         let machinery = scope.spawn(textures::machinery_surface);
         let rock = scope.spawn(textures::rock_surface);
         (
@@ -153,7 +148,6 @@ fn load_palette(
             machinery.join().ok(),
             rock.join().ok(),
             flags.map(|job| job.join().ok()),
-            planets.map(|job| job.join().ok()),
         )
     });
     let mut surface = |maps: Option<SurfaceImages>, reflectance: f32| {
@@ -173,6 +167,13 @@ fn load_palette(
     let hull = hulls.map(|maps| surface(maps, 0.45));
     let machinery = surface(machinery, 0.5);
     let rock = surface(rock, 0.2);
+    let ice = materials.get(&rock).cloned().unwrap_or_default();
+    let ice = materials.add(StandardMaterial {
+        base_color: Color::linear_rgb(1.9, 2.25, 2.5),
+        perceptual_roughness: 0.62,
+        reflectance: 0.42,
+        ..ice
+    });
     let torn = |materials: &mut Assets<StandardMaterial>, whole: &Handle<StandardMaterial>| {
         let whole = materials.get(whole).cloned().unwrap_or_default();
         materials.add(StandardMaterial {
@@ -207,14 +208,6 @@ fn load_palette(
         })
     };
     let (sprites_add, sprites_blend) = (sprite(AlphaMode::Add), sprite(AlphaMode::Blend));
-    let planets = planets.map(|image| {
-        materials.add(StandardMaterial {
-            base_color_texture: Some(images.add(image.unwrap_or_default())),
-            // Lit by the vertex colours of `planet_mesh`.
-            unlit: true,
-            ..default()
-        })
-    });
     let ring = materials.add(StandardMaterial {
         base_color_texture: Some(images.add(textures::ring_profile())),
         unlit: true,
@@ -246,7 +239,7 @@ fn load_palette(
         sprites_add,
         sprites_blend,
         rock,
-        planets,
+        ice,
         ring,
     });
 }
@@ -353,153 +346,6 @@ fn spawn_stars(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, palette
 fn plane(dir: Vec3) -> (Vec3, Vec3) {
     let side = dir.any_orthonormal_vector();
     (side, dir.cross(side))
-}
-
-/// Puts `planet` behind the battlefield, replacing any other.
-pub fn spawn_planet(
-    commands: &mut Commands,
-    meshes: &mut Assets<Mesh>,
-    glows: &mut Assets<GlowMaterial>,
-    palette: &Palette,
-    planet: Planet,
-) {
-    let (index, radius, dir, tilt, air) = match planet {
-        Planet::Saturn => (0, 5.2e5, Vec3::new(-0.62, -0.20, -0.75), 0.42, 0.12),
-        Planet::Venus => (1, 8.6e5, Vec3::new(0.80, -0.42, -0.60), 0.1, 0.9),
-        Planet::Moon => (2, 5.6e5, Vec3::new(-0.72, -0.34, 0.60), 0.2, 0.0),
-    };
-    let distance = 1.7e6;
-    let turn = Quat::from_rotation_z(tilt) * Quat::from_rotation_x(-FRAC_PI_2 + 0.16);
-    let sphere = meshes.add(planet_mesh(turn, planet));
-    commands
-        .spawn((
-            Transform::from_scale(Vec3::ONE),
-            Visibility::default(),
-            Backdrop,
-            PlanetRoot,
-        ))
-        .with_children(|root| {
-            let center =
-                Transform::from_translation(dir.normalize() * distance).with_rotation(turn);
-            root.spawn((
-                Mesh3d(sphere.clone()),
-                MeshMaterial3d(palette.planets[index].clone()),
-                center.with_scale(Vec3::splat(radius)),
-                NoFrustumCulling,
-                NotShadowCaster,
-                NotShadowReceiver,
-            ));
-            if air > 0.0 {
-                let color = LinearRgba::rgb(1.0, 0.78, 0.45);
-                root.spawn((
-                    Mesh3d(sphere),
-                    MeshMaterial3d(glows.add(GlowMaterial::new(Effect::Atmosphere, color, air))),
-                    center.with_scale(Vec3::splat(radius * 1.022)),
-                    NoFrustumCulling,
-                    NotShadowCaster,
-                    NotShadowReceiver,
-                ));
-            }
-            if planet == Planet::Saturn {
-                root.spawn((
-                    Mesh3d(meshes.add(ring_mesh(1.24, 2.27, turn))),
-                    MeshMaterial3d(palette.ring.clone()),
-                    center.with_scale(Vec3::splat(radius)),
-                    NoFrustumCulling,
-                    NotShadowCaster,
-                    NotShadowReceiver,
-                ));
-            }
-        });
-}
-
-/// Unit globe with its poles on Z and sunlight baked into the vertex colours.
-fn planet_mesh(turn: Quat, planet: Planet) -> Mesh {
-    const COLUMNS: u32 = 192;
-    const ROWS: u32 = 96;
-    let sun = turn.inverse() * SUN.normalize();
-    // Clouds scatter light past the terminator; bare rock does not.
-    let softness = if planet == Planet::Moon { 0.02 } else { 0.18 };
-    let (mut positions, mut normals, mut uvs, mut colors) = (vec![], vec![], vec![], vec![]);
-    let mut indices = Vec::new();
-    for row in 0..=ROWS {
-        let v = row as f32 / ROWS as f32;
-        let (sin, cos) = ((0.5 - v) * std::f32::consts::PI).sin_cos();
-        for column in 0..=COLUMNS {
-            let u = column as f32 / COLUMNS as f32;
-            let around = Vec2::from_angle(u * std::f32::consts::TAU) * cos;
-            let point = around.extend(sin);
-            let mut light = ((point.dot(sun) + softness) / (1.0 + softness)).max(0.0);
-            if planet == Planet::Saturn && sun.z.abs() > 1e-3 {
-                // Shadow of the rings: follow the sunbeam back to the ring plane.
-                let reach = -point.z / sun.z;
-                let crossing = (point + sun * reach).truncate().length();
-                if reach > 0.0 && (1.5..2.2).contains(&crossing) {
-                    light *= 0.35;
-                }
-            }
-            positions.push(point);
-            normals.push(point);
-            uvs.push(Vec2::new(u, v));
-            colors.push([light, light, light, 1.0]);
-            if row < ROWS && column < COLUMNS {
-                let at = row * (COLUMNS + 1) + column;
-                let below = at + COLUMNS + 1;
-                indices.extend([at, below, below + 1, at, below + 1, at + 1]);
-            }
-        }
-    }
-    Mesh::new(
-        PrimitiveTopology::TriangleList,
-        RenderAssetUsages::RENDER_WORLD,
-    )
-    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
-    .with_inserted_indices(Indices::U32(indices))
-}
-
-/// Flat annulus in the local XY plane, darkened where the planet's shadow falls.
-fn ring_mesh(inner: f32, outer: f32, turn: Quat) -> Mesh {
-    const SIDES: u32 = 240;
-    const BANDS: u32 = 14;
-    let sun = turn.inverse() * SUN.normalize();
-    let (mut positions, mut normals, mut uvs, mut colors) = (vec![], vec![], vec![], vec![]);
-    let mut indices = Vec::new();
-    for side in 0..=SIDES {
-        let dir = Vec2::from_angle(side as f32 / SIDES as f32 * std::f32::consts::TAU);
-        for band in 0..=BANDS {
-            let t = band as f32 / BANDS as f32;
-            let point = (dir * (inner + (outer - inner) * t)).extend(0.0);
-            // Distance from the axis of the shadow cylinder behind the planet.
-            let along = point.dot(sun);
-            let off_axis = (point - sun * along).length();
-            let lit = if along < 0.0 {
-                ((off_axis - 0.97) * 18.0).clamp(0.03, 1.0)
-            } else {
-                1.0
-            };
-            positions.push(point);
-            normals.push(Vec3::Z);
-            uvs.push(Vec2::new(t, 0.5));
-            colors.push([lit * 0.9, lit * 0.9, lit * 0.9, 1.0]);
-            if side < SIDES && band < BANDS {
-                let at = side * (BANDS + 1) + band;
-                let next = at + BANDS + 1;
-                indices.extend([at, at + 1, next + 1, at, next + 1, next]);
-            }
-        }
-    }
-    Mesh::new(
-        PrimitiveTopology::TriangleList,
-        RenderAssetUsages::RENDER_WORLD,
-    )
-    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
-    .with_inserted_indices(Indices::U32(indices))
 }
 
 /// Camera-independent accumulator of textured quads from the sprite atlas.

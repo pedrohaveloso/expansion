@@ -2,6 +2,7 @@
 //! types here; `view::campaign` draws this and `store` keeps it on disk.
 
 use crate::sim::ai::{Order, Pilot};
+use crate::sim::field::Place;
 use crate::sim::math::Rng;
 use crate::sim::mission::Objective;
 use crate::sim::ship::{Health, Ship};
@@ -13,7 +14,7 @@ use std::sync::Arc;
 
 pub const FILE: &str = "campaign.json";
 /// Bumped whenever an old save could no longer be read correctly.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 pub const SECTORS: u32 = 4;
 const COLUMNS: usize = 5;
 pub const MAX_SQUADRON: usize = 6;
@@ -54,7 +55,7 @@ impl Refit {
             Self::Armor => "blindagem 35% mais grossa, aceleração 8% menor",
             Self::Loader => "railgun e tubos recarregam 20% mais rápido",
             Self::Thrusters => "vira e desliza 30% melhor",
-            Self::Magazine => "40% mais torpedos, iscas e munição",
+            Self::Magazine => "40% mais mísseis, iscas e munição",
             Self::Drive => "aceleração 15% maior",
             Self::Workshop => "engenheiros rendem 50% mais",
         }
@@ -119,7 +120,13 @@ pub struct CrewRecord {
 
 impl ShipRecord {
     pub fn new(class: ShipClass, name: String, seed: usize) -> Self {
-        let ship = Ship::new(ShipId(seed), Arc::new(spec(class)), name, 0, DVec3::ZERO);
+        let ship = Ship::new(
+            ShipId(seed),
+            Arc::new(spec(class).clone()),
+            name,
+            0,
+            DVec3::ZERO,
+        );
         let crew = ship
             .crew
             .iter()
@@ -149,7 +156,7 @@ impl ShipRecord {
     }
 
     pub fn spec(&self) -> ShipSpec {
-        let mut ship = spec(self.class);
+        let mut ship = spec(self.class).clone();
         for refit in &self.refits {
             refit.apply(&mut ship);
         }
@@ -479,7 +486,7 @@ pub const SIGNALS: [Signal; 6] = [
                     let sold = flagship.torpedoes.min(3);
                     flagship.torpedoes -= sold;
                     c.gain(sold * 4);
-                    format!("Entregamos {sold} torpedos por {} suprimentos.", sold * 4)
+                    format!("Entregamos {sold} mísseis por {} suprimentos.", sold * 4)
                 },
             },
         ],
@@ -719,15 +726,17 @@ impl Campaign {
     }
 
     fn stock(&self, rng: &mut Rng) -> Market {
-        let options = ShipClass::of(self.faction);
-        // Bigger hulls show up deeper in.
-        let reach = (2 + 2 * self.sector as usize).min(options.len());
+        // Newer hulls show up deeper in.
+        let reach = 2 * self.sector as usize;
+        let options: Vec<ShipClass> = ShipClass::of(self.faction)
+            .filter(|class| (reach.saturating_sub(2)..=reach).contains(&class.rank()))
+            .collect();
         let mut refits: Vec<Refit> = Refit::ALL.into();
         while refits.len() > 3 {
             refits.swap_remove(rng.index(refits.len()));
         }
         Market {
-            ship: Some(options[rng.index(reach)]),
+            ship: Some(options[rng.index(options.len())]),
             refits,
         }
     }
@@ -878,11 +887,15 @@ impl Campaign {
             .into_iter()
             .filter(|f| *f != self.faction)
             .collect();
-        let options = ShipClass::of(rivals[rng.index(rivals.len())]);
+        let newest = 2 * self.sector as usize;
+        let options: Vec<ShipClass> = ShipClass::of(rivals[rng.index(rivals.len())])
+            .filter(|class| class.rank() <= newest)
+            .collect();
         let mut fleet = Vec::new();
         while budget >= COST[0] && fleet.len() < 6 {
             let affordable: Vec<ShipClass> = options
-                .into_iter()
+                .iter()
+                .copied()
                 // Capital ships are kept for the gates.
                 .filter(|class| class.tier() < 2 && COST[usize::from(class.tier())] <= budget)
                 .collect();
@@ -992,6 +1005,8 @@ impl Campaign {
             Stop::Patrol | Stop::Gate | Stop::Port | Stop::Signal => Objective::Annihilate,
         };
         let rocks = rng.index(20);
+        // The road home crosses the whole system.
+        battle.place = Place::ALL[rng.index(Place::ALL.len())];
         battle.scatter_rocks(rocks, 9_500.0);
         battle.lock_weapons(WEAPONS_LOCK);
         Some(battle)
