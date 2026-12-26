@@ -7,20 +7,20 @@ bin="$HOME/.local/bin"
 share="${XDG_DATA_HOME:-$HOME/.local/share}"
 
 cargo build --release --manifest-path "$root/Cargo.toml"
-install -Dm755 "$root/target/release/cold-vector" "$bin/cold-vector"
-install -Dm644 "$root/assets/icon.png" "$share/icons/hicolor/256x256/apps/cold-vector.png"
+install -Dm755 "$root/target/release/expansion" "$bin/expansion"
+install -Dm644 "$root/assets/icon.png" "$share/icons/hicolor/256x256/apps/expansion.png"
 
 mkdir -p "$share/applications"
-cat >"$share/applications/cold-vector.desktop" <<EOF
+cat >"$share/applications/expansion.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Cold Vector
+Name=Expansion
 Comment=Batalha entre naves com física realista
-Exec=$bin/cold-vector
-Icon=cold-vector
-StartupWMClass=cold-vector
+Exec=$bin/expansion
+Icon=expansion
+StartupWMClass=expansion
 Categories=Game;Simulation;
 Terminal=false
 EOF
 
-echo "Instalado em $bin/cold-vector"
+echo "Instalado em $bin/expansion"

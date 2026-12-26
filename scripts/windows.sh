@@ -30,9 +30,9 @@ export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="-C target-feature=+crt-sta
 cargo xwin build --release --target "$target" --manifest-path "$root/Cargo.toml"
 
 mkdir -p "$root/dist"
-install -m644 "$root/target/$target/release/cold-vector.exe" "$root/dist/ColdVector.exe"
+install -m644 "$root/target/$target/release/expansion.exe" "$root/dist/Expansion.exe"
 
-if "$llvm/llvm-readobj" --coff-imports "$root/dist/ColdVector.exe" | grep -qi 'vcruntime\|msvcp'; then
+if "$llvm/llvm-readobj" --coff-imports "$root/dist/Expansion.exe" | grep -qi 'vcruntime\|msvcp'; then
   echo "Aviso: o .exe ainda depende de uma DLL que nem todo Windows tem." >&2
 fi
-echo "Pronto: $root/dist/ColdVector.exe"
+echo "Pronto: $root/dist/Expansion.exe"

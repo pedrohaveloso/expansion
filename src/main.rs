@@ -1,6 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-use cold_vector::view::{Options, run};
+use expansion::view::{Options, run};
 
 fn main() -> bevy::app::AppExit {
     run(parse(std::env::args().skip(1)))

@@ -1,4 +1,4 @@
-//! Cold Vector: ship combat with Newtonian flight and module-level damage.
+//! Expansion: ship combat with Newtonian flight and module-level damage.
 
 mod campaign;
 pub mod net;

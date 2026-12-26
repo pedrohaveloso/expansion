@@ -1,4 +1,4 @@
-# Cold Vector
+# Expansion
 
 Jogo de batalha entre naves com física newtoniana e dano por módulo e tripulante. Rust, Bevy 0.20, Vulkan. Uso pessoal e local: não é publicado (`publish = false`).
 
@@ -27,7 +27,7 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt
 cargo deny check                        # licenças e avisos de segurança
 ./scripts/install.sh                    # instala em ~/.local/bin com atalho no menu
-./scripts/windows.sh                    # gera dist/ColdVector.exe (precisa de cargo-xwin)
+./scripts/windows.sh                    # gera dist/Expansion.exe (precisa de cargo-xwin)
 ```
 
 `cargo test` não recompila o binário: rode `cargo build` antes de conferir algo na tela.

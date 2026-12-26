@@ -60,7 +60,7 @@ impl GlowMaterial {
 
 impl Material for GlowMaterial {
     fn fragment_shader() -> ShaderRef {
-        "embedded://cold_vector/view/glow.wesl".into()
+        "embedded://expansion/view/glow.wesl".into()
     }
 
     fn alpha_mode(&self) -> AlphaMode {

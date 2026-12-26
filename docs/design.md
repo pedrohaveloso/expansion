@@ -1,6 +1,6 @@
 # Projeto de jogo
 
-O que o Cold Vector quer ser: comandar uma nave de guerra em que cada tiro tem consequência física, e em que essas consequências acompanham o jogador até a próxima batalha.
+O que o Expansion quer ser: comandar uma nave de guerra em que cada tiro tem consequência física, e em que essas consequências acompanham o jogador até a próxima batalha.
 
 ## O que a pesquisa mostrou
 

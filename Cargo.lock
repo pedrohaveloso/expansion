@@ -2340,7 +2340,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "cold-vector"
+name = "expansion"
 version = "0.1.0"
 dependencies = [
  "bevy",

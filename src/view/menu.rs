@@ -323,7 +323,7 @@ fn spawn_fleets(page: &mut ChildSpawnerCommands, f: &Fonts, palette: &Palette) {
 }
 
 fn spawn_home(page: &mut ChildSpawnerCommands, f: &Fonts, journey: &Journey, records: &Records) {
-    page.spawn(f.bold("COLD VECTOR", 58.0, TEXT));
+    page.spawn(f.bold("EXPANSION", 58.0, TEXT));
     page.spawn(f.text("Comando de naves de guerra em gravidade nenhuma", 16.0, DIM));
     let trained = records.lessons.len();
     let campaign = match &journey.0 {

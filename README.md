@@ -1,4 +1,4 @@
-# Cold Vector
+# Expansion
 
 Jogo de batalha entre naves espaciais, em Rust. As naves têm inércia: para frear, é preciso virar e queimar o motor na direção oposta. Não existe barra de vida. Cada tiro atravessa a blindagem e atinge o que estiver no caminho, seja um reator, um tanque ou um tripulante.
 
@@ -13,7 +13,7 @@ Precisa de Rust estável e de uma placa de vídeo com Vulkan. No Debian, também
 ```bash
 cargo build --release
 ./scripts/install.sh    # copia para ~/.local/bin e cria o atalho no menu de aplicativos
-cold-vector
+expansion
 ```
 
 Para rodar sem instalar: `cargo run --release`.
@@ -23,7 +23,7 @@ Para gerar a versão de Windows a partir do Linux:
 ```bash
 cargo install cargo-xwin
 rustup target add x86_64-pc-windows-msvc
-./scripts/windows.sh    # cria dist/ColdVector.exe
+./scripts/windows.sh    # cria dist/Expansion.exe
 ```
 
 O script baixa o SDK da Microsoft na primeira vez e, com isso, aceita a licença dele. Precisa de `clang`, `lld` e `llvm`. O `.exe` é um arquivo só, sem instalador. Como não é assinado, o Windows mostra um aviso na primeira execução.
@@ -90,7 +90,7 @@ A deriva fica por sua conta: a velocidade que a nave já tinha continua valendo.
 
 Volume, velocidade do mouse, qualidade gráfica e tamanho da interface ficam em Configurações, também disponível na pausa.
 
-Configurações, recordes e campanha ficam em `~/.local/share/cold-vector`, ou em `%APPDATA%\cold-vector` no Windows.
+Configurações, recordes e campanha ficam em `~/.local/share/expansion`, ou em `%APPDATA%\expansion` no Windows.
 
 ## Documentação
 

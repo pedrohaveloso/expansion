@@ -4,7 +4,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// `~/.local/share/cold-vector` on Linux, `%APPDATA%\cold-vector` on Windows.
+/// `~/.local/share/expansion` on Linux, `%APPDATA%\expansion` on Windows.
 fn directory() -> Option<PathBuf> {
     let home = || std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share"));
     let base = if cfg!(windows) {
@@ -14,7 +14,7 @@ fn directory() -> Option<PathBuf> {
             .map(PathBuf::from)
             .or_else(home)
     };
-    base.map(|base| base.join("cold-vector"))
+    base.map(|base| base.join("expansion"))
 }
 
 /// `None` when the file is missing or was written by an incompatible version.
@@ -54,7 +54,7 @@ mod tests {
     use super::*;
 
     fn scratch(name: &str) -> PathBuf {
-        std::env::temp_dir().join(format!("cold-vector-test-{}-{name}", std::process::id()))
+        std::env::temp_dir().join(format!("expansion-test-{}-{name}", std::process::id()))
     }
 
     #[test]

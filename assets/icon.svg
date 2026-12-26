@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="planet" cx=".78" cy=".2" r=".95">
+      <stop offset="0" stop-color="#ffb45a"/>
+      <stop offset=".28" stop-color="#e0602c"/>
+      <stop offset=".58" stop-color="#7d2420"/>
+      <stop offset="1" stop-color="#1a0d14"/>
+    </radialGradient>
+    <linearGradient id="plume" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".25" stop-color="#a9e4ff"/>
+      <stop offset="1" stop-color="#3aa0e8" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="tile"><rect x="8" y="8" width="496" height="496" rx="92"/></clipPath>
+    <clipPath id="disc"><circle cx="206" cy="318" r="206"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="512" height="512" fill="#0a101b"/>
+    <g fill="#cfe0f0">
+      <circle cx="84" cy="66" r="3.5"/><circle cx="196" cy="48" r="2.5"/><circle cx="456" cy="300" r="3.5"/>
+      <circle cx="430" cy="430" r="2.5"/><circle cx="300" cy="74" r="2"/><circle cx="474" cy="196" r="2"/>
+    </g>
+    <circle cx="206" cy="318" r="206" fill="url(#planet)"/>
+    <g clip-path="url(#disc)" fill="none" stroke="#2a0f16" stroke-opacity=".28">
+      <path d="M -20 250 Q 210 180 430 160" stroke-width="20"/>
+      <path d="M -20 330 Q 210 270 430 230" stroke-width="34"/>
+      <path d="M -20 420 Q 210 370 430 330" stroke-width="16"/>
+    </g>
+    <g transform="translate(262 250) rotate(45)">
+      <path d="M -20 150 L -34 400 L 34 400 L 20 150 Z" fill="url(#plume)"/>
+      <!-- radiators -->
+      <path d="M -112 34 L -40 14 L -40 112 L -112 124 Z" fill="#39495c"/>
+      <path d="M 112 34 L 40 14 L 40 112 L 112 124 Z" fill="#5d7087"/>
+      <g stroke="#0a101b" stroke-width="5">
+        <path d="M -88 24 V 124 M -64 18 V 120 M 88 24 V 124 M 64 18 V 120"/>
+      </g>
+      <!-- hull: dark side, lit side -->
+      <path d="M 0 -214 L -16 -204 L -26 -120 L -44 -96 L -44 8 L -56 26 L -56 104 L -36 132 L -36 152 L 0 152 Z" fill="#8996a5"/>
+      <path d="M 0 -214 L 16 -204 L 26 -120 L 44 -96 L 44 8 L 56 26 L 56 104 L 36 132 L 36 152 L 0 152 Z" fill="#f1ede2"/>
+      <!-- the gun that runs through the ship -->
+      <path d="M -8 -224 H 8 V -40 H -8 Z" fill="#0a101b"/>
+      <path d="M -44 -30 L 0 -14 L 44 -30 V -8 L 0 8 L -44 -8 Z" fill="#ff5a2b"/>
+      <!-- turrets -->
+      <path d="M -30 38 h 60 v 34 h -60 z" fill="#1d2939"/>
+      <path d="M -17 -4 h 9 v 50 h -9 z M 8 -4 h 9 v 50 h -9 z" fill="#1d2939"/>
+      <path d="M -36 132 H 36 V 152 H -36 Z" fill="#1d2939"/>
+    </g>
+  </g>
+</svg>

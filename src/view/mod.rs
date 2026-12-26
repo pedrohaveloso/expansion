@@ -95,8 +95,8 @@ pub fn run(options: Options) -> AppExit {
         WindowMode::BorderlessFullscreen(MonitorSelection::Primary)
     };
     let window = Window {
-        title: "Cold Vector".into(),
-        name: Some("cold-vector".into()),
+        title: "Expansion".into(),
+        name: Some("expansion".into()),
         resolution: WindowResolution::new(1920, 1080),
         present_mode: PresentMode::AutoVsync,
         mode,
