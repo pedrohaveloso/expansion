@@ -82,6 +82,9 @@ pub fn plate_width(page: Page) -> f32 {
 }
 
 impl Page {
+    /// Pages reached by `numbered`.
+    pub const COUNT: usize = 10;
+
     pub fn numbered(number: usize) -> Self {
         match number {
             1 => Self::Training,

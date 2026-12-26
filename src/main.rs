@@ -18,6 +18,8 @@ fn parse(mut args: impl Iterator<Item = String>) -> Options {
             "--windowed" => options.windowed = true,
             "--demo" => options.demo = true,
             "--tour" => options.tour = true,
+            "--pause" => options.pause = true,
+            "--keys" => options.keys = true,
             "--chart" => options.chart = true,
             "--host" => options.host = true,
             "--guests" => options.guests = number(),
@@ -30,6 +32,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Options {
             "--place" => options.place = number(),
             "--rate" => options.rate = Some(number() as f64),
             "--distance" => options.distance = Some(number() as f64),
+            "--album" => options.album = args.next().map(Into::into),
             "--burst" => options.burst = number() as u32,
             "--shot" => {
                 let path = args.next().unwrap_or_else(|| "shot.png".into());

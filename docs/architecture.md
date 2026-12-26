@@ -178,6 +178,7 @@ Estas opções abrem uma tela ou uma batalha direto. Use uma pasta de dados sepa
 export XDG_DATA_HOME=/caminho/temporario
 cargo run -- --tour                                   # percorre todas as telas e modos e fecha
 cargo run -- --page 3 --shot /caminho/a.png 4         # captura uma página do menu
+cargo run -- --album /caminho/pasta                   # uma captura de cada página do menu
 cargo run -- --demo --mode 2 --rate 4 --shot /caminho/b.png 8 --burst 6
 ```
 
@@ -192,9 +193,12 @@ cargo run -- --demo --mode 2 --rate 4 --shot /caminho/b.png 8 --burst 6
 | `--rate` | velocidade do tempo |
 | `--page` | página do menu, de 0 (início) a 9 (árvore); 7 é jogar com amigos e 8, carreira |
 | `--shot` | arquivo e segundos de espera |
+| `--album` | pasta onde salvar uma captura de cada página do menu, numa só abertura |
 | `--burst` | número de capturas, com 2 s de intervalo |
 | `--doom` | explode a nave do jogador depois desse tempo de batalha, em segundos |
 | `--chart` | abre o mapa tático |
+| `--pause` | abre o menu de pausa |
+| `--keys` | abre a lista completa de teclas |
 | `--host` | abre uma sala e escreve o código no log; com `--demo`, inicia quando alguém entra |
 | `--guests` | com `--host --demo`, quantas pessoas esperar |
 | `--join` | entra na sala do código |

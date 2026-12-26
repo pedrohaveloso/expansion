@@ -58,6 +58,8 @@ pub struct Options {
     pub demo: bool,
     /// Save a frame after this many seconds, then quit.
     pub shot: Option<(PathBuf, f32)>,
+    /// Save a picture of every menu page in this folder, then quit.
+    pub album: Option<PathBuf>,
     /// Frames to save, two seconds apart, numbered when there is more than one.
     pub burst: u32,
     /// Index into `ShipClass::ALL`.
@@ -78,6 +80,9 @@ pub struct Options {
     pub doom: Option<f64>,
     /// Index into `Place::ALL`.
     pub place: usize,
+    /// Open the pause menu, or the board with every key, as soon as the battle starts.
+    pub pause: bool,
+    pub keys: bool,
     /// Open the tactical chart as soon as the battle starts.
     pub chart: bool,
     /// Open a room at once; with `--demo`, start when `guests` people arrive.
@@ -183,7 +188,13 @@ pub fn run(options: Options) -> AppExit {
     .add_systems(Update, step_battle.run_if(in_state(Screen::Battle)))
     .add_systems(
         Update,
-        (pause_when_unfocused, stage, take_shot, ui::paint_buttons),
+        (
+            pause_when_unfocused,
+            stage,
+            take_shot,
+            (turn_album, fill_album).chain(),
+            ui::paint_buttons,
+        ),
     )
     .run()
 }
@@ -203,12 +214,23 @@ fn pause_when_unfocused(
 }
 
 /// Development switches that act on the battle itself.
-fn stage(options: Res<Options>, game: Option<ResMut<Game>>, mut chart: ResMut<chart::Chart>) {
+fn stage(
+    options: Res<Options>,
+    game: Option<ResMut<Game>>,
+    mut chart: ResMut<chart::Chart>,
+    mut helm: ResMut<camera::Helm>,
+) {
     let Some(mut game) = game else {
         return;
     };
     if options.chart {
         chart.open = true;
+    }
+    if options.keys {
+        helm.show_every_key();
+    }
+    if options.pause && !game.hold.loading {
+        game.hold.menu = true;
     }
     if options.doom.is_some_and(|time| game.battle.time > time) && !game.me().destroyed {
         let player = game.player.0;
@@ -251,6 +273,62 @@ fn take_shot(
         .get(&FrameTimeDiagnosticsPlugin::FPS)
         .and_then(bevy::diagnostic::Diagnostic::average);
     info!("average fps: {:.0}", fps.unwrap_or_default());
+}
+
+/// One launch for every page: opening the game takes longer than looking at it.
+fn fill_album(
+    mut commands: Commands,
+    time: Res<Time>,
+    options: Res<Options>,
+    mut page: ResMut<menu::Page>,
+    mut next: Local<(usize, f32)>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    /// Seconds for the ship and its pictures to arrive, first at startup and then on a page.
+    const OPENING: f32 = 3.0;
+    const SETTLE: f32 = 1.0;
+    let Some(folder) = &options.album else {
+        return;
+    };
+    let (shown, due) = &mut *next;
+    if *shown == 0 {
+        *due = OPENING;
+        *shown = 1;
+        *page = menu::Page::numbered(0);
+    }
+    if time.elapsed_secs() < *due {
+        return;
+    }
+    if *shown > menu::Page::COUNT {
+        exit.write(AppExit::Success);
+        return;
+    }
+    let path = folder.join(format!("page{}.png", *shown - 1));
+    commands
+        .spawn(Screenshot::primary_window())
+        .observe(save_to_disk(path));
+    // The picture is taken at the end of this frame, so the page may only turn on the next.
+    commands.insert_resource(Turn(*shown));
+    *shown += 1;
+    *due = time.elapsed_secs() + SETTLE;
+}
+
+/// Page of the album to show once the last picture was taken.
+#[derive(Resource)]
+struct Turn(usize);
+
+fn turn_album(
+    mut commands: Commands,
+    turn: Option<Res<Turn>>,
+    pending: Query<(), With<Screenshot>>,
+    mut page: ResMut<menu::Page>,
+) {
+    if let Some(turn) = turn
+        && pending.is_empty()
+    {
+        *page = menu::Page::numbered(turn.0);
+        commands.remove_resource::<Turn>();
+    }
 }
 
 #[cfg(test)]
