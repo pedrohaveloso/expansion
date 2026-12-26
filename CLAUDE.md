@@ -43,7 +43,7 @@ O repositório é público. Antes de um commit, confira se não entrou arquivo g
 
 Para ver o jogo sem jogar, use as opções de `docs/architecture.md`, em "Ver sem jogar", sempre com `XDG_DATA_HOME` apontando para uma pasta temporária, para não mexer nos salvamentos de quem usa o computador. Faça uma captura por vez: em paralelo, os modelos demoram a carregar e a imagem sai vazia.
 
-O computador pode estar em uso: não envie teclado nem mouse sintéticos para testar. Os controles têm testes em `view/camera.rs`, e as transições são cobertas por `--tour`. Mudança visual só está pronta depois de olhar as capturas.
+O computador pode estar em uso: não envie teclado nem mouse sintéticos para testar. Os controles têm testes em `view/camera.rs`, e as transições são cobertas por `--tour`. Mudança visual só está pronta depois de olhar as capturas. Uma medida de desempenho só vale se as naves aparecem na imagem.
 
 ## Código
 
@@ -51,7 +51,7 @@ O computador pode estar em uso: não envie teclado nem mouse sintéticos para te
 - `src/net/` são as partidas pela rede. Mudou uma mensagem, uma nave ou uma regra de combate? Aumente `PROTOCOL` em `net/wire.rs`: os dois lados montam a batalha por conta própria.
 - Um campo novo em `Ship` que muda durante a batalha precisa entrar em `Condition` ou `Motion` (`sim/replica.rs`), ou os convidados não o veem.
 - `src/career.rs` são as regras da carreira, e `src/lineage.rs`, o tabuleiro de cada nação. Um campo novo no salvamento precisa de valor padrão.
-- Toda nave tem modelo próprio, feito para o papel e a nação dela. Não estique nem recolora um casco existente para criar outro. Depois de modelar, olhe: `GALLERY=venus:2 cargo test --lib gallery -- --ignored`. Mudou a forma de uma nave ou arma? Refaça os cartões: `cargo test --lib pack_portraits -- --ignored`.
+- Toda nave tem modelo próprio, feito para o papel e a nação dela. Não estique nem recolora um casco existente para criar outro. Depois de modelar, olhe: `GALLERY=venus:2 cargo test --lib gallery -- --ignored`. Mudou a forma de uma nave ou arma? Refaça os suportes, `cargo test --lib pack_moorings -- --ignored`, e depois os cartões, `cargo test --lib pack_portraits -- --ignored`.
 - Nenhuma arma pode atirar através da própria nave. O teste `no_gun_shoots_through_its_own_ship` diz qual, onde e por quê.
 - `src/campaign.rs` são as regras da campanha, também sem tela. Mudou o formato salvo ou os módulos de uma classe? Aumente `VERSION`.
 - Online, `Battle` do convidado é uma cópia (`is_replica`): não decida nada a partir dela, e lembre que nosso time pode não ser o 0.

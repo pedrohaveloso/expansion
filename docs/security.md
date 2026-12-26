@@ -34,9 +34,10 @@ O anfitrião decide a batalha, mas nenhum dos lados confia no outro.
 
 | Proteção | Onde | Teste |
 | --- | --- | --- |
-| Comandos têm direção normalizada, potência limitada e alvo existente, inclusive as ordens às esquadrilhas | `Console::controls`, em `sim/replica.rs` | `nonsense_from_the_wire_does_no_harm` |
+| Comandos têm direção normalizada, potência limitada e alvo existente, inclusive as ordens às esquadrilhas e a cada caça | `Console::controls`, em `sim/replica.rs` | `nonsense_from_the_wire_does_no_harm` |
 | Munição que a classe não aceita, ou que não cabe no paiol, vira a mistura padrão | `Loadout::or_standard`, em `Plan::battle` | `nobody_loads_more_than_the_magazines_hold` |
-| Uma nave de ataque precisa de um porta-naves que já está na batalha | `Newcomer::is_sound` | `craft_need_a_carrier_that_is_already_there` |
+| Caças de outra nação, ou em quem não tem hangar, viram as esquadrilhas padrão | `Loadout::fits` | `guests_only_bring_craft_their_hangars_take`, `hangars_only_take_craft_of_their_nation` |
+| Um caça precisa de um porta-naves que já está na batalha | `Newcomer::is_sound` | `craft_need_a_carrier_that_is_already_there` |
 | Um convite precisa descrever uma batalha possível | `Visit::sit` | `only_battles_that_make_sense_are_joined` |
 | Uma campanha recebida passa pela mesma conferência de uma salva | `Campaign::is_usable` | `campaigns_from_nowhere_are_refused`, `impossible_campaigns_are_refused` |
 | Posição que não é um número é ignorada | `Motion::is_sound` | `ships_reported_nowhere_stay_where_they_are` |

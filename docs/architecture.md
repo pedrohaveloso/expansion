@@ -24,6 +24,8 @@ src/
     yards/       desenho de cada classe: módulos, blindagem, armas, um arquivo por nação
     ship.rs      voo, energia, calor, tripulação
     repair.rs    engenheiros: quem vai aonde, incêndios e consertos
+    passages.rs  caminhos dentro do casco e passarelas entre as partes
+    share.rs     divide entre núcleos as perguntas de uma batalha grande
     hangar.rs    esquadrilhas: ordens, lançamento, pouso e recarga
     special.rs   lasers, obuseiros, foguetes e minas
     damage.rs    trajeto de um projétil dentro da nave
@@ -48,6 +50,8 @@ src/
     camera.rs    câmeras, teclado e mouse
     hud.rs       interface de batalha
     damage.rs    planta da nave e quadro de avarias
+    flights.rs   painel das esquadrilhas
+    ruins.rs     tocos queimados e pedaços das peças destruídas
     chart.rs     mapa tático em 3D
     reach.rs     faixa de alcance do míssil
     radar.rs     radar
@@ -62,7 +66,8 @@ src/
     hulls.rs     modelos das naves e peças comuns
     hulls/kit.rs    ferramentas de modelagem com o estilo de cada nação
     hulls/arsenal.rs  um modelo para cada arma e projétil
-    hulls/decks.rs  porta-naves e naves de ataque
+    hulls/decks.rs  porta-naves e caças
+    hulls/mooring.rs  suportes que prendem peças soltas ao casco
     hulls/earth.rs, venus.rs, saturn.rs  um modelo por classe
     hulls/yards.rs  cascos próprios das primeiras classes
     meshes.rs    construtor de malhas, oclusão, traçado de raios
@@ -84,6 +89,18 @@ src/
 4. As posições são interpoladas entre os dois últimos passos e convertidas para `f32` em relação à nave do jogador.
 
 A simulação não conhece a tela. O mesmo `Battle` roda em testes sem janela.
+
+## Batalhas grandes
+
+Com 64 naves há até 15 mil projéteis no ar. Medido em uma GTX 1050 com um Ryzen 7 1800X, o jogo fica entre 40 e 60 quadros por segundo e cai a 31 no pior momento. `cargo test --lib fleet_report -- --ignored --nocapture` mostra quanto custa um passo da simulação.
+
+- Cada projétil só é comparado com o que está na mesma faixa do campo (`Lane`, em `sim/mod.rs`).
+- As decisões dos capitães, a mira dos canhões e a triagem dos projéteis são divididas entre núcleos (`sim/share.rs`). Essas partes só leem o campo de batalha, e as respostas voltam em ordem, então a batalha é a mesma em qualquer computador.
+- Naves pequenas na tela usam um modelo aproximado, de poucos milhares de triângulos, e param de atualizar torres, chamas e radiadores (`choose_detail`, em `view/ships.rs`). A nave seguida, o alvo e os destroços têm sempre o modelo completo.
+- As malhas vão comprimidas para a placa: 28 bytes por vértice, contra 64. As posições ficam de fora, porque com elas comprimidas os cascos somem da tela.
+- Os pedaços de uma nave destruída só vão para a placa quando a primeira daquela classe explode. Três classes são cortadas por vez.
+
+Depois de mexer no desenho, abra as capturas e confira se as naves aparecem: um quadro sem elas também roda mais rápido.
 
 ## Batalha pela rede
 
@@ -123,12 +140,13 @@ As texturas dos cascos, das máquinas e das rochas têm 2048 × 2048, com 128 te
 
 ## Imagens e sons embutidos
 
-Quatro conjuntos ficam prontos em `assets/` porque demorariam para ser feitos na abertura. Um teste acusa quando os dois primeiros ficam diferentes do que o código desenha.
+Cinco conjuntos ficam prontos em `assets/` porque demorariam para ser feitos na abertura. Os testes acusam quando os três primeiros ficam diferentes do que o código desenha.
 
 | Arquivo | O que é | Como refazer |
 | --- | --- | --- |
 | `portraits.png` | um cartão por classe, na ordem de `ShipClass::EVERY` | `cargo test --lib pack_portraits -- --ignored` |
 | `places.jpg` | uma vista por lugar, na ordem de `Place::ALL` | `cargo test --lib pack_places -- --ignored` |
+| `moorings.txt` | suportes que prendem peças soltas ao casco | `cargo test --lib pack_moorings -- --ignored`, antes dos cartões |
 | `planets/` | mapas dos planetas | a origem e as mudanças estão em `LICENSE.txt` |
 | `sounds/` | efeitos sonoros | `scripts/sounds.py PASTA`, com as gravações citadas em `LICENSE.txt` |
 
@@ -138,9 +156,9 @@ Quatro conjuntos ficam prontos em `assets/` porque demorariam para ser feitos na
 2. Desenhe o interior em `sim/yards/`, com `Layout`. `launch` calcula tripulação, motor e tamanho; `guns`, `missiles` e `engines` ajustam o resto. Ligue a função em `drawing`.
 3. Modele o casco em `view/hulls/`, com `Kit`, e ligue a função em `assemble`. Comece pelo que a nave faz: cada uma tem uma silhueta própria.
 4. Dê a ela um lugar no tabuleiro, em `lineage.rs`, e uma lista de munição, em `options`, de `stores.rs`.
-5. Refaça os cartões com `pack_portraits`.
+5. Refaça os suportes com `pack_moorings`, compile de novo e refaça os cartões com `pack_portraits`.
 6. Rode os testes. Eles conferem se cada arma atira sem atravessar o próprio casco, se nada flutua e se o modelo coincide com o volume atingível.
-7. Olhe a nave: `GALLERY=earth:3 cargo test --lib gallery -- --ignored` desenha a linha inteira em `target/gallery`, sem abrir o jogo. A linha 5 mostra os porta-naves e as naves de ataque.
+7. Olhe a nave: `GALLERY=earth:3 cargo test --lib gallery -- --ignored` desenha a linha inteira em `target/gallery`, sem abrir o jogo. A linha 5 mostra os porta-naves e os caças.
 8. Rode o relatório de balanceamento e aumente `PROTOCOL`.
 
 ## Nova arma
@@ -208,7 +226,7 @@ cargo run -- --demo --mode 2 --rate 4 --shot /caminho/b.png 8 --burst 6
 | `--mode` | 0 personalizada, 1 a 8 operações, 20 sobrevivência, 21 carreira, 30 a 34 lições |
 | `--place` | posição em `Place::ALL` |
 | `--ship` | posição em `ShipClass::ALL` |
-| `--preset` | na personalizada: 0 duelo, 1 esquadras, 2 três nações |
+| `--preset` | na personalizada: 0 duelo, 1 esquadras, 2 três nações, 3 e 4 frotas de 16 e de 32 |
 | `--distance` | metros entre os lados |
 | `--rate` | velocidade do tempo |
 | `--page` | página do menu, de 0 (início) a 10 (munição); 7 é jogar com amigos, 8, carreira e 9, a árvore |

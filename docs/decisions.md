@@ -258,7 +258,7 @@ Os efeitos eram só tons e ruído. Agora partem de gravações de domínio públ
 
 O porta-naves chega nos postos VII e VIII porque depende de uma frota em volta. As naves de ataque são naves completas, com a mesma física e as mesmas regras de dano, o que limita a quantidade a 12 por porta-naves.
 
-O capitão dá ordens a duas esquadrilhas, e não a cada nave. Comandar uma por uma tiraria a atenção da própria nave, e uma ordem só para todas impediria atacar e se proteger ao mesmo tempo.
+As ordens normais vão para duas esquadrilhas. Comandar cada caça tiraria a atenção da própria nave, e uma ordem só para todos impediria atacar e se proteger ao mesmo tempo.
 
 Em um duelo sozinho ele perde mais do que ganha, e isso é intencional.
 
@@ -274,6 +274,58 @@ Uma lista igual para todas faria cada nave aceitar qualquer coisa. Cada classe t
 
 O conserto começava na hora, e `N` escolhia só entre quatro categorias. Agora a distância até a peça e a aceleração da nave contam, e o quadro de avarias mostra o que está acontecendo. Sem nenhuma ordem, a tripulação escolhe sozinha o que consertar.
 
-## 2026-12-26: teclas aparecem até serem fechadas
+## 2026-12-26: lista de teclas só quando pedida
 
-O quadro de teclas abria em toda batalha e sumia sozinho depois de 45 segundos. Agora fica na tela até a pessoa fechá-lo com `F1` e não volta nas batalhas seguintes. Um lembrete com a tecla continua no canto superior direito.
+Uma lista curta de teclas abria sozinha na batalha e ocupava um canto da tela. Os treinos já ensinam essas teclas, então ficou apenas a lista completa, em `F1`, com um lembrete pequeno no alto. A opção "Teclas na batalha" saiu das configurações.
+
+## 2026-12-26: um tipo de caça por esquadrilha
+
+A escolha vale para a esquadrilha inteira, porque as ordens normais também valem. Misturar uma bombardeira com interceptadoras faria metade do grupo chegar atrasada.
+
+## 2026-12-26: caças entram e saem pela porta
+
+Eles apareciam já do lado de fora e sumiam perto de qualquer ponto do casco. Agora partem de dentro do hangar e só pousam em frente a uma porta aberta. Um braço os puxa nos últimos metros, porque a porta de uma nave que gira se move rápido demais para o piloto automático acompanhar.
+
+## 2026-12-26: esquadrilhas têm painel próprio
+
+O estado de duas esquadrilhas não cabia em um espaço da barra de armas, e o texto cobria a imagem. A barra ficou só com a seleção, e o resto foi para um painel no canto inferior esquerdo, abaixo do radar.
+
+## 2026-12-26: canhões começam em fogo livre
+
+O modo de defesa ignorava naves ao lado, e quem não conhecia a tecla `R` perdia essa parte do armamento. Em fogo livre os canhões continuam dando prioridade aos mísseis.
+
+## 2026-12-26: poucos avisos de míssil
+
+Com muitos mísseis chegando, os bipes se juntavam e cobriam os outros sons. Agora há um aviso quando a salva aparece e outros espaçados até ela acabar. A quantidade e o tempo ficam na tela.
+
+## 2026-12-26: armas especiais revistas uma a uma
+
+Fenrir, Farbauti, Erríapo, Fornjot e Hipérion tinham armas que não alcançavam a distância em que elas lutam. As quatro primeiras receberam o laser de defesa, e a Hipérion, minas. Em nove naves a arma mudou de lugar, porque o casco tapava o tiro para a frente.
+
+## 2026-12-26: inimigo à esquerda, nossa nave à direita
+
+Os painéis da batalha formam duas colunas da mesma largura. Em cima fica o estado de cada nave e, embaixo, o que serve para agir: radar e esquadrilhas de um lado, o último impacto do outro. O registro de acontecimentos fica sob a nossa nave, porque quase sempre fala dela. O painel do alvo encolheu, já que a imagem conta mais do que os números.
+
+## 2026-12-26: ordens e câmera para um caça só
+
+Uma ordem individual serve para recolher um caça avariado ou deixar um só de guarda sem parar a esquadrilha. A câmera do caça é apenas uma vista: pilotar dois lugares ao mesmo tempo deixaria a nave principal sem comando.
+
+## 2026-12-26: teclas revistas
+
+`Ctrl` passou a descer, porque faz par com `Espaço`, e a potência ficou em `Shift` e `Z`. A pausa tática ganhou `Q`, que se alcança sem tirar a mão do movimento. As teclas `6` e `O` são dos caças. As outras continuaram onde estavam.
+
+## 2026-12-26: peças destruídas ficam visíveis
+
+Um canhão destruído sumia de um quadro para o outro. Agora deixa um toco queimado e um pedaço à deriva. Cada destroço só é criado quando a peça se perde, e há no máximo 60 pedaços soltos ao mesmo tempo, para não pesar em batalhas grandes.
+
+## 2026-12-26: até 64 naves, ou 16 com amigos
+
+Substitui o limite de 16 naves de "até três lados e 16 naves". Ele vinha do que a GTX 1050 desenhava na época, e o gargalo real era outro: cada projétil era comparado com todas as naves e todos os mísseis. Com isso resolvido, 64 naves cabem na placa de referência.
+
+Pela rede o limite continua em 16, porque o estado de cada nave é enviado várias vezes por segundo e precisa caber na conexão de quem hospeda.
+
+Os capitães automáticos passaram a decidir todos sobre o mesmo instante. Antes cada um já via as ordens dos anteriores, o que impedia dividir o trabalho entre núcleos.
+
+## 2026-12-26: nenhuma peça solta
+
+Um teste novo monta cada nave e procura partes que não tocam em nada. Encontrou 152, em 46 naves. Quatro cascos partidos em dois foram corrigidos à mão, e as peças pequenas ganharam suportes calculados. Procurar durante o jogo atrasaria o carregamento, por isso os suportes ficam prontos em um arquivo.

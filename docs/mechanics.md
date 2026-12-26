@@ -40,7 +40,7 @@ Uma batalha tem até três lados e termina quando sobra só um capaz de lutar.
 
 ## Voo
 
-A nave guarda a velocidade que tem. O motor principal só empurra para a frente, então frear exige virar. Cada queima consome Δv, que não volta.
+A nave guarda a velocidade que tem. O motor só empurra para a frente, então frear exige virar. Cada queima consome Δv, que não volta.
 
 - Empuxo normal vai até o limite de cruzeiro da classe (2,3 a 11 g). Com a potência acima de 100%, vai até o limite estrutural, perto do dobro.
 - Acima de 6 g o esforço da tripulação sobe; abaixo, desce. Passando de 100%, pessoas se ferem e o motor é limitado a 2 g quando elas apagam.
@@ -92,7 +92,10 @@ Estados de um módulo: operante, danificado (65% do rendimento), crítico (30%) 
 
 | Módulo perdido | Consequência |
 | --- | --- |
-| Reator | por desgaste, 60% de chance de falha de contenção: 14 s para ejetar com `B` ou a nave explode. Sem reator, restam 150 s de bateria, sem motor principal nem railgun |
+| Reator | por desgaste, 60% de chance de falha de contenção: 14 s para ejetar com `B` ou a nave explode. Sem reator, restam 150 s de bateria, sem motor nem railgun |
+| Motor | a nave perde a parte do empuxo que vinha dele, proporcional ao tamanho da boca. Os outros motores continuam empurrando |
+| Suporte de vida | a cabine não mantém pressão, e a tripulação demora quatro vezes mais para se recuperar do esforço |
+| Railguns, canhões, tubos e armas especiais | cada peça destruída para de atirar; as outras continuam |
 | Paiol | perde os mísseis guardados; quanto mais cheio, maior a chance de explodir a nave |
 | Tanque | vaza Δv |
 | Ponte | sem leme até outro tripulante assumir |
@@ -100,6 +103,12 @@ Estados de um módulo: operante, danificado (65% do rendimento), crítico (30%) 
 | Radiadores | o calor acumula |
 | Controle de avarias | reparos e combate a incêndio mais lentos |
 | Hangar | não lança nem recolhe esquadrilhas; com um dos hangares inteiro, os lançamentos ficam mais lentos |
+
+O teste `whatever_is_destroyed_stops_working` destrói cada tipo de peça e confere que ela parou.
+
+A nave mostra o que perdeu (`src/view/ruins.rs`). Canhões, armas especiais e radiadores são arrancados: no lugar fica um toco queimado, e o resto sai girando. Um motor destruído perde a chama e tem a boca rasgada. A railgun é a única arma que a tripulação conserta, por isso continua no lugar, queimada e com o cano caído, até voltar a funcionar. Peças em estado crítico soltam faíscas.
+
+Partes do casco que não se tocam são ligadas por passarelas (`src/sim/passages.rs`). Quem vai de uma peça a outra passa por dentro dos compartimentos e das passarelas.
 
 Uma nave sai de combate quando explode, quando fica sem tripulação ou quando perde motor, railguns e mísseis.
 
@@ -200,7 +209,9 @@ Setenta e cinco classes trocam um a quatro canhões de defesa por uma arma espec
 | Granizo 122 mm, Enxame 90 mm, Chuvisco 140 mm | uma por nação | Foguetes sem guiagem. O casulo esvazia uma salva inteira de 6, 8 ou 10. |
 | Ouriço, Caravela, Abrolho | uma por nação | Minas. Ficam paradas por até 4 minutos e perseguem o primeiro inimigo que se aproximar. |
 
-Com o alvo perto da mira, a direção de tiro calcula sozinha o ponto futuro. As armas feitas para atacar naves ficam em pedestais altos o bastante para atirar por cima da proa, e um teste confere isso.
+Com a arma especial na mão, um círculo mostra onde ela precisa apontar para acertar o alvo e quantos segundos o tiro leva. O círculo fica amarelo quando o alvo está longe demais, e cinza quando nenhuma peça consegue apontar para lá. Basta olhar perto do alvo ou do círculo para a direção de tiro acertar a mira. A railgun tem um círculo igual.
+
+Cada torre alcança cerca de 105° a partir do seu eixo, e o casco tapa parte disso. A nave rola sozinha para dar ângulo à arma que está na mão. Assim toda arma especial alcança qualquer direção a até 60° da proa, como confere o teste `rolling_is_enough_to_point_any_special_weapon_ahead`. A railgun não alcança o que está atrás da nave. Os canhões de defesa cobrem quase tudo em volta e começam a batalha em fogo livre.
 
 ### Munição
 
@@ -221,19 +232,31 @@ As naves com railgun fixa na proa se viram para atirar; as outras têm torres. N
 
 ## Porta-naves
 
-Cada um leva de 6 a 12 naves de ataque, divididas nas esquadrilhas Alfa e Bravo (`src/sim/hangar.rs`). O capitão decide quem cada esquadrilha ataca ou protege: `5` escolhe a esquadrilha, e um clique manda contra a nave que está na mira. Um clique em uma aliada manda protegê-la. No mapa funciona do mesmo jeito, e `U` chama todas de volta.
+Cada um leva de 6 a 12 caças, divididos nas esquadrilhas Alfa e Bravo (`src/sim/hangar.rs`). O capitão decide quem cada esquadrilha ataca ou protege: `5` escolhe a esquadrilha, e um clique manda contra a nave que está na mira. Um clique em uma aliada manda protegê-la. No mapa funciona do mesmo jeito.
 
-- As naves de ataque seguem as mesmas regras das outras: têm massa, propelente, munição e dois tripulantes.
-- Sem mísseis, com pouco propelente ou avariadas, elas voltam sozinhas. No hangar são rearmadas e consertadas em 14 s, ou mais se estiverem quebradas.
+Com `6`, a ordem vale só para um caça, que passa a segui-la mesmo que a esquadrilha receba outra (`Battle::duty`). Uma ordem à esquadrilha inteira apaga as individuais. `U` recolhe a esquadrilha ou o caça escolhido, e `O` põe a câmera nele. Enquanto isso a nave segue o rumo em que estava e não atira.
+
+- Cada esquadrilha tem um tipo de caça, escolhido na página "Munição". A escolha padrão é Alfa de ataque e Bravo interceptadora. Só entram caças da nação do porta-naves (`Loadout::fits`).
+- Os caças seguem as mesmas regras das outras naves: têm massa, propelente, munição e dois tripulantes.
+- Eles saem e voltam pelas portas do hangar. A até 60 m de uma porta aberta, um braço os puxa para dentro (`Ship::door_near`).
+- Sem munição, com pouco propelente ou avariados, voltam sozinhos. No hangar são rearmados e consertados em 14 s, ou mais se estiverem quebrados. Uma interceptadora continua lutando sem mísseis enquanto tiver munição de canhão.
 - Quando o alvo sai de combate, a esquadrilha passa ao inimigo mais próximo. Se não resta nenhum, volta.
-- Os abates contam para o porta-naves. As naves que estão no hangar se perdem com ele.
-- Um lado que só tem naves de ataque perdeu a batalha.
+- Os abates contam para o porta-naves. Os caças que estão no hangar se perdem com ele.
+- Um lado que só tem caças perdeu a batalha.
 
-| Nave de ataque | Nação | Armas |
-| --- | --- | --- |
-| Petrel | Coalizão | 4 mísseis Brisa, dois casulos de foguetes e um canhão |
-| Harpia | Diretório | 6 mísseis Naja e um canhão |
-| Carrapato | Frente | 4 mísseis Rebite, dois casulos de foguetes e um canhão |
+| Caça | Nação | Papel | Armas |
+| --- | --- | --- | --- |
+| Petrel | Coalizão | ataque | 4 mísseis Brisa, dois casulos de foguetes e um canhão |
+| Andorinha | Coalizão | interceptadora | 2 Brisa e dois canhões |
+| Albatroz | Coalizão | bombardeira | 2 Siroco e um canhão |
+| Harpia | Diretório | ataque | 6 Naja e um canhão |
+| Sílfide | Diretório | interceptadora | 2 Naja e dois canhões |
+| Erínia | Diretório | bombardeira | 2 Surucucu e um canhão |
+| Carrapato | Frente | ataque | 4 Rebite, dois casulos de foguetes e um canhão |
+| Marimbondo | Frente | interceptadora | 2 Rebite e dois canhões |
+| Besouro | Frente | bombardeira | 2 Marreta e um canhão |
+
+As interceptadoras são as mais rápidas e lutam a menos de 1 km. As bombardeiras são lentas e levam os mísseis pesados da nação.
 
 ## Lugares
 
@@ -294,9 +317,9 @@ Mísseis que passam de uma salva de 8, com a nave parada, em média das três na
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Escolta | 4,4 | 1,0 | 0,1 | 0,9 | 0 | 0 | 0 | 0 |
 | Mísseis | 5,6 | 4,7 | 3,5 | 3,9 | 0 | 0,9 | 0,2 | 0 |
-| Linha | 3,8 | 3,3 | 2,0 | 2,1 | 1,8 | 1,4 | 0,3 | 0,8 |
-| Artilharia | 4,7 | 4,0 | 3,2 | 4,8 | 2,4 | 2,4 | 1,0 | 0,3 |
-| Assalto | 5,6 | 4,4 | 4,1 | 2,0 | 2,1 | 1,1 | 2,8 | 1,3 |
+| Linha | 3,8 | 3,3 | 2,0 | 1,5 | 1,8 | 1,4 | 0,3 | 0,8 |
+| Artilharia | 4,7 | 4,0 | 3,2 | 4,8 | 2,4 | 2,4 | 1,0 | 0,2 |
+| Assalto | 5,6 | 4,4 | 4,1 | 1,4 | 2,1 | 1,0 | 2,8 | 1,3 |
 | Porta-naves | | | | | | | 0 | 0 |
 
 O assalto deixa passar mais mísseis porque sai do estaleiro com a fita de tungstênio, feita contra naves.
@@ -305,15 +328,15 @@ Duelos vencidos contra todas as outras naves do mesmo posto, a 14 km:
 
 | Linha | Coalizão | Diretório | Frente | Todas |
 | --- | --- | --- | --- | --- |
-| Escolta | 48% | 54% | 53% | 52% |
-| Mísseis | 38% | 52% | 44% | 45% |
-| Linha | 52% | 43% | 53% | 49% |
-| Artilharia | 45% | 37% | 48% | 43% |
-| Assalto | 62% | 73% | 60% | 65% |
-| Porta-naves | 38% | 36% | 35% | 36% |
-| Todas | 48% | 51% | 51% | |
+| Escolta | 49% | 53% | 53% | 52% |
+| Mísseis | 39% | 49% | 43% | 43% |
+| Linha | 49% | 43% | 52% | 48% |
+| Artilharia | 47% | 40% | 48% | 45% |
+| Assalto | 63% | 74% | 60% | 66% |
+| Porta-naves | 34% | 36% | 40% | 37% |
+| Todas | 49% | 51% | 51% | |
 
-Um duelo dura em média 97 s, e 0,37 nave explode em cada um. Das 126 classes, 104 vencem entre 30% e 70%. Anat (86%), Ozza (83%) e Maat (80%) são as que mais passam dessa faixa, e Afrodite (16%) é a que fica mais abaixo. Artilharia, mísseis pesados e porta-naves dependem de distância e de escolta, que o duelo não dá a eles.
+Um duelo dura em média 98 s, e 0,38 nave explode em cada um. Das 126 classes, 107 vencem entre 30% e 70%. Anat (82%), Ozza (82%) e Maat (81%) são as que mais passam dessa faixa, e Freyja (16%) é a que fica mais abaixo. Artilharia, mísseis pesados e porta-naves dependem de distância e de escolta, que o duelo não dá a eles.
 
 `docs/balance` tem o relatório completo de cada versão. Para medir de novo, depois de mudar um número:
 

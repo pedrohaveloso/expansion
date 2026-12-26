@@ -91,7 +91,9 @@ A ação principal fica no pé da placa. A primeira página destaca um único pr
 
 As telas são desenhadas para as medidas `MENU` e `BATTLE`, em `src/view/settings.rs`. Uma tela nova precisa caber nelas: o jogo reduz a interface para que essas medidas sempre caibam na janela.
 
-Na batalha, o centro e o centro inferior são da nave: nossa nave à esquerda, o alvo e os impactos à direita, objetivo e alertas no alto, voo e armas em uma barra embaixo.
+Na batalha, o centro da tela é da nave. Os painéis ficam em duas colunas da mesma largura (`SIDE`), a `RIM` das bordas. À esquerda, o alvo em cima, o radar e as esquadrilhas embaixo. À direita, a nossa nave com o registro logo abaixo e, no pé, o último impacto. Objetivo e alertas ficam no alto, voo e armas em uma barra embaixo.
+
+O texto dos painéis tem 14 a 18 px. Só a distância do alvo e a velocidade passam disso.
 
 ## Elevation & Depth
 
@@ -110,6 +112,7 @@ Cantos retos e áreas cheias. Contorno só em três casos: nave que já pode ser
 - **Locais** (`src/view/vistas.rs`): vistas pintadas com os mesmos planetas do céu. Também servem de fundo às eras da árvore.
 - **Tabuleiro** (`src/view/tree.rs`): eras em faixas, cartões de 138 px e linhas que passam por trás dos títulos. O caminho até a nave escolhida fica em `pale`.
 - **Espera**: enquanto um modelo carrega, a imagem da nave ocupa o lugar dele, com uma linha em movimento. A nave anterior some na hora.
+- **Esquadrilhas** (`src/view/flights.rs`): só nos porta-naves, no canto inferior esquerdo. Cada linha mostra o modelo do caça, o estado de cada um e a ordem que seguem. O fundo claro marca quem recebe a próxima ordem, a esquadrilha ou um caça. A barra de armas mostra apenas a que está na mão.
 - **Quadro de avarias** (`src/view/damage.rs`): cobre a nave porque foi pedido, e a batalha continua por trás. Pictograma em toda peça, nome nas que têm espaço e uma lista do que está quebrado.
 - **Ficha da nave** (`src/view/sheet.rs`): barras comparam, números detalham, na mesma linha.
 

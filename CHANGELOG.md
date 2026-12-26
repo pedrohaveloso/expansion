@@ -9,16 +9,28 @@ O que muda para quem joga, da versão mais nova para a mais antiga.
 - Locais, operações, linhas de nave, paradas da campanha e sistemas da nave têm imagem ou símbolo.
 - A interface encolhe sozinha em telas menores, sem um painel cobrir o outro.
 - Na batalha, a barra de armas mostra as armas da sua nave, avisos repetidos viram um contador e a tripulação aparece pessoa por pessoa.
-- A primeira batalha mostra as teclas essenciais. `F1` abre a lista completa e, de novo, fecha. Depois disso ela não aparece mais sozinha.
-- Porta-naves: dois por nação, no fim da árvore. Escolha quem as esquadrilhas atacam ou protegem com `5` e um clique, na batalha ou no mapa.
+- `F1` abre e fecha a lista de teclas. Ela não aparece mais sozinha.
+- Teclas novas: `Ctrl` desce, `Z` diminui a potência e `Q` faz a pausa tática. `Enter` continua pausando.
+- A interface da batalha mudou de lugar. O inimigo fica à esquerda, em um painel menor, e a sua nave à direita, com o registro do que aconteceu logo abaixo.
+- Porta-naves: dois por nação, no fim da árvore. Com `5` e um clique, na batalha ou no mapa, você escolhe quem as esquadrilhas atacam ou protegem.
+- Em "Munição", cada esquadrilha recebe um tipo de caça: ataque, interceptadora ou bombardeira. São nove modelos, três por nação.
+- `6` escolhe um caça para receber ordens sozinho, `U` o recolhe e `O` mostra a batalha pela câmera dele.
+- Um painel mostra o combustível de cada caça, a ordem que ele segue e a distância até o alvo.
+- A batalha personalizada aceita até 64 naves, com opções prontas de 16 contra 16 e 32 contra 32. Com amigos o limite continua em 16.
+- Batalhas grandes ficaram bem mais leves, tanto na simulação quanto no desenho.
+- Propulsores, torres e lâmpadas que flutuavam ao lado de 46 naves agora estão presos ao casco.
 - Armas novas em 75 naves: lasers que queimam mísseis, obuseiros, foguetes e minas, com a tecla `4`.
-- Munição: escolha quais mísseis e projéteis cada nave leva. Na batalha, aperte de novo a tecla da arma para trocar.
-- Árvore de tecnologia refeita, com eras, anos e a história de cada nave. As que você já tinha continuam suas.
-- Quadro de avarias em `N`: veja o nome de cada peça, quem está consertando e quanto falta, e clique no que deve vir primeiro.
-- Os engenheiros agora andam pela nave até a avaria.
+- Você escolhe quais mísseis e projéteis cada nave leva, na página "Munição". Na batalha, apertar de novo a tecla da arma troca o que ela dispara.
+- A árvore de tecnologia foi refeita e agora mostra eras, anos e a história de cada nave. As naves que você já tinha continuam suas.
+- Um círculo mostra onde mirar os obuseiros e os foguetes e avisa quando o alvo está longe ou fora do ângulo. A nave rola sozinha para a arma alcançar o alvo.
+- Os canhões de defesa começam a batalha em fogo livre.
+- `N` abre o quadro de avarias, com o nome de cada peça, quem está consertando e quanto falta. Clique no que deve vir primeiro.
+- Os engenheiros agora andam por dentro da nave até a avaria.
+- Peças destruídas deixam marca. Canhões e radiadores são arrancados e saem girando pelo espaço, a boca dos motores se rasga e a railgun fica queimada até a tripulação consertá-la.
+- Perder o suporte de vida agora tira a pressão da cabine e deixa a tripulação cansada por mais tempo.
 - Terra, Lua, Marte, Vênus, Júpiter, Saturno e Netuno usam mapas reais.
-- Sons novos, feitos de gravações, para todas as armas e impactos.
-- Naves grandes levam mais iscas: um couraçado passou de 11 para 32.
+- Os sons das armas e dos impactos agora partem de gravações. Os propulsores laterais ficaram mais baixos, e uma salva de mísseis toca um aviso só, repetido de tempos em tempos.
+- Naves grandes levam mais iscas. Um couraçado, que tinha 11, agora tem 32.
 - A árvore abre na hora, e a nave escolhida mostra uma imagem enquanto o modelo carrega.
 - Todas as páginas do menu têm a mesma margem e o botão de voltar no mesmo lugar.
 - Se o jogo não conseguir ler um salvamento, ele guarda o arquivo antigo na mesma pasta em vez de gravar por cima.
