@@ -5,6 +5,7 @@ src/
   main.rs        opções de linha de comando
   campaign.rs    regras da campanha e formato do salvamento
   store.rs       leitura e gravação de arquivos JSON
+  update.rs      consulta, confere e instala versões novas
   net/           partidas pela rede
     link.rs      conexão, código da sala e envio de bytes, em thread própria
     wire.rs      mensagens e versão do protocolo
@@ -26,6 +27,7 @@ src/
   view/          tudo que aparece ou faz som
     game.rs      ponte entre a simulação e a tela, modos, início de batalha
     session.rs   pausa, tempo e relatório
+    update.rs    tela que cobre o menu durante uma atualização
     online.rs    sala, convites e ligação entre a rede e a batalha
     menu.rs      páginas do menu
     campaign.rs  mapa, porto e sinais
@@ -106,3 +108,11 @@ Texturas e sons são gerados antes do primeiro quadro. Os modelos das naves são
 ## Salvamento
 
 `store.rs` grava JSON no diretório de dados do usuário, em um arquivo temporário que depois é renomeado. Preferências e recordes completam campos ausentes com o valor padrão. A campanha tem número de versão: um salvamento incompatível é ignorado, então aumente `VERSION` em `campaign.rs` ao mudar o formato ou o número de módulos de uma classe.
+
+## Publicação e atualização
+
+`scripts/publish.sh` compila para os dois sistemas com `EXPANSION_OFFICIAL=1`, comprime os executáveis com zstd e chama `examples/release.rs`, que escreve `update.bin`: 64 bytes de assinatura e depois a versão, o tamanho e o hash de cada pacote. Tudo sobe como rascunho para `expansion-releases` e só então fica visível.
+
+No jogo, `update.rs` roda em uma thread própria: baixa `update.bin` da última versão, confere a assinatura com a chave pública embutida, compara as versões, baixa o pacote do sistema, confere o hash, renomeia o executável atual para `.old` e grava o novo no lugar. `view/update.rs` mostra o andamento e reabre o jogo, que apaga o `.old` na abertura seguinte.
+
+Compilações comuns não se atualizam. Para ensaiar sem publicar, aponte `EXPANSION_RELEASES` para um servidor local com os mesmos caminhos do GitHub (`latest/download/update.bin` e `download/v…/…`).

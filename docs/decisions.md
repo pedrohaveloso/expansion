@@ -133,3 +133,23 @@ O código leva a identidade da sala e o servidor de encontro, sem o IP. Só há 
 ## 2026-12-25: nomes novos para nações, classes e naves
 
 O usuário achou os nomes pouco militares e sem ligação com as nações. As nações passaram a se chamar Coalizão Terrestre, Diretório de Vênus e Frente Livre de Saturno. Cada uma tem um tema para as classes (estreitos e oceanos, relevo de Vênus, luas de Saturno) e um prefixo para as naves. As entradas anteriores deste arquivo usam os nomes antigos.
+
+## 2026-12-25: o jogo se chama Expansion
+
+O nome anterior, Cold Vector, aparece só em mensagens antigas de commit. Mudaram também o executável, a pasta de dados e o ícone.
+
+## 2026-12-25: atualização automática e obrigatória
+
+O jogo compilado foi para amigos no Windows, e reenviar o arquivo a cada mudança não era prático. Agora ele consulta a última versão ao abrir, baixa, confere e troca o próprio executável. É obrigatória quando há internet, porque uma partida online exige que todos tenham a mesma versão. Se a consulta falhar, o jogo abre como está; se o download falhar, a pessoa escolhe entre tentar de novo e jogar.
+
+Um programa separado para atualizar foi descartado: seria mais um arquivo para enviar, e o jogo consegue fazer isso sozinho, porque o Windows deixa renomear um executável aberto.
+
+## 2026-12-25: versões assinadas
+
+Quem conseguisse trocar os arquivos publicados poderia rodar qualquer coisa no computador dos jogadores. Por isso cada versão leva uma assinatura Ed25519, feita com uma chave que nunca sai do computador do autor, e o jogo recusa o que não confere. A assinatura cobre o número da versão e o hash de cada arquivo.
+
+`reqwest`, `rustls`, `blake3` e `ruzstd` viraram dependências diretas, mas já vinham com a iroh e o Bevy.
+
+## 2026-12-25: dois repositórios públicos
+
+O código fica em `expansion` e o jogo compilado em `expansion-releases`, para que baixar o jogo não dependa de clonar nada e o histórico do código não carregue arquivos grandes. Um repositório privado exigiria uma senha dentro do executável.

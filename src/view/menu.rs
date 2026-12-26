@@ -413,6 +413,8 @@ fn spawn_home(page: &mut ChildSpawnerCommands, f: &Fonts, journey: &Journey, rec
             exit.write(AppExit::Success);
         }),
     ));
+    let version = crate::update::current_version();
+    page.spawn(f.text(&format!("Versão {version}"), 12.0, DIM));
 }
 
 fn goto(target: Page) -> impl Bundle {

@@ -627,12 +627,12 @@ impl Visit {
                 .is_some_and(|table| table.battle == number)
         };
         match message {
-            ToGuest::WrongVersion { protocol } if protocol > PROTOCOL => {
-                Heard::Trouble("O anfitrião tem uma versão mais nova do jogo. Atualize a sua.")
-            }
-            ToGuest::WrongVersion { .. } => {
-                Heard::Trouble("O anfitrião tem uma versão mais antiga do jogo.")
-            }
+            ToGuest::WrongVersion { protocol } if protocol > PROTOCOL => Heard::Trouble(
+                "O anfitrião tem uma versão mais nova. Feche e abra o jogo para atualizar.",
+            ),
+            ToGuest::WrongVersion { .. } => Heard::Trouble(
+                "O anfitrião tem uma versão antiga. Peça para fechar e abrir o jogo.",
+            ),
             ToGuest::Lobby(lobby) => {
                 self.lobby = Some(lobby);
                 Heard::Nothing

@@ -24,6 +24,7 @@ mod ships;
 mod textures;
 mod tour;
 mod ui;
+mod update;
 mod world;
 mod wrecks;
 
@@ -162,7 +163,7 @@ pub fn run(options: Options) -> AppExit {
         hud::HudPlugin,
         hitcam::HitCamPlugin,
         (menu::MenuPlugin, online::OnlinePlugin),
-        audio::SoundPlugin,
+        (audio::SoundPlugin, update::UpdatePlugin),
     ))
     .add_systems(Update, step_battle.run_if(in_state(Screen::Battle)))
     .add_systems(
