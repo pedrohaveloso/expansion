@@ -359,7 +359,7 @@ pub(super) fn polydeuces(y: &mut Kit) {
     // The weld: one box beam, one lattice, and a walkway somebody lit.
     container(y, v(0.0, 0.0, -10.0), v(8.0, 2.4, 3.4));
     for z in [6.0f32, 24.0] {
-        y.girder(v(-6.4, 0.0, z), v(6.4, 0.0, z), 1.3, p.accent);
+        y.girder(v(-8.6, 0.0, z), v(8.6, 0.0, z), 1.3, p.accent);
     }
     y.pipe(v(-6.0, 1.0, -28.0), v(6.0, 1.0, -28.0), 1.0, p.second);
     y.ports(v(0.0, 1.0, -29.05), Vec3::NEG_Z, 7);
@@ -1160,6 +1160,8 @@ pub(super) fn erriapus(y: &mut Kit) {
     cab(y, v(0.0, 5.4, -28.0), v(6.0, 2.9, 6.0));
     container(y, v(0.0, -5.0, -9.0), v(6.8, 2.5, 7.0));
     container(y, v(0.0, -5.0, 5.0), v(6.8, 2.5, 6.6));
+    // Neck between the deck and the engine room.
+    y.block(v(0.0, 0.0, 17.8), v(7.6, 2.0, 2.6), p.dark);
     engine(y, v(0.0, 0.0, 30.0), v(9.4, 6.4, 12.0));
     y.lamps(15.4, 1.6, -36.0);
     y.flag(9.6, 1.0, 29.0, 3.4);
@@ -1529,6 +1531,7 @@ pub(super) fn skoll(y: &mut Kit) {
     }
     y.block(v(0.0, 0.0, -28.4), v(8.0, 7.6, 1.6), p.second);
     cab(y, v(0.0, 0.0, -11.0), v(6.4, 6.0, 16.0));
+    spine(y, O, [3.0, 13.0], 3.6);
     faceted(y, v(0.0, 0.0, 24.0), v(8.4, 8.4, 13.0));
     y.lamps(8.4, 5.0, -28.4);
     y.flag(6.55, 0.4, -2.0, 3.0);

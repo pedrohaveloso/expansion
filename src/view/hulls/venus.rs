@@ -652,6 +652,10 @@ pub(super) fn latona(y: &mut Kit) {
             [33.0, 9.0, 5.6],
         ],
     );
+    // Clamps that hold the barrel between the prows.
+    for z in [-51.6f32, -34.8, -18.0] {
+        y.block(v(0.0, 0.0, z), v(5.2, 0.7, 0.8), p.metal);
+    }
     y.visor(v(0.0, 4.6, -1.6), v(3.0, 0.6, 1.2));
     shroud(y, O, [31.0, 57.0], 8.6, 7.0);
     y.plates(

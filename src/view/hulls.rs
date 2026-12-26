@@ -5,6 +5,7 @@ pub mod arsenal;
 mod decks;
 mod earth;
 mod kit;
+mod mooring;
 mod saturn;
 mod venus;
 mod yards;
@@ -15,6 +16,7 @@ use crate::sim::math::Box3;
 use crate::sim::spec::{Faction, HullVolume, ModuleKind, ShipClass, ShipSpec, spec};
 use bevy::prelude::*;
 use kit::Kit;
+use mooring::moor;
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 use std::sync::Arc;
 
@@ -149,6 +151,11 @@ pub fn model(class: ShipClass) -> ShipModel {
 
 /// Geometry only; `model` adds the slower occlusion pass.
 pub fn assemble(class: ShipClass) -> ShipModel {
+    assemble_with(class, true)
+}
+
+/// The same with or without the arms that hold loose parts.
+fn assemble_with(class: ShipClass, moored: bool) -> ShipModel {
     let ship = spec(class);
     let paint = colors(ship.faction);
     let mut kit = Kit::new(ship, &paint);
@@ -264,11 +271,11 @@ pub fn assemble(class: ShipClass) -> ShipModel {
         ShipClass::Albatross => decks::albatross(&mut kit),
         ShipClass::Erinys => decks::erinys(&mut kit),
         ShipClass::Beetle => decks::beetle(&mut kit),
-        _ => return finish(ship, &paint, classic(class, ship, &paint)),
+        _ => return finish((class, moored), ship, &paint, classic(class, ship, &paint)),
     }
     let mut sections = [Section::new(), Section::new(), Section::new()];
     let flags = kit.done(&mut sections);
-    finish(ship, &paint, (sections, flags))
+    finish((class, moored), ship, &paint, (sections, flags))
 }
 
 /// Classes drawn before the yards shared their tools.
@@ -304,7 +311,12 @@ fn classic(class: ShipClass, ship: &ShipSpec, paint: &Colors) -> ([Section; 3], 
 }
 
 /// Bells, turrets' seats and the other parts every ship has.
-fn finish(ship: &ShipSpec, paint: &Colors, hull: ([Section; 3], Vec<Flag>)) -> ShipModel {
+fn finish(
+    (class, moored): (ShipClass, bool),
+    ship: &ShipSpec,
+    paint: &Colors,
+    hull: ([Section; 3], Vec<Flag>),
+) -> ShipModel {
     let (mut sections, flags) = hull;
     let mut nozzles = Vec::new();
     for module in ship.modules_of(ModuleKind::Drive) {
@@ -344,6 +356,10 @@ fn finish(ship: &ShipSpec, paint: &Colors, hull: ([Section; 3], Vec<Flag>)) -> S
     gangways(ship, paint, &mut sections[1]);
     barbettes(ship, paint, &mut sections[1]);
     fittings(ship, paint, &mut sections);
+    let third = ship.length as f32 / 6.0;
+    if moored {
+        moor(class, &mut sections, paint, [-third, third]);
+    }
     let [bow, middle, stern] = &sections;
     let solid = [bow, middle, stern].map(|section| [&section.hull, &section.machinery]);
     let surface = Arc::new(Bvh::build(solid.into_iter().flatten()));
@@ -353,6 +369,14 @@ fn finish(ship: &ShipSpec, paint: &Colors, hull: ([Section; 3], Vec<Flag>)) -> S
         nozzles,
         surface,
     }
+}
+
+#[cfg(test)]
+/// Radiators, which are drawn apart because they fold and glow.
+fn panels(ship: &ShipSpec) -> Vec<Box3> {
+    ship.modules_of(ModuleKind::Radiator)
+        .map(|index| ship.modules[index].shape)
+        .collect()
 }
 
 /// Pressurised tubes between the parts of a hull that stand apart, with a collar on each end.
@@ -2156,6 +2180,7 @@ impl Builder {
 
 #[cfg(test)]
 mod tests {
+    use super::mooring::adrift;
     use super::*;
 
     /// Weapons that stand too high or too deep in the plating, for every class.
@@ -2200,6 +2225,68 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Run it after changing a model: `cargo test --lib pack_moorings -- --ignored`.
+    #[test]
+    #[ignore = "writes assets/moorings.txt"]
+    fn pack_moorings() {
+        let jobs: Vec<_> = ShipClass::EVERY
+            .into_iter()
+            .map(|class| {
+                std::thread::spawn(move || {
+                    let ship = spec(class);
+                    let third = ship.length as f32 / 6.0;
+                    let mut sections = assemble_with(class, false).sections;
+                    let paint = colors(ship.faction);
+                    let bounds = [-third, third];
+                    mooring::plan(class, &mut sections, &panels(ship), &paint, bounds)
+                })
+            })
+            .collect();
+        let mut file = String::new();
+        for job in jobs {
+            for line in job.join().expect("drawn") {
+                file.push_str(&line);
+                file.push('\n');
+            }
+        }
+        std::fs::write("assets/moorings.txt", file).expect("written");
+    }
+
+    #[test]
+    fn nothing_floats_beside_a_ship() {
+        let threads = std::thread::available_parallelism().map_or(4, usize::from);
+        let mut found: Vec<String> = std::thread::scope(|scope| {
+            let jobs: Vec<_> = (0..threads)
+                .map(|turn| {
+                    scope.spawn(move || {
+                        let mut lines = Vec::new();
+                        for class in ShipClass::EVERY.into_iter().skip(turn).step_by(threads) {
+                            let model = assemble(class);
+                            for piece in adrift(&model.sections, &panels(spec(class))) {
+                                let gap = piece.from.distance(piece.to);
+                                lines.push(format!(
+                                    "{class:?}: {} cells at {:.1}, {gap:.1} m away",
+                                    piece.size, piece.from
+                                ));
+                            }
+                        }
+                        lines
+                    })
+                })
+                .collect();
+            jobs.into_iter()
+                .flat_map(|job| job.join().expect("drawn"))
+                .collect()
+        });
+        found.sort();
+        assert!(
+            found.is_empty(),
+            "run pack_moorings, {} loose:\n{}",
+            found.len(),
+            found.join("\n")
+        );
     }
 
     #[test]
