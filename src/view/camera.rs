@@ -96,6 +96,8 @@ pub struct Helm {
     since_w: f32,
     /// The list of every key is open.
     pub help: bool,
+    /// A camera on its own, for whoever has no ship left.
+    pub drone: Option<Drone>,
     /// Last instruction given to the squadron.
     pub order: Order,
 }
@@ -120,9 +122,19 @@ impl Default for Helm {
             aside: None,
             since_w: f32::INFINITY,
             help: false,
+            drone: None,
             order: Order::Free,
         }
     }
+}
+
+/// Camera that flies freely over the battlefield.
+#[derive(Debug, Clone, Copy)]
+pub struct Drone {
+    pub pos: DVec3,
+    vel: DVec3,
+    /// Speed with a key held, m/s; the wheel changes it.
+    pub pace: f64,
 }
 
 impl Helm {
@@ -343,6 +355,8 @@ fn look(
     let wheel = scroll.delta.y.clamp(-3.0, 3.0);
     if helm.zoom {
         helm.magnification = (helm.magnification * 1.15f32.powf(wheel)).clamp(3.0, 40.0);
+    } else if let Some(drone) = &mut helm.drone {
+        drone.pace = (drone.pace * 1.25f64.powf(f64::from(wheel))).clamp(20.0, 8_000.0);
     } else {
         helm.distance = (helm.distance * 0.87f32.powf(wheel)).clamp(1.25, 400.0);
     }
@@ -371,9 +385,7 @@ fn command(
     }
     if game.is_out() {
         // Nothing to command, but the battle may go on without us.
-        if keys.just_pressed(KeyCode::Tab) {
-            game.watch_next();
-        }
+        spectate(&keys, time.delta_secs_f64(), game, &mut helm);
         return;
     }
     if keys.just_pressed(KeyCode::KeyP) {
@@ -541,6 +553,43 @@ fn command(
             game.battle.order_wing(game.player, order);
         }
     }
+}
+
+/// Following the others after losing our ship, or flying among them with a camera of our own.
+fn spectate(keys: &ButtonInput<KeyCode>, dt: f64, game: &mut Game, helm: &mut Helm) {
+    if keys.just_pressed(KeyCode::Tab) {
+        // From the free camera it goes back to the ship it left before moving to another.
+        if helm.drone.take().is_none() {
+            game.watch_next();
+        }
+    }
+    if keys.just_pressed(KeyCode::KeyC) && helm.drone.take().is_none() {
+        let ship = game.watched();
+        let place = game.position(ship) + helm.behind(ship.spec.length as f32).as_dvec3();
+        helm.drone = Some(Drone {
+            pos: place,
+            vel: ship.vel,
+            pace: 400.0,
+        });
+    }
+    let (look, up) = (helm.look, helm.up);
+    let Some(drone) = &mut helm.drone else {
+        return;
+    };
+    let axis = |plus: KeyCode, minus: KeyCode| {
+        f32::from(i8::from(keys.pressed(plus)) - i8::from(keys.pressed(minus)))
+    };
+    let way = look * axis(KeyCode::KeyW, KeyCode::KeyS)
+        + look.cross(up) * axis(KeyCode::KeyD, KeyCode::KeyA)
+        + up * axis(KeyCode::Space, KeyCode::ControlLeft);
+    let haste = if keys.pressed(KeyCode::ShiftLeft) {
+        4.0
+    } else {
+        1.0
+    };
+    let wanted = way.normalize_or_zero().as_dvec3() * drone.pace * haste;
+    drone.vel = drone.vel.lerp(wanted, 1.0 - (-dt * 5.0).exp());
+    drone.pos += drone.vel * dt;
 }
 
 fn set_power(keys: &ButtonInput<KeyCode>, dt: f64, helm: &mut Helm) {
@@ -900,6 +949,18 @@ pub fn follow(
         rattle(71.0, 57.0) * 0.007,
         rattle(47.0, 91.0) * 0.004,
     );
+    if let Some(drone) = helm.drone.filter(|_| game.is_out()) {
+        *transform =
+            Transform::from_translation(game.place(drone.pos)).looking_to(helm.look, helm.up);
+        if let Projection::Perspective(lens) = &mut *projection {
+            lens.fov = if helm.zoom {
+                WIDE_FOV / helm.magnification
+            } else {
+                WIDE_FOV
+            };
+        }
+        return;
+    }
     let length = me.spec.length as f32;
     let (position, fov) = if helm.zoom {
         // Gunsight: sit just ahead of the hull so it never blocks the view.
@@ -952,8 +1013,9 @@ fn center_backdrop(
     }
 }
 
-/// Events worth a line in the log or a sound, filtered to what the crew would notice.
-pub fn concerns_player(game: &Game, event: &Event) -> bool {
+/// Events worth a line in the log or a sound, filtered to what the crew of a ship would
+/// notice. A camera without a ship only notices what happens close to it.
+pub fn concerns(ours: Option<ShipId>, place: DVec3, event: &Event) -> bool {
     match event {
         Event::RailFired { ship, .. }
         | Event::TorpedoLaunched { ship, .. }
@@ -971,11 +1033,11 @@ pub fn concerns_player(game: &Game, event: &Event) -> bool {
         | Event::CraftLaunched { ship, .. }
         | Event::CraftLanded { ship, .. }
         | Event::Defeated { ship, .. }
-        | Event::ShipDestroyed { ship, .. } => *ship == game.player,
+        | Event::ShipDestroyed { ship, .. } => ours == Some(*ship),
         Event::Reinforcements { .. } | Event::Wave { .. } => true,
         Event::TorpedoKilled { pos, .. }
         | Event::RockHit { pos, .. }
-        | Event::Detonation { pos, .. } => pos.distance(game.me().pos) < 3000.0,
+        | Event::Detonation { pos, .. } => pos.distance(place) < 3000.0,
     }
 }
 
@@ -1125,6 +1187,38 @@ mod tests {
             session.me().forward().dot(DVec3::X) > 0.5,
             "turned with the view"
         );
+    }
+
+    #[test]
+    fn without_a_ship_the_camera_follows_others_or_flies_alone() {
+        let mut session = Session::new(ShipClass::Gibraltar);
+        {
+            let battle = &mut session.0.resource_mut::<Game>().battle;
+            battle.add_ship(
+                ShipClass::Bering,
+                "Aliada".into(),
+                0,
+                DVec3::X * 900.0,
+                None,
+            );
+            let mut events = Vec::new();
+            battle.ships[0].blow_up(crate::sim::Loss::Magazine, &mut events);
+        }
+        session.hold(&[KeyCode::Tab], DT);
+        assert_eq!(session.0.resource::<Game>().subject().name, "Aliada");
+        assert!(session.0.resource::<Helm>().drone.is_none());
+        // Off the ship, and forward for as long as the key is down.
+        session.look_along(Vec3::Y);
+        session.hold(&[KeyCode::KeyC], DT);
+        let start = session.0.resource::<Helm>().drone.expect("flying").pos;
+        session.hold(&[KeyCode::KeyW], 2.0);
+        let flown = session.0.resource::<Helm>().drone.expect("flying").pos - start;
+        assert!(flown.y > 300.0 && flown.y > flown.x.abs(), "flew {flown}");
+        // The keys of the lost ship do nothing to anybody else.
+        assert_eq!(session.0.resource::<Game>().subject().name, "Aliada");
+        session.hold(&[KeyCode::Tab], DT);
+        assert!(session.0.resource::<Helm>().drone.is_none());
+        assert_eq!(session.0.resource::<Game>().subject().name, "Aliada");
     }
 
     fn deck() -> Session {

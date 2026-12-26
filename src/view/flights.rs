@@ -64,6 +64,7 @@ pub fn spawn(side: &mut ChildSpawnerCommands, f: &Style, battle: &Battle, me: &S
         return;
     };
     side.spawn((
+        super::hud::Commanding,
         Node {
             width: px(SIDE),
             padding: UiRect::all(px(4)),

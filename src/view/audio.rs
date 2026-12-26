@@ -2,15 +2,16 @@
 //! launches, impacts, the drive, alarms. The effects are recordings mixed by
 //! `scripts/sounds.py`; the music and the warnings are computed here.
 
-use super::camera::concerns_player;
+use super::camera::{Helm, concerns};
 use super::game::{Game, Screen, step_battle};
 use super::noise::hash;
 use super::settings::Settings;
-use crate::sim::Event;
 use crate::sim::arms::Method;
 use crate::sim::damage::Weapon;
 use crate::sim::ship::Core;
+use crate::sim::{Event, ShipId};
 use bevy::audio::{AudioSource, PlaybackMode, Volume};
+use bevy::math::DVec3;
 use bevy::prelude::*;
 use bevy::ui_widgets::Activate;
 use std::f32::consts::TAU;
@@ -390,10 +391,19 @@ fn start_loops(mut commands: Commands, sounds: Res<Sounds>) {
     }
 }
 
+/// The ship whose hull carries the sound, and where it is heard from.
+fn ear(game: &Game, helm: &Helm) -> (Option<ShipId>, DVec3) {
+    match helm.drone.filter(|_| game.is_out()) {
+        Some(drone) => (None, drone.pos),
+        None => (Some(game.watched().id), game.watched().pos),
+    }
+}
+
 fn play_events(
     mut commands: Commands,
     time: Res<Time>,
     game: Res<Game>,
+    helm: Res<Helm>,
     settings: Res<Settings>,
     sounds: Res<Sounds>,
     mut cues: ResMut<Cues>,
@@ -429,12 +439,13 @@ fn play_events(
         }
     };
     let effects = &sounds.effects;
+    let (heard, place) = ear(&game, &helm);
     let mut news = false;
     let (mut blow, mut blast) = (0.0f32, 0.0f32);
     for event in game
         .events
         .iter()
-        .filter(|event| concerns_player(&game, event))
+        .filter(|event| concerns(heard, place, event))
     {
         match event {
             Event::RailFired { .. } => play(&effects.rail, 0.8),
@@ -464,7 +475,7 @@ fn play_events(
                     }
                 }
             },
-            Event::Detonation { pos, .. } if pos.distance(game.me().pos) < 400.0 => {
+            Event::Detonation { pos, .. } if pos.distance(place) < 400.0 => {
                 blast = blast.max(0.6);
             }
             Event::ShipDestroyed { .. } => blast = 1.0,
@@ -496,7 +507,9 @@ fn play_events(
     if news {
         start(&sounds.warning, 0.5, 1.0);
     }
-    let me = game.me();
+    let Some(me) = heard.map(|id| game.battle.ship(id)) else {
+        return;
+    };
     if me.destroyed {
         return;
     }
@@ -504,7 +517,7 @@ fn play_events(
         start(&sounds.alarm, 0.6, 1.0);
         cues.alarm = 1.0;
     }
-    let threats = game.battle.inbound(game.player);
+    let threats = game.battle.inbound(me.id);
     let first = threats.first().map(|(_, impact)| *impact as f32);
     if let Some(volume) = cues.warn(first) {
         start(&sounds.warning, volume, 1.0);
@@ -530,12 +543,15 @@ impl Cues {
 
 fn mix_loops(
     game: Res<Game>,
+    helm: Res<Helm>,
     settings: Res<Settings>,
     time: Res<Time>,
     mut loops: Query<(&Loop, &mut AudioSink)>,
 ) {
-    let me = game.me();
-    let quiet = game.paused || me.destroyed;
+    let (heard, _) = ear(&game, &helm);
+    let me = game.battle.ship(heard.unwrap_or(game.player));
+    // Sound travels through a hull. A camera adrift has none.
+    let quiet = game.paused || heard.is_none() || me.destroyed;
     for (kind, mut sink) in &mut loops {
         let wanted = match kind {
             _ if quiet => 0.0,

@@ -1,7 +1,7 @@
 //! Battle interface: markers over the world, ship status, weapons, target and event log.
 
 use super::camera::{
-    Assist, Helm, MainCamera, TELESCOPE_SIZE, TelescopeImage, Trigger, concerns_player, has,
+    Assist, Helm, MainCamera, TELESCOPE_SIZE, TelescopeImage, Trigger, concerns, has,
 };
 use super::chart::{Chart, trip};
 use super::damage::{self, state_color};
@@ -70,7 +70,6 @@ enum Readout {
     Closing,
     Aim,
     Verdict,
-    VerdictDetail,
 }
 
 /// Plate that shows only while its reading has something to say.
@@ -199,6 +198,10 @@ enum HelpPanel {
 
 #[derive(Component)]
 struct TelescopePanel;
+
+/// Panels that only make sense with a ship to command.
+#[derive(Component)]
+pub struct Commanding;
 
 struct Note {
     glyph: Glyph,
@@ -550,29 +553,30 @@ fn gauge(parent: &mut ChildSpawnerCommands, f: &Style, glyph: Glyph, name: &str,
 }
 
 fn spawn_status(side: &mut ChildSpawnerCommands, f: &Style, me: &Ship) {
-    side.spawn(panel(Node::default())).with_children(|column| {
-        column.spawn(row(8.0)).with_children(|name| {
-            name.spawn(f.bold(&me.name, 18.0, TEXT));
-            name.spawn(f.text(me.spec.name, 15.0, DIM));
-        });
-        damage::spawn_plan(column, f, me, damage::SMALL);
-        damage::spawn_crew(column, f, me);
-        column
-            .spawn(Node {
-                width: px(SIDE_INNER),
-                flex_wrap: FlexWrap::Wrap,
-                column_gap: px(16),
-                row_gap: px(10),
-                margin: UiRect::top(px(4)),
-                ..default()
-            })
-            .with_children(|grid| {
-                gauge(grid, f, Glyph::Heat, "Calor", Gauge::Heat);
-                gauge(grid, f, Glyph::Fuel, "Δv", Gauge::DeltaV);
-                gauge(grid, f, Glyph::Strain, "Esforço", Gauge::Strain);
-                gauge(grid, f, Glyph::Pressure, "Pressão", Gauge::Pressure);
+    side.spawn((Commanding, panel(Node::default())))
+        .with_children(|column| {
+            column.spawn(row(8.0)).with_children(|name| {
+                name.spawn(f.bold(&me.name, 18.0, TEXT));
+                name.spawn(f.text(me.spec.name, 15.0, DIM));
             });
-    });
+            damage::spawn_plan(column, f, me, damage::SMALL);
+            damage::spawn_crew(column, f, me);
+            column
+                .spawn(Node {
+                    width: px(SIDE_INNER),
+                    flex_wrap: FlexWrap::Wrap,
+                    column_gap: px(16),
+                    row_gap: px(10),
+                    margin: UiRect::top(px(4)),
+                    ..default()
+                })
+                .with_children(|grid| {
+                    gauge(grid, f, Glyph::Heat, "Calor", Gauge::Heat);
+                    gauge(grid, f, Glyph::Fuel, "Δv", Gauge::DeltaV);
+                    gauge(grid, f, Glyph::Strain, "Esforço", Gauge::Strain);
+                    gauge(grid, f, Glyph::Pressure, "Pressão", Gauge::Pressure);
+                });
+        });
 }
 
 /// Height of the weapon bar.
@@ -611,10 +615,13 @@ fn spawn_weapons(root: &mut ChildSpawnerCommands, f: &Style, me: &Ship) {
         column.spawn(framed(f, Readout::ChartHint, 18.0, WARN));
         column.spawn(framed(f, Readout::Assist, 18.0, GOOD));
         column
-            .spawn(Node {
-                column_gap: px(8),
-                ..default()
-            })
+            .spawn((
+                Commanding,
+                Node {
+                    column_gap: px(8),
+                    ..default()
+                },
+            ))
             .with_children(|bar| {
                 spawn_flight(bar, f);
                 for item in Item::ALL {
@@ -1167,7 +1174,7 @@ const EVERY_KEY: [(&str, &[(&str, &str)]); 4] = [
             ("X", "parar"),
             ("Shift Z", "mais ou menos potência"),
             ("A D Espaço Ctrl", "propulsores laterais"),
-            ("C", "olhar sem mudar o rumo"),
+            ("C", "olhar sem mudar o rumo; sem nave, câmera livre"),
             ("E", "ir até o que está na mira"),
             ("Y", "igualar velocidade com o alvo"),
             ("J", "recuar da batalha"),
@@ -1306,7 +1313,6 @@ fn spawn_notice(root: &mut ChildSpawnerCommands, f: &Style) {
     })
     .with_children(|column| {
         column.spawn((f.title("", 84.0, TEXT), Readout::Verdict));
-        column.spawn(framed(f, Readout::VerdictDetail, 20.0, TEXT));
     });
 }
 
@@ -1346,7 +1352,8 @@ fn write_log(
     /// Seconds a line stays, the last of them fading.
     const STAY: f32 = 12.0;
     for event in &game.events {
-        let mine = concerns_player(&game, event);
+        let subject = game.subject();
+        let mine = concerns(Some(subject.id), subject.pos, event);
         if !mine && is_noise(&game, event) {
             continue;
         }
@@ -1428,39 +1435,43 @@ fn is_noise(game: &Game, event: &Event) -> bool {
     }
 }
 
-/// Large message in the middle of the screen, with a line of explanation.
-fn notice(game: &Game) -> (String, String) {
+/// Large message in the middle of the screen.
+fn notice(game: &Game) -> &'static str {
     let me = game.me();
     if let Some(verdict) = game.verdict {
-        if game.mode == Mode::Survival {
-            return ("Fim da linha".into(), String::new());
-        }
-        let title = match verdict {
+        return match verdict {
+            _ if game.mode == Mode::Survival => "Fim da linha",
             Verdict::Won(team) if team == me.team => "Vitória",
             Verdict::Won(_) => "Derrota",
             Verdict::Draw | Verdict::Ongoing => "Ninguém restou",
         };
-        return (title.into(), String::new());
     }
     if !game.is_out() {
-        return Default::default();
-    }
-    let title = if me.withdrawn {
+        ""
+    } else if me.withdrawn {
         "Você deixou a batalha"
     } else if me.destroyed {
         "Nave perdida"
     } else {
         "Nave fora de combate"
+    }
+}
+
+/// What somebody without a ship can still do.
+fn spectating(game: &Game, helm: &Helm) -> String {
+    let leave = if game.online {
+        ""
+    } else {
+        "     Enter: encerrar"
     };
-    let watching = &game.watched().name;
-    (
-        title.into(),
-        if game.online {
-            format!("Acompanhando {watching}. Tab troca de nave")
-        } else {
-            format!("Acompanhando {watching}. Tab troca de nave, Enter encerra")
-        },
-    )
+    if let Some(drone) = helm.drone {
+        return format!(
+            "Câmera livre a {}     W A S D: voar     Roda: velocidade     C: voltar à nave{leave}",
+            speed(drone.pace)
+        );
+    }
+    let name = &game.watched().name;
+    format!("Acompanhando {name}     Tab: outra nave     C: câmera livre{leave}")
 }
 
 /// Current goal and how it stands, in one line.
@@ -1530,9 +1541,13 @@ fn update_orders(
     mut inks: Query<(&OrderInk, &mut TextColor)>,
 ) {
     let me = game.me();
-    let led = game.battle.ships.iter().any(|ship| {
-        ship.team == me.team && ship.id != me.id && ship.holds_field() && !ship.spec.is_civilian()
-    });
+    let led = !game.is_out()
+        && game.battle.ships.iter().any(|ship| {
+            ship.team == me.team
+                && ship.id != me.id
+                && ship.holds_field()
+                && !ship.spec.is_civilian()
+        });
     let display = if led { Display::Flex } else { Display::None };
     if bar.display != display {
         bar.display = display;
@@ -1726,15 +1741,30 @@ fn update_readouts(
     helm: Res<Helm>,
     chart: Res<Chart>,
     online: Res<Online>,
+    time: Res<Time>,
+    mut lost_for: Local<f32>,
     mut texts: Query<(&Readout, &mut Text, &mut TextColor)>,
     mut frames: Query<(&Framed, &mut Node, &mut BackgroundColor)>,
 ) {
     let me = game.me();
-    let threats = game.battle.inbound(game.player);
-    let (warning, urgency) = alert(me, &threats);
+    let (warning, urgency) = if game.is_out() {
+        (String::new(), WARN)
+    } else {
+        alert(me, &game.battle.inbound(game.player))
+    };
+    // The news of the loss makes room for the battle that goes on.
+    *lost_for = if game.is_out() && game.verdict.is_none() {
+        *lost_for + time.delta_secs()
+    } else {
+        0.0
+    };
     let mut empty: Vec<Readout> = Vec::new();
     for (readout, mut text, mut color) in &mut texts {
-        let content = read(*readout, &game, &helm, &chart, &online, &warning);
+        let content = if *readout == Readout::Verdict && *lost_for > 4.0 {
+            String::new()
+        } else {
+            read(*readout, &game, &helm, &chart, &online, &warning)
+        };
         if content.is_empty() {
             empty.push(*readout);
         }
@@ -1810,8 +1840,7 @@ fn read(
             .aim_part
             .map_or("Centro da nave", ModuleKind::name)
             .to_string(),
-        Readout::Verdict => notice(game).0,
-        Readout::VerdictDetail => notice(game).1,
+        Readout::Verdict => notice(game).into(),
         Readout::Objective => objective(&game.battle, me),
         Readout::Rate if game.online => online.connection(),
         Readout::Rate if (game.rate - 1.0).abs() > 0.01 => {
@@ -1824,6 +1853,9 @@ fn read(
 /// What the flight computer is doing on its own.
 fn assistance(game: &Game, helm: &Helm) -> String {
     let me = game.me();
+    if game.is_out() {
+        return spectating(game, helm);
+    }
     if game.demo {
         return "Piloto automático".into();
     }
@@ -1961,7 +1993,18 @@ fn update_panels(
         (With<TelescopePanel>, Without<HelpPanel>, Without<HudRoot>),
     >,
     mut root: Single<&mut Visibility, (With<HudRoot>, Without<HelpPanel>, Without<TelescopePanel>)>,
+    mut commanding: Query<&mut Node, With<Commanding>>,
 ) {
+    let display = if game.is_out() {
+        Display::None
+    } else {
+        Display::Flex
+    };
+    for mut node in &mut commanding {
+        if node.display != display {
+            node.display = display;
+        }
+    }
     let show = |on: bool| {
         if on {
             Visibility::Inherited
@@ -2011,12 +2054,16 @@ fn place_markers(
 ) {
     let (camera, view) = *camera;
     let me = game.me();
+    // Without a ship of our own, distances are from whatever the camera is on.
+    let drone = helm.drone.filter(|_| game.is_out());
+    let eye = drone.map_or(game.subject().pos, |drone| drone.pos);
+    let seat = drone.is_none().then(|| game.subject().id);
     let far = |dir: bevy::math::DVec3| Some(view.translation() + dir.as_vec3() * 5.0e4);
     let hostile: Vec<usize> = {
         let mut list: Vec<usize> = (0..game.battle.torpedoes.len())
             .filter(|&index| game.battle.torpedoes[index].team != me.team)
             .collect();
-        let range = |index: &usize| game.battle.torpedoes[*index].pos.distance_squared(me.pos);
+        let range = |index: &usize| game.battle.torpedoes[*index].pos.distance_squared(eye);
         list.sort_by(|a, b| range(a).total_cmp(&range(b)));
         list
     };
@@ -2031,8 +2078,8 @@ fn place_markers(
         .battle
         .ships
         .iter()
-        .filter(|ship| ship.id != me.id && ship.is_present())
-        .filter(|ship| ship.is_effective() || ship.pos.distance(me.pos) < 9000.0)
+        .filter(|ship| Some(ship.id) != seat && ship.is_present())
+        .filter(|ship| ship.is_effective() || ship.pos.distance(eye) < 9000.0)
         .collect();
     for (marker, mut node, mut visibility, mut border, children) in &mut markers {
         let mut label = String::new();
@@ -2058,7 +2105,7 @@ fn place_markers(
                 None
             }
             Marker::Ship(slot) => others.get(slot).map(|ship| {
-                let range = ship.pos.distance(me.pos);
+                let range = ship.pos.distance(eye);
                 let base = if ship.team == me.team { FRIEND } else { FOE };
                 let selected = game.target == Some(ship.id);
                 // A swarm would bury the screen in names.
@@ -2098,7 +2145,7 @@ fn place_markers(
             Marker::Torpedo(slot) => hostile.get(slot).map(|&index| {
                 let torpedo = &game.battle.torpedoes[index];
                 if slot == 0 {
-                    label = distance(torpedo.pos.distance(me.pos));
+                    label = distance(torpedo.pos.distance(eye));
                 }
                 game.place(game.blend(torpedo.prev_pos, torpedo.pos))
             }),

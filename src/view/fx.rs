@@ -310,7 +310,7 @@ fn react(
                     Look::Glow,
                 );
                 fx.sparks(muzzle, shooter.vel, dir, 22, 260.0, blue * 8.0);
-                if *ship == game.player {
+                if *ship == game.watched().id {
                     shake.add(0.35);
                 }
             }
@@ -365,7 +365,7 @@ fn react(
                                 Look::Smoke,
                             );
                         }
-                        if *ship == game.player {
+                        if *ship == game.watched().id {
                             shake.add(0.5);
                         }
                     }
@@ -381,7 +381,7 @@ fn react(
                         let push = shooter.vel - dir * 30.0;
                         let smoke = Vec3::new(0.62, 0.60, 0.58);
                         fx.puff(muzzle, push, [0.6, 5.0], 0.8, smoke, Look::Smoke);
-                        if *ship == game.player {
+                        if *ship == game.watched().id {
                             shake.add(0.08);
                         }
                     }
@@ -435,7 +435,7 @@ fn react(
                     entity,
                     impact,
                 );
-                if *ship == game.player {
+                if *ship == game.watched().id {
                     shake.add(match impact.weapon {
                         Weapon::Laser => 0.0,
                         Weapon::Pdc | Weapon::Fragment => 0.05,
@@ -525,7 +525,7 @@ fn react(
                         Look::Smoke,
                     );
                 }
-                if *ship == game.player {
+                if *ship == game.watched().id {
                     shake.add((*speed as f32 / 40.0).clamp(0.4, 2.6));
                 }
             }

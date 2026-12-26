@@ -206,7 +206,8 @@ fn spawn_panel(mut commands: Commands, style: Res<Style>, assets: Res<HologramAs
 
 /// How interesting a hit is to the player; zero means not at all.
 fn weight(game: &Game, ship: ShipId, by: ShipId, impact: &Impact) -> f32 {
-    if ship != game.player && by != game.player {
+    let subject = game.subject().id;
+    if ship != subject && by != subject {
         return 0.0;
     }
     let mut weight = match impact.weapon {
@@ -371,7 +372,7 @@ fn write_report(
     texts: &mut Query<(&HitText, &mut Text, &mut TextColor)>,
 ) {
     let ship = game.battle.ship(id);
-    let mine = id == game.player;
+    let mine = id == game.subject().id;
     let mut lines: Vec<(String, Color)> = Vec::new();
     for (member, health) in &impact.crew {
         let role = ship.crew[*member].role.name();

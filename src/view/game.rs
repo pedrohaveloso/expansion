@@ -513,6 +513,15 @@ impl Game {
         self.focus != self.player && !self.is_out()
     }
 
+    /// The ship whose fate is on screen: our own, or the one being followed after losing it.
+    pub fn subject(&self) -> &Ship {
+        if self.is_out() {
+            self.watched()
+        } else {
+            self.me()
+        }
+    }
+
     /// Puts the camera on a ship, or back on our own.
     pub fn watch(&mut self, ship: ShipId) {
         self.focus = ship;
