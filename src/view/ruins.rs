@@ -45,12 +45,14 @@ struct Unburnt(Handle<StandardMaterial>);
 /// A piece torn off, on its own from now on.
 #[derive(Component)]
 struct Loose {
+    /// Where it was torn off, when, and how it lay.
     pos: DVec3,
+    born: f64,
+    turn: Quat,
     vel: DVec3,
     axis: Vec3,
     rate: f32,
     scale: Vec3,
-    age: f32,
 }
 
 #[derive(Resource, Default)]
@@ -355,11 +357,12 @@ fn ruin(
                 .spawn((
                     Loose {
                         pos: origin,
+                        born: game.battle.time,
+                        turn: ship.rot.as_quat() * seat.rotation,
                         vel: ship.vel + push,
                         axis: Vec3::new(roll(5), roll(6), roll(7)).normalize_or(Vec3::X),
                         rate: 0.6 + 1.8 * roll(8).abs(),
                         scale: seat.scale,
-                        age: 0.0,
                     },
                     Transform::from_translation(game.place(origin))
                         .with_rotation(ship.rot.as_quat() * seat.rotation)
@@ -415,27 +418,27 @@ fn tumble(
     mut commands: Commands,
     game: Res<Game>,
     mut drifting: ResMut<Drifting>,
-    mut pieces: Query<(&mut Loose, &mut Transform)>,
+    mut pieces: Query<(&Loose, &mut Transform)>,
 ) {
-    let dt = if game.paused { 0.0 } else { game.frame_time };
+    let now = game.moment();
     while drifting.0.len() > MOST_LOOSE {
         if let Some(oldest) = drifting.0.pop_front() {
             commands.entity(oldest).despawn();
         }
     }
     drifting.0.retain(|entity| {
-        let Ok((mut loose, mut transform)) = pieces.get_mut(*entity) else {
+        let Ok((loose, mut transform)) = pieces.get_mut(*entity) else {
             // Spawned this very frame, or gone already.
             return true;
         };
-        loose.age += dt;
-        let step = loose.vel * f64::from(dt);
-        loose.pos += step;
+        // Worked out from the start every time. Adding up frames would drift against the ships,
+        // which move between fixed steps, and the piece would shake.
+        let age = now - loose.born;
         // The last second it shrinks away, far off by then.
-        let left = (LOOSE - loose.age).clamp(0.0, 1.0);
-        transform.translation = game.place(game.on_screen(loose.pos, loose.vel));
+        let left = (LOOSE - age as f32).clamp(0.0, 1.0);
+        transform.translation = game.place(loose.pos + loose.vel * age);
         transform.rotation =
-            Quat::from_axis_angle(loose.axis, loose.rate * dt) * transform.rotation;
+            Quat::from_axis_angle(loose.axis, loose.rate * age as f32) * loose.turn;
         if left < 1.0 {
             transform.scale = loose.scale * left;
         }

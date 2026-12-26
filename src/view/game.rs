@@ -571,6 +571,11 @@ impl Game {
         position - velocity * ((1.0 - self.alpha) * DT)
     }
 
+    /// Moment of the battle the screen shows, a little behind the latest step.
+    pub fn moment(&self) -> f64 {
+        self.battle.time - (1.0 - self.alpha) * DT
+    }
+
     /// Simulation position to render space.
     pub fn place(&self, position: DVec3) -> Vec3 {
         (position - self.origin).as_vec3()
