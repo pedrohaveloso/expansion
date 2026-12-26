@@ -4,7 +4,7 @@
 use super::game::{Game, Screen, step_battle};
 use super::hud::describe_module;
 use super::ships::Shipyard;
-use super::ui::{BAD, DIM, FOE, Fonts, LINE, PANEL, TEXT, WARN, set_text};
+use super::ui::{BAD, DIM, FOE, PLATE, Style, TEXT, WARN, set_text};
 use super::world::{Effect, GlowMaterial, HOLOGRAM_LAYER};
 use crate::sim::damage::{Impact, Outcome, Weapon};
 use crate::sim::ship::{Health, ModuleState};
@@ -167,7 +167,7 @@ fn reset(
     }
 }
 
-fn spawn_panel(mut commands: Commands, fonts: Res<Fonts>, assets: Res<HologramAssets>) {
+fn spawn_panel(mut commands: Commands, style: Res<Style>, assets: Res<HologramAssets>) {
     commands
         .spawn((
             HitPanel,
@@ -178,28 +178,26 @@ fn spawn_panel(mut commands: Commands, fonts: Res<Fonts>, assets: Res<HologramAs
                 right: px(20),
                 bottom: px(20),
                 width: px(364),
-                padding: UiRect::axes(px(12), px(10)),
-                border: UiRect::all(px(1)),
+                padding: UiRect::all(px(12)),
                 flex_direction: FlexDirection::Column,
                 row_gap: px(4),
                 ..default()
             },
-            BackgroundColor(PANEL),
-            BorderColor::all(LINE),
+            BackgroundColor(PLATE),
         ))
         .with_children(|column| {
-            column.spawn((fonts.bold("", 15.0, TEXT), HitText::Title));
+            column.spawn((style.bold("", 20.0, TEXT), HitText::Title));
             column.spawn((
                 ImageNode::new(assets.image.clone()),
                 Node {
-                    width: px(338),
-                    height: px(214),
+                    width: px(340),
+                    height: px(215),
                     ..default()
                 },
             ));
-            column.spawn((fonts.text("", 13.0, TEXT), HitText::Outcome));
+            column.spawn((style.text("", 16.0, TEXT), HitText::Outcome));
             for line in 0..LINES {
-                column.spawn((fonts.text("", 13.0, TEXT), HitText::Line(line)));
+                column.spawn((style.text("", 16.0, TEXT), HitText::Line(line)));
             }
         });
 }

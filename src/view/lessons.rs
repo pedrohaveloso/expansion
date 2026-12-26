@@ -2,8 +2,9 @@
 
 use super::camera::{Assist, Helm};
 use super::game::{Game, Mode, Plan, Screen, launch, step_battle};
+use super::glyphs;
 use super::records::Records;
-use super::ui::{DIM, Fonts, GOOD, LINE, TEXT, Tone, WARN, clickable, ink, set_text};
+use super::ui::{GOOD, PLATE, Style, TEXT, TRACK, Tone, column, row, set_text};
 use crate::sim::ai::{Order, Pilot};
 use crate::sim::mission::Objective;
 use crate::sim::ship::{ModuleState, PdcMode};
@@ -358,11 +359,12 @@ struct Coach {
     finished: bool,
 }
 
+/// What to do now.
 #[derive(Component)]
-enum CoachText {
-    Progress,
-    Instruction,
-}
+struct Instruction;
+
+#[derive(Component)]
+struct StepMark(usize);
 
 #[derive(Component)]
 struct CoachPanel;
@@ -389,14 +391,14 @@ impl Plugin for LessonsPlugin {
 fn open(
     mut commands: Commands,
     game: Res<Game>,
-    fonts: Res<Fonts>,
+    style: Res<Style>,
     mut coach: ResMut<Coach>,
     mut helm: ResMut<Helm>,
 ) {
     *coach = Coach::default();
-    if !matches!(game.mode, Mode::Lesson(_)) {
+    let Mode::Lesson(index) = game.mode else {
         return;
-    }
+    };
     // The coach replaces the key list.
     helm.help = false;
     commands
@@ -405,36 +407,57 @@ fn open(
             Node {
                 position_type: PositionType::Absolute,
                 width: percent(100),
-                top: px(130),
+                top: px(72),
                 justify_content: JustifyContent::Center,
                 ..default()
             },
         ))
-        .with_children(|row| {
-            row.spawn((
-                CoachPanel,
-                Node {
-                    width: px(660),
-                    padding: UiRect::axes(px(22), px(16)),
-                    border: UiRect::all(px(1)),
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(8),
-                    ..default()
-                },
-                BackgroundColor(Color::srgba(0.012, 0.018, 0.028, 0.90)),
-                BorderColor::all(LINE),
-            ))
-            .with_children(|panel| {
-                panel.spawn((fonts.bold("", 13.0, DIM), CoachText::Progress));
-                panel.spawn((fonts.paragraph("", 18.0, TEXT), CoachText::Instruction));
-            });
+        .with_children(|center| {
+            center
+                .spawn((
+                    Node {
+                        width: px(760),
+                        padding: UiRect::axes(px(24), px(18)),
+                        column_gap: px(22),
+                        ..default()
+                    },
+                    BackgroundColor(PLATE),
+                ))
+                .with_children(|panel| {
+                    panel.spawn(style.glyph(glyphs::LESSONS[index], 46.0, style.livery.stripe));
+                    panel
+                        .spawn((
+                            CoachPanel,
+                            Node {
+                                width: px(640),
+                                ..column(12.0)
+                            },
+                        ))
+                        .with_children(|words| {
+                            words.spawn((style.paragraph("", 24.0, TEXT), Instruction));
+                            // One mark for each step.
+                            words.spawn(row(5.0)).with_children(|marks| {
+                                for step in 0..LESSONS[index].steps.len() {
+                                    marks.spawn((
+                                        StepMark(step),
+                                        Node {
+                                            width: px(34),
+                                            height: px(6),
+                                            ..default()
+                                        },
+                                        BackgroundColor(TRACK),
+                                    ));
+                                }
+                            });
+                        });
+                });
         });
 }
 
 fn teach(
     mut commands: Commands,
     time: Res<Time>,
-    fonts: Res<Fonts>,
+    style: Res<Style>,
     helm: Res<Helm>,
     mut game: ResMut<Game>,
     mut coach: ResMut<Coach>,
@@ -485,15 +508,14 @@ fn teach(
                     ..default()
                 })
                 .with_children(|row| {
-                    let node = || Node {
-                        padding: UiRect::axes(px(18), px(10)),
-                        ..default()
-                    };
                     if let Some(lesson) = LESSONS.get(next) {
-                        let label = format!("Próxima lição: {}", lesson.title);
                         row.spawn((
-                            clickable(Tone::Primary, node()),
-                            children![fonts.bold(&label, 15.0, ink(Tone::Primary))],
+                            style.action(
+                                Tone::Primary,
+                                Some(glyphs::LESSONS[next]),
+                                lesson.title,
+                                None,
+                            ),
                             observe(
                                 move |_: On<Activate>, commands: Commands, plan: Res<Plan>, state: ResMut<NextState<Screen>>| {
                                     launch(commands, &Plan::new(Mode::Lesson(next), &plan.setup), false, state);
@@ -502,8 +524,7 @@ fn teach(
                         ));
                     }
                     row.spawn((
-                        clickable(Tone::Plain, node()),
-                        children![fonts.bold("Menu", 15.0, ink(Tone::Plain))],
+                        style.action(Tone::Plain, None, "Menu", None),
                         observe(|_: On<Activate>, mut state: ResMut<NextState<Screen>>| state.set(Screen::Menu)),
                     ));
                 });
@@ -514,27 +535,24 @@ fn teach(
 fn write(
     game: Res<Game>,
     coach: Res<Coach>,
-    mut texts: Query<(&CoachText, &mut Text, &mut TextColor)>,
+    mut text: Query<&mut Text, With<Instruction>>,
+    mut marks: Query<(&StepMark, &mut BackgroundColor)>,
 ) {
     let Mode::Lesson(index) = game.mode else {
         return;
     };
-    let lesson = &LESSONS[index];
-    let step = lesson.steps.get(coach.step);
-    for (kind, mut text, mut color) in &mut texts {
-        let (content, tint) = match kind {
-            CoachText::Progress => {
-                let at = (coach.step + 1).min(lesson.steps.len());
-                let label = format!("{}: passo {at} de {}", lesson.title, lesson.steps.len());
-                (label, if coach.praise > 0.0 { GOOD } else { DIM })
-            }
-            CoachText::Instruction => match step {
-                Some(step) => (step.text.to_string(), TEXT),
-                None => ("Lição concluída.".into(), WARN),
-            },
+    let step = LESSONS[index].steps.get(coach.step);
+    for mut text in &mut text {
+        let content = step.map_or("Lição concluída", |step| step.text);
+        set_text(&mut text, content.to_string());
+    }
+    for (mark, mut fill) in &mut marks {
+        let color = match mark.0.cmp(&coach.step) {
+            std::cmp::Ordering::Less => GOOD,
+            std::cmp::Ordering::Equal => TEXT,
+            std::cmp::Ordering::Greater => TRACK,
         };
-        set_text(&mut text, content);
-        color.set_if_neq(TextColor(tint));
+        fill.set_if_neq(BackgroundColor(color));
     }
 }
 

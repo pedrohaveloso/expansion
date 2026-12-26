@@ -2,20 +2,20 @@
 //! research ships and to pick one for a battle.
 
 use super::game::{MAX_SHIPS, Mode, Setup};
-use super::menu::{Page, group_title, page_title_to, row, small};
-use super::portraits::{Portrait, Portraits, hang_portraits};
-use super::ui::{BAD, DIM, Fonts, GOOD, LINE, PANEL, TEXT, Tone, WARN, clickable, ink};
-use super::world::{Palette, faction_index};
+use super::glyphs::{Glyph, of_branch};
+use super::menu::{Page, page_title_to, plate_width};
+use super::portraits::{Portrait, Portraits, ask_portraits, hang_portraits};
+use super::sheet::{self, ROMAN};
+use super::ui::{BAD, GOOD, Style, TEXT, Tone, WARN, clickable, column, row};
 use crate::career::{COLUMNS, Career, FILE, Gate, parents};
-use crate::sim::spec::{Faction, ShipClass, ShipSpec, spec};
+use crate::sim::spec::{Faction, ShipClass, spec};
 use crate::store;
+use bevy::image::TRANSPARENT_IMAGE_HANDLE;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui_widgets::{Activate, Button, observe};
 use bevy::window::PrimaryWindow;
-
-const ROMAN: [&str; 8] = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII"];
 
 /// Why the tree was opened, and where to go afterwards.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -84,8 +84,10 @@ pub fn last_ship() -> ShipClass {
 #[derive(Resource)]
 pub struct Browsing(pub ShipClass);
 
-/// Share of the window, from the left, where the tree ends and the ship on display begins.
-pub const VIEWER: f32 = 0.56;
+/// Where the tree ends and the ship on display begins, from the left of the window.
+fn viewer(scale: &UiScale) -> f32 {
+    plate_width(Page::Tree(Errand::Browse)) * scale.0
+}
 
 /// How the ship on display is being held.
 #[derive(Resource)]
@@ -118,6 +120,7 @@ fn spin(
     mouse: Res<ButtonInput<MouseButton>>,
     motion: Res<AccumulatedMouseMotion>,
     wheel: Res<AccumulatedMouseScroll>,
+    scale: Res<UiScale>,
     browsing: Res<Browsing>,
     buttons: Query<&Hovered>,
     mut shown: Local<Option<ShipClass>>,
@@ -139,7 +142,7 @@ fn spin(
     }
     let over = window
         .cursor_position()
-        .is_some_and(|at| at.x > window.width() * VIEWER);
+        .is_some_and(|at| at.x > viewer(&scale));
     if mouse.just_pressed(MouseButton::Left) {
         table.held = over && !buttons.iter().any(Hovered::get);
     }
@@ -162,8 +165,12 @@ fn spin(
 #[derive(Resource, PartialEq, Eq)]
 pub struct OnStage(pub ShipClass);
 
+/// A ship on the tree.
 #[derive(Component)]
-struct Cell(ShipClass);
+struct Cell {
+    gate: Gate,
+    chosen: bool,
+}
 
 /// The tree, when it is taller than the window.
 #[derive(Component)]
@@ -195,9 +202,9 @@ impl Plugin for TreePlugin {
             )
             .add_systems(
                 Update,
-                (light_cells, turn_wheel, spin, hang_portraits, ask_portraits)
-                    .run_if(in_state(super::game::Screen::Menu)),
-            );
+                (light_cells, turn_wheel, spin).run_if(in_state(super::game::Screen::Menu)),
+            )
+            .add_systems(Update, (hang_portraits, ask_portraits));
     }
 }
 
@@ -229,150 +236,9 @@ fn set_stage(
     stage.set_if_neq(OnStage(class));
 }
 
-/// Decimal points become commas; full stops stay.
-fn comma(text: String) -> String {
-    let letters: Vec<char> = text.chars().collect();
-    let digit = |at: Option<&char>| at.is_some_and(char::is_ascii_digit);
-    letters
-        .iter()
-        .enumerate()
-        .map(|(at, letter)| {
-            let inside = at > 0 && digit(letters.get(at - 1)) && digit(letters.get(at + 1));
-            if *letter == '.' && inside {
-                ','
-            } else {
-                *letter
-            }
-        })
-        .collect()
-}
-
-/// Facts about a class, one subject per line.
-pub fn dossier(ship: &ShipSpec) -> Vec<String> {
-    let arms = ship.arms;
-    let (rail, cannon, missile) = (arms.rail.spec(), arms.cannon.spec(), arms.missile.spec());
-    let mount = if ship.has_turrets() {
-        "em torre"
-    } else {
-        "na proa, fixa"
-    };
-    let turn = ship.turn_rate.to_degrees();
-    vec![
-        comma(format!(
-            "{:.0} m, {} tripulantes. Motor de {:.1} a {:.1} g, giro de {turn:.0}° por segundo",
-            ship.length,
-            ship.crew.len(),
-            ship.cruise_g,
-            ship.max_g,
-        )),
-        comma(format!(
-            "{} × railgun {} {mount}: {}. {:.0} km/s, fura {:.0} mm, {:.1} s entre tiros, {} projéteis",
-            ship.railguns.len(),
-            rail.name,
-            rail.role.to_lowercase(),
-            rail.speed / 1000.0,
-            rail.penetration,
-            ship.rail_reload,
-            ship.rail_slugs,
-        )),
-        comma(format!(
-            "{} × canhão {}: {}. Alcança naves a {:.1} km",
-            ship.pdcs.len(),
-            cannon.name,
-            cannon.role.to_lowercase(),
-            cannon.range / 1000.0,
-        )),
-        comma(format!(
-            "{} mísseis {} em {} tubos: {}. Alcance de {:.0} km, fura {:.0} mm",
-            ship.torpedoes,
-            missile.name,
-            ship.tubes.len(),
-            missile.role.to_lowercase(),
-            missile.reach(0.0, 0.0) / 1000.0,
-            missile.penetration,
-        )),
-        format!(
-            "Blindagem de até {:.0} mm, {} iscas",
-            ship.hull
-                .iter()
-                .map(|volume| volume.armor_mm)
-                .fold(0.0, f64::max),
-            ship.decoys
-        ),
-    ]
-}
-
-fn rank_name(class: ShipClass) -> &'static str {
-    ROMAN[class.rank() - 1]
-}
-
-/// Ship in use, with the way to the tree to change it.
-pub fn spawn_own_ship(
-    page: &mut ChildSpawnerCommands,
-    f: &Fonts,
-    palette: &Palette,
-    class: ShipClass,
-    errand: Errand,
-) {
-    let ship = spec(class);
-    page.spawn(row(16.0)).with_children(|line| {
-        line.spawn((
-            ImageNode::new(palette.flags[faction_index(ship.faction)].clone()),
-            Node {
-                width: px(66),
-                height: px(44),
-                ..default()
-            },
-        ));
-        line.spawn(Node {
-            flex_direction: FlexDirection::Column,
-            row_gap: px(2),
-            width: px(330),
-            ..default()
-        })
-        .with_children(|block| {
-            block.spawn(f.bold(
-                &format!("{}, posto {}", ship.name, rank_name(class)),
-                19.0,
-                TEXT,
-            ));
-            block.spawn(f.text(ship.role, 13.0, DIM));
-        });
-        line.spawn((
-            clickable(Tone::Plain, small(170.0)),
-            children![f.bold("Trocar de nave", 14.0, TEXT)],
-            observe(move |_: On<Activate>, mut page: ResMut<Page>| *page = Page::Tree(errand)),
-        ));
-    });
-    for fact in dossier(ship) {
-        page.spawn(f.text(&fact, 13.0, DIM));
-    }
-}
-
-/// Text colour, border and note of a cell.
-fn standing(career: &Career, class: ShipClass, free: bool, count: usize) -> (Color, Color, String) {
-    if count > 0 {
-        return (TEXT, WARN, format!("{count} na frota"));
-    }
-    if free {
-        return (TEXT, LINE, String::new());
-    }
-    match career.gate(class) {
-        Gate::Owned => (TEXT, GOOD.with_alpha(0.75), String::new()),
-        Gate::Open(price) => (TEXT, WARN, format!("Pesquisar: {price}")),
-        Gate::Short(price, _) => (DIM, LINE, format!("{price} pontos")),
-        Gate::Behind => (
-            DIM.with_alpha(0.55),
-            LINE.with_alpha(0.16),
-            format!("{} pontos", Career::price(class)),
-        ),
-    }
-}
-
 pub fn spawn_page(
     page: &mut ChildSpawnerCommands,
-    f: &Fonts,
-    palette: &Palette,
+    f: &Style,
     career: &Career,
     setup: &Setup,
     browsing: ShipClass,
@@ -387,118 +253,83 @@ pub fn spawn_page(
         Errand::Fleet => "Adicionar naves",
         _ => "Escolher nave",
     };
-    page_title_to(page, f, title, errand.origin());
-    let nation = browsing.faction();
-    page.spawn(row(10.0)).with_children(|line| {
-        for faction in Faction::ALL {
-            let tone = if faction == nation {
-                Tone::Primary
-            } else {
-                Tone::Plain
-            };
-            line.spawn((
-                clickable(
-                    tone,
-                    Node {
-                        width: px(330),
-                        padding: UiRect::axes(px(12), px(8)),
-                        column_gap: px(12),
-                        ..default()
-                    },
-                ),
-                observe(
-                    move |_: On<Activate>,
-                          mut browsing: ResMut<Browsing>,
-                          mut page: ResMut<Page>| {
-                        browsing.0 = crate::career::first_ship(faction);
-                        page.set_changed();
-                    },
-                ),
-            ))
-            .with_children(|tab| {
-                tab.spawn((
-                    ImageNode::new(palette.flags[faction_index(faction)].clone()),
-                    Node {
-                        width: px(48),
-                        height: px(32),
-                        ..default()
-                    },
-                ));
-                tab.spawn(Node {
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                })
-                .with_children(|words| {
-                    words.spawn(f.bold(faction.name(), 15.0, ink(tone)));
-                    if !free {
-                        let note = format!(
-                            "{} de 40 naves, {} pontos",
-                            career.owned_of(faction),
-                            career.research(faction)
-                        );
-                        words.spawn(f.text(
-                            &note,
-                            12.0,
-                            if tone == Tone::Primary {
-                                ink(tone)
-                            } else {
-                                DIM
-                            },
-                        ));
-                    }
-                });
-            });
-        }
-    });
-    // The ship on display shows through between the tree and the notes.
     page.spawn(Node {
-        column_gap: px(28),
-        flex_grow: 1.0,
-        min_height: px(0),
+        width: percent(100),
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::SpaceBetween,
         ..default()
     })
-    .with_children(|board| {
-        board
-            .spawn((
-                Scroll,
-                ScrollPosition(Vec2::new(0.0, scroll)),
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    overflow: Overflow::scroll_y(),
-                    height: percent(100),
-                    ..default()
-                },
-            ))
-            .with_children(|tree| {
-                spawn_columns(tree, f, portraits, career, setup, browsing, errand, free);
-            });
-        board
-            .spawn(Node {
-                flex_direction: FlexDirection::Column,
-                justify_content: JustifyContent::FlexEnd,
-                height: percent(100),
-                row_gap: px(6),
-                ..default()
-            })
-            .with_children(|notes| spawn_dossier(notes, f, career, setup, browsing, errand, free));
+    .with_children(|line| {
+        page_title_to(line, f, title, errand.origin());
+        line.spawn(row(2.0))
+            .with_children(|tabs| spawn_nations(tabs, f, career, browsing.faction(), free));
+    });
+    page.spawn((
+        Scroll,
+        ScrollPosition(Vec2::new(0.0, scroll)),
+        Node {
+            flex_direction: FlexDirection::Column,
+            overflow: Overflow::scroll_y(),
+            flex_grow: 1.0,
+            min_height: px(0),
+            ..default()
+        },
+    ))
+    .with_children(|tree| {
+        spawn_columns(tree, f, portraits, career, setup, browsing, errand, free);
     });
 }
 
-const RANK: f32 = 46.0;
-const CARD: Vec2 = Vec2::new(184.0, 88.0);
+fn spawn_nations(
+    tabs: &mut ChildSpawnerCommands,
+    f: &Style,
+    career: &Career,
+    nation: Faction,
+    free: bool,
+) {
+    for faction in Faction::ALL {
+        let tone = if faction == nation {
+            Tone::Chosen
+        } else {
+            Tone::Plain
+        };
+        tabs.spawn((
+            clickable(
+                tone,
+                Node {
+                    height: px(52),
+                    padding: UiRect::horizontal(px(12)),
+                    column_gap: px(12),
+                    ..default()
+                },
+            ),
+            observe(
+                move |_: On<Activate>, mut browsing: ResMut<Browsing>, mut page: ResMut<Page>| {
+                    browsing.0 = crate::career::first_ship(faction);
+                    page.set_changed();
+                },
+            ),
+        ))
+        .with_children(|tab| {
+            tab.spawn(f.flag(faction, 54.0));
+            if !free {
+                tab.spawn(f.glyph(Glyph::Research, 18.0, f.ink(tone)));
+                tab.spawn(f.bold(&career.research(faction).to_string(), 22.0, f.ink(tone)));
+            }
+        });
+    }
+}
+
+const RANK: f32 = 40.0;
+const CARD: Vec2 = Vec2::new(190.0, 90.0);
 /// Space between a ship and the next one down, where the line runs.
 const STEM: f32 = 18.0;
 const GAP: f32 = 10.0;
 
 /// Line from a ship to one it leads to, straight down or with a bend halfway.
-fn spawn_link(stems: &mut ChildSpawnerCommands, from: usize, to: usize, open: bool) {
-    const THICK: f32 = 3.0;
+fn spawn_link(stems: &mut ChildSpawnerCommands, from: usize, to: usize, color: Color, open: bool) {
+    const THICK: f32 = 4.0;
     let center = |column: usize| RANK + GAP + column as f32 * (CARD.x + GAP) + CARD.x / 2.0;
-    let color = if open {
-        Color::srgb(0.30, 0.58, 0.45)
-    } else {
-        Color::srgb(0.17, 0.22, 0.27)
-    };
     let mut bar = |left: f32, top: f32, width: f32, height: f32| {
         stems.spawn((
             Node {
@@ -535,7 +366,7 @@ fn spawn_link(stems: &mut ChildSpawnerCommands, from: usize, to: usize, open: bo
 /// The tree itself: a column for each line, going down from the first rank to the last.
 fn spawn_columns(
     tree: &mut ChildSpawnerCommands,
-    f: &Fonts,
+    f: &Style,
     portraits: &Portraits,
     career: &Career,
     setup: &Setup,
@@ -544,25 +375,30 @@ fn spawn_columns(
     free: bool,
 ) {
     let lines = ShipClass::tree(browsing.faction());
-    tree.spawn(row(GAP)).with_children(|heads| {
+    tree.spawn(Node {
+        margin: UiRect::bottom(px(8)),
+        ..row(GAP)
+    })
+    .with_children(|heads| {
         heads.spawn(Node {
             width: px(RANK),
             ..default()
         });
         for branch in COLUMNS {
             let tint = if browsing.branch() == branch {
-                WARN
+                f.livery.stripe
             } else {
-                TEXT
+                f.livery.pale
             };
-            heads.spawn((
-                Node {
+            heads
+                .spawn(Node {
                     width: px(CARD.x),
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-                children![f.bold(branch.name(), 15.0, tint)],
-            ));
+                    ..row(8.0)
+                })
+                .with_children(|head| {
+                    head.spawn(f.glyph(of_branch(branch), 22.0, tint));
+                    head.spawn(f.bold(branch.name(), 22.0, tint));
+                });
         }
     });
     for (step, rank) in ROMAN.into_iter().enumerate() {
@@ -570,6 +406,7 @@ fn spawn_columns(
             tree.spawn(Node {
                 width: percent(100),
                 height: px(STEM),
+                flex_shrink: 0.0,
                 ..default()
             })
             .with_children(|stems| {
@@ -577,23 +414,24 @@ fn spawn_columns(
                     for parent in parents(lines[branch as usize][step]) {
                         let from = COLUMNS.iter().position(|line| *line == parent.branch());
                         let open = free || career.owns(parent);
-                        spawn_link(stems, from.unwrap_or(column), column, open);
+                        let color = if open { f.livery.stripe } else { f.livery.lift };
+                        spawn_link(stems, from.unwrap_or(column), column, color, open);
                     }
                 }
             });
         }
-        tree.spawn(row(GAP)).with_children(|cards| {
-            cards.spawn((
-                Node {
+        tree.spawn(Node {
+            flex_shrink: 0.0,
+            ..row(GAP)
+        })
+        .with_children(|cards| {
+            cards
+                .spawn(Node {
                     width: px(RANK),
-                    height: px(CARD.y),
-                    align_items: AlignItems::Center,
                     justify_content: JustifyContent::Center,
                     ..default()
-                },
-                BackgroundColor(Color::srgba(0.45, 0.58, 0.70, 0.08)),
-                children![f.bold(rank, 17.0, DIM)],
-            ));
+                })
+                .with_child(f.title(rank, 26.0, f.livery.soft));
             for branch in COLUMNS {
                 let class = lines[branch as usize][step];
                 let count = if errand == Errand::Fleet {
@@ -601,7 +439,16 @@ fn spawn_columns(
                 } else {
                     0
                 };
-                spawn_card(cards, f, portraits, career, class, free, count);
+                spawn_card(
+                    cards,
+                    f,
+                    portraits,
+                    career,
+                    class,
+                    class == browsing,
+                    free,
+                    count,
+                );
             }
         });
     }
@@ -609,36 +456,50 @@ fn spawn_columns(
 
 fn spawn_card(
     cards: &mut ChildSpawnerCommands,
-    f: &Fonts,
+    f: &Style,
     portraits: &Portraits,
     career: &Career,
     class: ShipClass,
+    chosen: bool,
     free: bool,
     count: usize,
 ) {
-    let (tint, border, note) = standing(career, class, free, count);
-    // Ships still out of reach stay in the shadows.
-    let light = if free || career.owns(class) {
-        Color::WHITE
-    } else if matches!(career.gate(class), Gate::Behind) {
-        Color::srgba(0.42, 0.48, 0.56, 0.5)
+    let gate = if free {
+        Gate::Owned
     } else {
-        Color::srgba(0.75, 0.80, 0.88, 0.85)
+        career.gate(class)
     };
+    let paint = &f.livery;
+    // Ships still out of reach stay in the shadows.
+    let (tint, light) = match gate {
+        _ if chosen => (f.ink(Tone::Chosen), Color::WHITE),
+        Gate::Owned => (paint.pale, Color::WHITE),
+        Gate::Open(_) | Gate::Short(..) => (paint.pale, Color::srgba(0.75, 0.80, 0.88, 0.85)),
+        Gate::Behind => (paint.soft, Color::srgba(0.5, 0.56, 0.64, 0.5)),
+    };
+    let note = match gate {
+        _ if count > 0 => Some((Glyph::Follow, count.to_string())),
+        Gate::Owned if free => None,
+        Gate::Owned => Some((Glyph::Check, String::new())),
+        Gate::Open(price) | Gate::Short(price, _) => Some((Glyph::Research, price.to_string())),
+        Gate::Behind => Some((Glyph::Lock, Career::price(class).to_string())),
+    };
+    // A ship that can be researched right now wears the bright band.
+    let ready = matches!(gate, Gate::Open(_)) || count > 0;
     cards
         .spawn((
-            Cell(class),
+            Cell { gate, chosen },
             Button,
             Hovered::default(),
             Node {
                 width: px(CARD.x),
                 height: px(CARD.y),
-                border: UiRect::all(px(1)),
+                border: UiRect::all(px(if ready { 3.0 } else { 0.0 })),
                 overflow: Overflow::clip(),
                 ..default()
             },
-            BorderColor::all(border),
-            BackgroundColor(PANEL),
+            BorderColor::all(paint.stripe),
+            BackgroundColor(paint.field),
             observe(
                 move |_: On<Activate>, mut browsing: ResMut<Browsing>, mut page: ResMut<Page>| {
                     browsing.0 = class;
@@ -647,60 +508,45 @@ fn spawn_card(
             ),
         ))
         .with_children(|card| {
+            let corner = |left: Val, right: Val, top: Val, bottom: Val| Node {
+                position_type: PositionType::Absolute,
+                left,
+                right,
+                top,
+                bottom,
+                ..row(4.0)
+            };
             card.spawn((
                 Portrait(class),
                 ImageNode {
-                    image: portraits.get(class).unwrap_or_default(),
+                    image: portraits.get(class).unwrap_or(TRANSPARENT_IMAGE_HANDLE),
                     color: light,
                     ..default()
                 },
                 Node {
-                    position_type: PositionType::Absolute,
-                    left: px(1),
-                    top: px(12),
                     width: px(180),
                     height: px(72),
-                    ..default()
+                    ..corner(px(2), Val::Auto, px(12), Val::Auto)
                 },
             ));
-            card.spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(7),
-                    top: px(3),
-                    ..default()
-                },
-                children![f.bold(spec(class).name, 14.0, tint)],
-            ));
-            card.spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    right: px(6),
-                    bottom: px(2),
-                    ..default()
-                },
-                children![f.text(
-                    &note,
-                    11.0,
-                    if tint == TEXT && count == 0 {
-                        DIM
-                    } else {
-                        tint
-                    }
-                )],
-            ));
+            card.spawn(corner(px(8), Val::Auto, px(3), Val::Auto))
+                .with_child(f.bold(spec(class).name, 19.0, tint));
+            if let Some((glyph, words)) = note {
+                card.spawn(corner(Val::Auto, px(7), Val::Auto, px(3)))
+                    .with_children(|line| {
+                        line.spawn(f.glyph(glyph, 14.0, tint));
+                        if !words.is_empty() {
+                            line.spawn(f.bold(&words, 17.0, tint));
+                        }
+                    });
+            }
         });
-}
-
-fn ask_portraits(page: Res<Page>, browsing: Res<Browsing>, mut portraits: ResMut<Portraits>) {
-    if matches!(*page, Page::Tree(_)) {
-        portraits.ask(ShipClass::of(browsing.0.faction()));
-    }
 }
 
 fn turn_wheel(
     wheel: Res<AccumulatedMouseScroll>,
     window: Single<&Window, With<PrimaryWindow>>,
+    scale: Res<UiScale>,
     mut depth: ResMut<Depth>,
     tree: Option<Single<(&mut ScrollPosition, &ComputedNode), With<Scroll>>>,
 ) {
@@ -709,7 +555,7 @@ fn turn_wheel(
     };
     if window
         .cursor_position()
-        .is_none_or(|at| at.x > window.width() * VIEWER)
+        .is_none_or(|at| at.x > viewer(&scale))
     {
         // The wheel belongs to the ship there.
         return;
@@ -727,157 +573,85 @@ fn turn_wheel(
     }
 }
 
-fn light_cells(browsing: Res<Browsing>, mut cells: Query<(&Cell, &Hovered, &mut BackgroundColor)>) {
+fn light_cells(style: Res<Style>, mut cells: Query<(&Cell, &Hovered, &mut BackgroundColor)>) {
+    let paint = &style.livery;
     for (cell, hovered, mut fill) in &mut cells {
-        let color = if cell.0 == browsing.0 {
-            Color::srgba(0.30, 0.21, 0.06, 0.9)
+        let color = if cell.chosen {
+            paint.pale
         } else if hovered.get() {
-            Color::srgba(0.08, 0.12, 0.17, 0.9)
+            paint.lift.lighter(0.08)
+        } else if matches!(cell.gate, Gate::Owned) {
+            paint.lift
         } else {
-            PANEL
+            paint.deep
         };
         fill.set_if_neq(BackgroundColor(color));
     }
 }
 
-/// Six qualities of a class, each a share of the best there is.
-fn ratings(ship: &ShipSpec) -> [(&'static str, f32); 6] {
-    static BEST: std::sync::OnceLock<[f64; 6]> = std::sync::OnceLock::new();
-    let qualities = |ship: &ShipSpec| {
-        let arms = ship.arms;
-        let (rail, cannon, missile) = (arms.rail.spec(), arms.cannon.spec(), arms.missile.spec());
-        let armor = ship
-            .hull
-            .iter()
-            .map(|volume| volume.armor_mm)
-            .fold(0.0, f64::max);
-        let shots = ship.railguns.len() as f64 / ship.rail_reload;
-        let volley = rail.damage * rail.pellets as f64 * rail.penetration.sqrt();
-        let salvo = missile.damage + missile.fragments as f64;
-        [
-            ship.max_g,
-            ship.turn_rate,
-            armor,
-            shots * volley,
-            salvo * f64::from(ship.torpedoes).sqrt() * missile.reach(0.0, 0.0).sqrt(),
-            ship.pdcs.len() as f64 * cannon.stopping_power() / cannon.interval,
-        ]
-    };
-    let best = BEST.get_or_init(|| {
-        ShipClass::ALL.iter().fold([0.0; 6], |best, class| {
-            let own = qualities(spec(*class));
-            std::array::from_fn(|index| best[index].max(own[index]))
-        })
-    });
-    let own = qualities(ship);
-    let names = [
-        "Aceleração",
-        "Giro",
-        "Blindagem",
-        "Railgun",
-        "Mísseis",
-        "Defesa",
-    ];
-    std::array::from_fn(|index| (names[index], (own[index] / best[index]) as f32))
-}
-
-fn spawn_rating(column: &mut ChildSpawnerCommands, f: &Fonts, name: &str, share: f32) {
-    const WIDTH: f32 = 190.0;
-    column.spawn(row(10.0)).with_children(|line| {
-        line.spawn((
-            Node {
-                width: px(82),
-                ..default()
-            },
-            children![f.text(name, 13.0, DIM)],
-        ));
-        line.spawn((
-            Node {
-                width: px(WIDTH),
-                height: px(9),
-                border: UiRect::all(px(1)),
-                ..default()
-            },
-            BorderColor::all(LINE),
-            BackgroundColor(PANEL),
-            children![(
-                Node {
-                    width: px((WIDTH - 2.0) * share.clamp(0.02, 1.0)),
-                    height: percent(100),
-                    ..default()
-                },
-                BackgroundColor(Color::srgb(0.42, 0.74, 1.0)),
-            )],
-        ));
+/// Notes on the ship being looked at, beside the tree, and what can be done about it.
+pub fn spawn_notes(
+    root: &mut ChildSpawnerCommands,
+    f: &Style,
+    career: &Career,
+    setup: &Setup,
+    class: ShipClass,
+    errand: Errand,
+    open_room: bool,
+) {
+    const WIDTH: f32 = 730.0;
+    let free = errand.is_free(open_room);
+    root.spawn(Node {
+        position_type: PositionType::Absolute,
+        right: px(28),
+        bottom: px(34),
+        width: px(WIDTH),
+        ..column(14.0)
+    })
+    .with_children(|notes| {
+        sheet::spawn_name(notes, f, class);
+        sheet::spawn_details(notes, f, class, WIDTH);
+        notes
+            .spawn(Node {
+                height: px(52),
+                ..row(14.0)
+            })
+            .with_children(|line| spawn_deed(line, f, career, setup, class, errand, free));
     });
 }
 
-/// Notes on the ship being looked at, and what can be done about it.
-fn spawn_dossier(
-    page: &mut ChildSpawnerCommands,
-    f: &Fonts,
+/// What can be done with the ship being looked at.
+fn spawn_deed(
+    line: &mut ChildSpawnerCommands,
+    f: &Style,
     career: &Career,
     setup: &Setup,
     class: ShipClass,
     errand: Errand,
     free: bool,
 ) {
-    let ship = spec(class);
-    let line = class.branch();
-    page.spawn(f.text(
-        "Arraste a nave para girar e use a roda para aproximar",
-        12.0,
-        DIM,
-    ));
-    page.spawn(f.bold(ship.name, 30.0, TEXT));
-    page.spawn(f.text(
-        &format!("{}. {}, posto {}", ship.role, line.name(), rank_name(class)),
-        15.0,
-        WARN,
-    ));
-    page.spawn(f.text(line.description(), 13.0, DIM));
-    page.spawn(Node {
-        column_gap: px(26),
-        margin: UiRect::vertical(px(4)),
-        ..default()
-    })
-    .with_children(|columns| {
-        for half in ratings(ship).chunks(3) {
-            columns
-                .spawn(Node {
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(5),
-                    ..default()
-                })
-                .with_children(|column| {
-                    for (name, share) in half {
-                        spawn_rating(column, f, name, *share);
-                    }
-                });
-        }
-    });
-    for fact in dossier(ship) {
-        page.spawn(f.text(&fact, 13.0, TEXT));
+    if errand == Errand::Fleet {
+        spawn_counter(line, f, setup, class);
+        return;
     }
-    page.spawn(Node {
-        margin: UiRect::top(px(4)),
-        ..row(14.0)
-    })
-    .with_children(|line| {
-        if errand == Errand::Fleet {
-            spawn_counter(line, f, setup, class);
-            return;
+    let gate = if free {
+        Gate::Owned
+    } else {
+        career.gate(class)
+    };
+    match gate {
+        Gate::Owned if errand == Errand::Browse && setup.player == class => {
+            line.spawn(f.glyph(Glyph::Check, 24.0, GOOD));
+            line.spawn(f.bold("Sua nave", 22.0, GOOD));
         }
-        let gate = if free { Gate::Owned } else { career.gate(class) };
-        match gate {
-            Gate::Owned if errand == Errand::Browse && setup.player == class => {
-                line.spawn(f.bold("É a sua nave", 15.0, GOOD));
-            }
-            Gate::Owned => {
-                line.spawn((
-                    clickable(Tone::Primary, small(220.0)),
-                    children![f.bold("Usar esta nave", 15.0, ink(Tone::Primary))],
-                    observe(move |_: On<Activate>, mut setup: ResMut<Setup>, mut progress: ResMut<Progress>, mut page: ResMut<Page>| {
+        Gate::Owned => {
+            line.spawn((
+                f.action(Tone::Primary, None, "Usar esta nave", None),
+                observe(
+                    move |_: On<Activate>,
+                          mut setup: ResMut<Setup>,
+                          mut progress: ResMut<Progress>,
+                          mut page: ResMut<Page>| {
                         setup.player = class;
                         progress.0.ship = class;
                         progress.store();
@@ -886,149 +660,76 @@ fn spawn_dossier(
                         } else {
                             *page = errand.origin();
                         }
-                    }),
-                ));
-            }
-            Gate::Open(price) => {
-                line.spawn((
-                    clickable(Tone::Primary, small(260.0)),
-                    children![f.bold(&format!("Pesquisar por {price} pontos"), 15.0, ink(Tone::Primary))],
-                    observe(move |_: On<Activate>, mut progress: ResMut<Progress>, mut page: ResMut<Page>| {
+                    },
+                ),
+            ));
+        }
+        Gate::Open(price) => {
+            let label = format!("Pesquisar por {price}");
+            line.spawn((
+                f.action(Tone::Primary, Some(Glyph::Research), &label, None),
+                observe(
+                    move |_: On<Activate>,
+                          mut progress: ResMut<Progress>,
+                          mut page: ResMut<Page>| {
                         if progress.0.develop(class) {
                             progress.store();
                             page.set_changed();
                         }
-                    }),
-                ));
-            }
-            Gate::Short(price, missing) => {
-                line.spawn(f.bold(
-                    &format!("Custa {price} pontos, faltam {missing}. Lute com naves desta nação para ganhar mais."),
-                    14.0,
-                    WARN,
-                ));
-            }
-            Gate::Behind => {
-                let names: Vec<&str> = parents(class).iter().map(|c| spec(*c).name).collect();
-                line.spawn(f.bold(&format!("Pesquise antes: {}", names.join(" ou ")), 14.0, WARN));
-            }
+                    },
+                ),
+            ));
         }
-    });
+        Gate::Short(_, missing) => {
+            line.spawn(f.glyph(Glyph::Research, 24.0, WARN));
+            line.spawn(f.bold(&format!("Faltam {missing} de pesquisa"), 22.0, WARN));
+        }
+        Gate::Behind => {
+            let names: Vec<&str> = parents(class).iter().map(|c| spec(*c).name).collect();
+            line.spawn(f.glyph(Glyph::Lock, 24.0, WARN));
+            line.spawn(f.bold(
+                &format!("Pesquise antes: {}", names.join(" ou ")),
+                22.0,
+                WARN,
+            ));
+        }
+    }
 }
 
-fn spawn_counter(line: &mut ChildSpawnerCommands, f: &Fonts, setup: &Setup, class: ShipClass) {
-    let count = setup.count(class);
-    for (label, change) in [("Tirar uma", -1i8), ("Adicionar uma", 1)] {
-        let tone = if change > 0 {
-            Tone::Primary
-        } else {
-            Tone::Plain
-        };
-        line.spawn((
-            clickable(tone, small(170.0)),
-            children![f.bold(label, 15.0, ink(tone))],
+fn spawn_counter(line: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, class: ShipClass) {
+    let button = |tone: Tone, glyph: Glyph, change: i8| {
+        (
+            clickable(
+                tone,
+                Node {
+                    width: px(64),
+                    height: px(52),
+                    ..default()
+                },
+            ),
+            children![f.glyph(glyph, 24.0, f.ink(tone))],
             observe(
                 move |_: On<Activate>, mut setup: ResMut<Setup>, mut page: ResMut<Page>| {
                     setup.change_count(class, change);
                     page.set_changed();
                 },
             ),
-        ));
-    }
+        )
+    };
+    line.spawn(button(Tone::Plain, Glyph::Minus, -1));
+    line.spawn((
+        Node {
+            width: px(44),
+            justify_content: JustifyContent::Center,
+            ..default()
+        },
+        children![f.title(&setup.count(class).to_string(), 40.0, TEXT)],
+    ));
+    line.spawn(button(Tone::Primary, Glyph::Plus, 1));
     let full = setup.total() >= MAX_SHIPS;
     line.spawn(f.bold(
-        &format!(
-            "{count} na frota, {} de {MAX_SHIPS} naves na batalha",
-            setup.total()
-        ),
-        14.0,
+        &format!("{}/{MAX_SHIPS} na batalha", setup.total()),
+        20.0,
         if full { BAD } else { TEXT },
     ));
-}
-
-/// The career page: what it is, the ship in use and the way in.
-pub fn spawn_career(
-    page: &mut ChildSpawnerCommands,
-    f: &Fonts,
-    palette: &Palette,
-    career: &Career,
-    setup: &Setup,
-) {
-    page_title_to(page, f, "Carreira", Page::Home);
-    page.spawn(Node {
-        width: px(860),
-        ..default()
-    })
-    .with_children(|block| {
-        block.spawn(f.paragraph(
-            "Batalhas entre esquadras do mesmo posto que o seu. O que você faz rende pontos de pesquisa \
-             para a nação da sua nave, e com eles você abre a próxima da árvore. Vencer rende 50% a mais. \
-             Operações, sobrevivência e campanha também rendem.",
-            16.0,
-            TEXT,
-        ));
-    });
-    page.spawn(row(26.0)).with_children(|line| {
-        for faction in Faction::ALL {
-            line.spawn(row(GAP)).with_children(|entry| {
-                entry.spawn((
-                    ImageNode::new(palette.flags[faction_index(faction)].clone()),
-                    Node {
-                        width: px(42),
-                        height: px(28),
-                        ..default()
-                    },
-                ));
-                entry.spawn(f.text(
-                    &format!(
-                        "{} pontos, {} de 40 naves",
-                        career.research(faction),
-                        career.owned_of(faction)
-                    ),
-                    14.0,
-                    DIM,
-                ));
-            });
-        }
-    });
-    group_title(page, f, "Sua nave");
-    if career.owns(setup.player) {
-        spawn_own_ship(page, f, palette, setup.player, Errand::Career);
-    } else {
-        page.spawn(f.bold(
-            &format!(
-                "Você ainda não pesquisou a {}. Escolha uma nave que já seja sua.",
-                spec(setup.player).name
-            ),
-            15.0,
-            WARN,
-        ));
-        page.spawn((
-            clickable(Tone::Primary, small(200.0)),
-            children![f.bold("Escolher nave", 15.0, ink(Tone::Primary))],
-            observe(|_: On<Activate>, mut page: ResMut<Page>| *page = Page::Tree(Errand::Career)),
-        ));
-    }
-    if let Some((faction, amount)) = career.last {
-        page.spawn(f.text(
-            &format!("Última batalha: {amount} pontos para {}", faction.name()),
-            13.0,
-            GOOD,
-        ));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn every_class_can_be_described() {
-        for class in ShipClass::EVERY {
-            for line in dossier(spec(class)) {
-                assert!(line.chars().count() < 170, "{line}");
-                assert!(!line.contains("NaN") && !line.contains("inf"), "{line}");
-            }
-        }
-    }
 }

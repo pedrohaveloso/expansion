@@ -220,6 +220,12 @@ A versão de Windows é compilada no Linux, e nada rodava lá antes de chegar ao
 
 Sem licença, ninguém tinha permissão clara para usar ou modificar o código. A GPL dá essa permissão e mantém abertas as versões que outras pessoas distribuírem. É a versão 3 porque várias dependências usam a Apache 2.0, que não combina com a GPL 2.
 
+## 2026-12-26: interface pintada como o casco
+
+As telas eram caixas pretas com contorno fino, texto pequeno e o mesmo peso para tudo, com metade da janela vazia e a nave cortada. Os menus passaram a ter a pintura da nação da nave em uso, com um só próximo passo em destaque. Na batalha a pintura some, porque lá a cor precisa significar alguma coisa. As regras estão em `DESIGN.md`.
+
+A fonte passou de Inter para Barlow, também OFL: condensada, com mais texto em tamanho maior no mesmo espaço, e com cara de letreiro pintado.
+
 ## 2026-12-26: cada arma com seu modelo
 
 Eram 39 armas com nomes e números diferentes e três desenhos, um por nação. A diferença só existia no texto. Agora cada uma tem um modelo, usado na batalha e nas imagens da interface, para que a pessoa reconheça na tela o que está voando.

@@ -2,7 +2,7 @@
 
 use super::camera::Helm;
 use super::game::{Game, Screen, step_battle};
-use super::ui::{DIM, FOE, FRIEND, Fonts, LINE, PANEL, TEXT, WARN, distance, set_text};
+use super::ui::{DIM, FOE, FRIEND, PLATE, Style, TEXT, TRACK, WARN, distance, set_text};
 use bevy::prelude::*;
 
 const SIZE: f32 = 168.0;
@@ -28,20 +28,15 @@ impl Plugin for RadarPlugin {
     }
 }
 
-pub fn spawn(root: &mut ChildSpawnerCommands, f: &Fonts) {
+pub fn spawn(root: &mut ChildSpawnerCommands, f: &Style) {
     root.spawn((
         Node {
-            position_type: PositionType::Absolute,
-            left: px(368),
-            bottom: px(20),
             width: px(SIZE),
             height: px(SIZE),
-            border: UiRect::all(px(1)),
             border_radius: BorderRadius::MAX,
             ..default()
         },
-        BackgroundColor(PANEL),
-        BorderColor::all(LINE),
+        BackgroundColor(PLATE),
     ))
     .with_children(|dish| {
         for share in [0.5, 1.0] {
@@ -57,7 +52,7 @@ pub fn spawn(root: &mut ChildSpawnerCommands, f: &Fonts) {
                     border_radius: BorderRadius::MAX,
                     ..default()
                 },
-                BorderColor::all(LINE.with_alpha(0.18)),
+                BorderColor::all(TRACK),
             ));
         }
         // The slice in front of the camera.
@@ -70,7 +65,7 @@ pub fn spawn(root: &mut ChildSpawnerCommands, f: &Fonts) {
                 height: px(SIZE / 2.0 - 10.0),
                 ..default()
             },
-            BackgroundColor(LINE),
+            BackgroundColor(TRACK),
         ));
         for index in 0..BLIPS {
             dish.spawn((
@@ -94,12 +89,12 @@ pub fn spawn(root: &mut ChildSpawnerCommands, f: &Fonts) {
             ));
         }
         dish.spawn((
-            f.text("", 11.0, DIM),
+            f.bold("", 15.0, TEXT),
             Reach,
             Node {
                 position_type: PositionType::Absolute,
-                top: px(-16),
-                left: px(4),
+                bottom: px(6),
+                left: px(SIZE / 2.0 - 18.0),
                 ..default()
             },
         ));

@@ -1,7 +1,9 @@
 //! Player preferences: stored on disk, applied live, edited from the menu or while paused.
 
 use super::camera::{MainCamera, TelescopeCamera};
-use super::ui::{Clickable, DIM, Fonts, Tone, clickable, set_text};
+use super::game::Screen;
+use super::glyphs::Glyph;
+use super::ui::{Clickable, Style, Tone, clickable, column, row, set_text};
 use crate::store;
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
@@ -28,16 +30,6 @@ pub enum Flight {
     Assisted,
     /// Nothing but the engine.
     Raw,
-}
-
-impl Flight {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Steady => "Estabilizada",
-            Self::Assisted => "Assistida",
-            Self::Raw => "Inércia pura",
-        }
-    }
 }
 
 #[derive(Resource, Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -92,43 +84,49 @@ impl Settings {
             Entry::Music => self.music = shift(self.music, 1, 0, 10),
             Entry::Sensitivity => self.sensitivity = shift(self.sensitivity, 1, 2, 30),
             Entry::Interface => self.interface = shift(self.interface, 10, 70, 160),
-            Entry::InvertY => self.invert_y = !self.invert_y,
-            Entry::Fullscreen => self.fullscreen = !self.fullscreen,
-            Entry::Keys => self.show_keys = !self.show_keys,
-            Entry::Flight => {
-                self.flight = match (self.flight, step > 0) {
-                    (Flight::Steady, true) | (Flight::Raw, false) => Flight::Assisted,
-                    (Flight::Assisted | Flight::Raw, true) => Flight::Raw,
-                    (Flight::Assisted | Flight::Steady, false) => Flight::Steady,
-                }
-            }
-            Entry::Quality => {
-                self.quality = match (self.quality, step > 0) {
-                    (Quality::Low, true) | (Quality::High, false) => Quality::Medium,
-                    (Quality::Medium | Quality::High, true) => Quality::High,
-                    (Quality::Medium | Quality::Low, false) => Quality::Low,
-                }
+            Entry::InvertY | Entry::Fullscreen | Entry::Keys | Entry::Flight | Entry::Quality => {}
+        }
+    }
+
+    /// Position of an entry between its ends, and the words beside it.
+    fn read(&self, entry: Entry) -> (f32, String) {
+        let level = |value: u8, low: u8, high: u8, percent: u32| {
+            let share = f32::from(value - low) / f32::from(high - low);
+            (share, format!("{percent}%"))
+        };
+        match entry {
+            Entry::Effects => level(self.effects, 0, 10, u32::from(self.effects) * 10),
+            Entry::Music => level(self.music, 0, 10, u32::from(self.music) * 10),
+            Entry::Sensitivity => level(self.sensitivity, 2, 30, u32::from(self.sensitivity) * 10),
+            Entry::Interface => level(self.interface, 70, 160, u32::from(self.interface)),
+            Entry::InvertY | Entry::Fullscreen | Entry::Keys | Entry::Flight | Entry::Quality => {
+                (0.0, String::new())
             }
         }
     }
 
-    fn read(&self, entry: Entry) -> String {
-        let yes = |on: bool| if on { "Sim" } else { "Não" }.to_string();
+    /// Which of `Entry::options` is in force.
+    fn option(&self, entry: Entry) -> usize {
         match entry {
-            Entry::Effects => format!("{}%", u32::from(self.effects) * 10),
-            Entry::Music => format!("{}%", u32::from(self.music) * 10),
-            Entry::Sensitivity => format!("{}%", u32::from(self.sensitivity) * 10),
-            Entry::Interface => format!("{}%", self.interface),
-            Entry::InvertY => yes(self.invert_y),
-            Entry::Fullscreen => yes(self.fullscreen),
-            Entry::Keys => yes(self.show_keys),
-            Entry::Flight => self.flight.name().to_string(),
-            Entry::Quality => match self.quality {
-                Quality::Low => "Baixa",
-                Quality::Medium => "Média",
-                Quality::High => "Alta",
+            Entry::InvertY => usize::from(self.invert_y),
+            Entry::Fullscreen => usize::from(self.fullscreen),
+            Entry::Keys => usize::from(self.show_keys),
+            Entry::Flight => self.flight as usize,
+            Entry::Quality => self.quality as usize,
+            Entry::Effects | Entry::Music | Entry::Sensitivity | Entry::Interface => 0,
+        }
+    }
+
+    fn choose(&mut self, entry: Entry, option: usize) {
+        match entry {
+            Entry::InvertY => self.invert_y = option == 1,
+            Entry::Fullscreen => self.fullscreen = option == 1,
+            Entry::Keys => self.show_keys = option == 1,
+            Entry::Flight => self.flight = [Flight::Steady, Flight::Assisted, Flight::Raw][option],
+            Entry::Quality => {
+                self.quality = [Quality::Low, Quality::Medium, Quality::High][option];
             }
-            .to_string(),
+            Entry::Effects | Entry::Music | Entry::Sensitivity | Entry::Interface => {}
         }
     }
 }
@@ -147,18 +145,56 @@ enum Entry {
 }
 
 impl Entry {
-    const ALL: [(Self, &'static str); 9] = [
-        (Self::Flight, "Pilotagem"),
-        (Self::Effects, "Volume dos efeitos"),
-        (Self::Music, "Volume da música"),
-        (Self::Sensitivity, "Velocidade do mouse"),
-        (Self::InvertY, "Inverter eixo vertical"),
-        (Self::Fullscreen, "Tela cheia"),
-        (Self::Quality, "Qualidade gráfica"),
-        (Self::Interface, "Tamanho da interface"),
-        (Self::Keys, "Mostrar teclas na batalha"),
+    /// Grouped by what they are about.
+    const GROUPS: [(Glyph, &'static [(Self, &'static str)]); 3] = [
+        (
+            Glyph::Training,
+            &[
+                (Self::Flight, "Pilotagem"),
+                (Self::Sensitivity, "Velocidade do mouse"),
+                (Self::InvertY, "Inverter eixo vertical"),
+                (Self::Keys, "Teclas na batalha"),
+            ],
+        ),
+        (
+            Glyph::Signal,
+            &[
+                (Self::Effects, "Volume dos efeitos"),
+                (Self::Music, "Volume da música"),
+            ],
+        ),
+        (
+            Glyph::Hunter,
+            &[
+                (Self::Fullscreen, "Tela cheia"),
+                (Self::Quality, "Qualidade gráfica"),
+                (Self::Interface, "Tamanho da interface"),
+            ],
+        ),
     ];
+
+    /// Names of the options; empty for what is set along a scale.
+    fn options(self) -> &'static [&'static str] {
+        match self {
+            Self::InvertY | Self::Fullscreen | Self::Keys => &["Não", "Sim"],
+            Self::Flight => &["Estabilizada", "Assistida", "Inércia pura"],
+            Self::Quality => &["Baixa", "Média", "Alta"],
+            Self::Effects | Self::Music | Self::Sensitivity | Self::Interface => &[],
+        }
+    }
 }
+
+/// One option of an entry.
+#[derive(Component)]
+struct Pick(Entry, usize);
+
+/// Words on an option, which change colour with it.
+#[derive(Component)]
+struct PickLabel(Entry, usize);
+
+/// Filled part of a scale.
+#[derive(Component)]
+struct Fill(Entry);
 
 pub struct SettingsPlugin;
 
@@ -169,6 +205,7 @@ impl Plugin for SettingsPlugin {
                 Update,
                 (
                     apply,
+                    fit_interface,
                     keep.run_if(resource_changed::<Settings>),
                     show_values,
                 ),
@@ -191,7 +228,6 @@ fn apply(
     settings: Res<Settings>,
     options: Res<super::Options>,
     mut window: Single<&mut Window, With<PrimaryWindow>>,
-    mut scale: ResMut<UiScale>,
     mut suns: Query<&mut DirectionalLight>,
     main: Single<(Entity, &mut Bloom), With<MainCamera>>,
     telescope: Single<Entity, With<TelescopeCamera>>,
@@ -199,7 +235,6 @@ fn apply(
     if !settings.is_changed() {
         return;
     }
-    scale.0 = f32::from(settings.interface) / 100.0;
     let mode = if settings.fullscreen && !options.windowed {
         WindowMode::BorderlessFullscreen(MonitorSelection::Primary)
     } else {
@@ -226,59 +261,174 @@ fn apply(
     commands.entity(*telescope).insert(samples);
 }
 
-/// Rows of the settings form; the caller provides the surrounding column.
-pub fn spawn_form(parent: &mut ChildSpawnerCommands, f: &Fonts) {
-    for (entry, label) in Entry::ALL {
+/// Space the screens are laid out for: the menus use all of it, the battle a little less.
+const MENU: Vec2 = Vec2::new(1900.0, 1010.0);
+const BATTLE: Vec2 = Vec2::new(1640.0, 960.0);
+
+/// Interface size that was asked for, or the largest at which nothing overlaps.
+fn fitted(interface: u8, window: Vec2, layout: Vec2) -> f32 {
+    let room = (window / layout).min_element().max(0.1);
+    (f32::from(interface) / 100.0).min(room)
+}
+
+fn fit_interface(
+    settings: Res<Settings>,
+    screen: Res<State<Screen>>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    mut scale: ResMut<UiScale>,
+) {
+    let layout = if *screen.get() == Screen::Battle {
+        BATTLE
+    } else {
+        MENU
+    };
+    let size = fitted(settings.interface, window.size(), layout);
+    if (scale.0 - size).abs() > 1e-3 {
+        scale.0 = size;
+    }
+}
+
+/// The whole form, `width` wide and with lines of the given height.
+pub fn spawn_form(parent: &mut ChildSpawnerCommands, f: &Style, width: f32, height: f32) {
+    for (glyph, entries) in Entry::GROUPS {
         parent
             .spawn(Node {
-                align_items: AlignItems::Center,
-                column_gap: px(8),
+                column_gap: px(18),
+                margin: UiRect::bottom(px(height * 0.3)),
                 ..default()
             })
-            .with_children(|row| {
-                row.spawn((
+            .with_children(|group| {
+                group.spawn((
                     Node {
-                        width: px(230),
-                        ..default()
+                        height: px(height),
+                        ..row(0.0)
                     },
-                    children![f.text(label, 15.0, DIM)],
+                    children![f.glyph(glyph, 28.0, f.livery.stripe)],
                 ));
-                let mut step = |sign: &str, change: i8| {
-                    row.spawn((
-                        clickable(
-                            Tone::Plain,
-                            Node {
-                                width: px(30),
-                                height: px(30),
-                                ..default()
-                            },
-                        ),
-                        children![f.bold(sign, 16.0, super::ui::TEXT)],
-                        observe(move |_: On<Activate>, mut settings: ResMut<Settings>| {
-                            settings.nudge(entry, change);
-                        }),
-                    ));
-                };
-                step("\u{2212}", -1);
-                step("+", 1);
-                row.spawn((
-                    Node {
-                        width: px(70),
-                        margin: UiRect::left(px(8)),
-                        ..default()
-                    },
-                    children![(f.bold("", 15.0, super::ui::TEXT), entry)],
-                ));
+                group.spawn(column(6.0)).with_children(|rows| {
+                    for (entry, label) in entries {
+                        rows.spawn(Node {
+                            width: px(width - 46.0),
+                            height: px(height),
+                            justify_content: JustifyContent::SpaceBetween,
+                            ..row(12.0)
+                        })
+                        .with_children(|line| {
+                            line.spawn(f.bold(label, 23.0, f.livery.pale));
+                            line.spawn(row(2.0)).with_children(|control| {
+                                if entry.options().is_empty() {
+                                    spawn_scale(control, f, *entry);
+                                } else {
+                                    spawn_options(control, f, *entry);
+                                }
+                            });
+                        });
+                    }
+                });
             });
     }
 }
 
+fn spawn_options(control: &mut ChildSpawnerCommands, f: &Style, entry: Entry) {
+    for (index, name) in entry.options().iter().enumerate() {
+        control.spawn((
+            clickable(
+                Tone::Plain,
+                Node {
+                    height: px(38),
+                    min_width: px(64),
+                    padding: UiRect::horizontal(px(12)),
+                    ..default()
+                },
+            ),
+            Pick(entry, index),
+            children![(f.bold(name, 18.0, f.livery.pale), PickLabel(entry, index))],
+            observe(move |_: On<Activate>, mut settings: ResMut<Settings>| {
+                settings.choose(entry, index);
+            }),
+        ));
+    }
+}
+
+fn spawn_scale(control: &mut ChildSpawnerCommands, f: &Style, entry: Entry) {
+    control.spawn((
+        Node {
+            width: px(60),
+            justify_content: JustifyContent::FlexEnd,
+            margin: UiRect::right(px(10)),
+            ..default()
+        },
+        children![(f.bold("", 20.0, f.livery.pale), entry)],
+    ));
+    let step = |glyph: Glyph, change: i8| {
+        (
+            clickable(
+                Tone::Plain,
+                Node {
+                    width: px(38),
+                    height: px(38),
+                    ..default()
+                },
+            ),
+            children![f.glyph(glyph, 16.0, f.livery.pale)],
+            observe(move |_: On<Activate>, mut settings: ResMut<Settings>| {
+                settings.nudge(entry, change);
+            }),
+        )
+    };
+    control.spawn(step(Glyph::Minus, -1));
+    control.spawn((
+        Node {
+            width: px(150),
+            height: px(8),
+            margin: UiRect::horizontal(px(8)),
+            ..default()
+        },
+        BackgroundColor(f.livery.deep),
+        children![(
+            Fill(entry),
+            Node {
+                height: percent(100),
+                ..default()
+            },
+            BackgroundColor(f.livery.stripe),
+        )],
+    ));
+    control.spawn(step(Glyph::Plus, 1));
+}
+
 fn show_values(
     settings: Res<Settings>,
-    mut values: Query<(&Entry, &mut Text), Without<Clickable>>,
+    style: Res<Style>,
+    mut values: Query<(&Entry, &mut Text)>,
+    mut fills: Query<(&Fill, &mut Node)>,
+    mut picks: Query<(&Pick, &mut Clickable)>,
+    mut labels: Query<(&PickLabel, &mut TextColor)>,
 ) {
     for (entry, mut text) in &mut values {
-        set_text(&mut text, settings.read(*entry));
+        set_text(&mut text, settings.read(*entry).1);
+    }
+    for (fill, mut node) in &mut fills {
+        let width = percent(settings.read(fill.0).0 * 100.0);
+        if node.width != width {
+            node.width = width;
+        }
+    }
+    let tone = |entry: Entry, option: usize| {
+        if settings.option(entry) == option {
+            Tone::Chosen
+        } else {
+            Tone::Plain
+        }
+    };
+    for (pick, mut button) in &mut picks {
+        let tone = tone(pick.0, pick.1);
+        if button.0 != tone {
+            button.0 = tone;
+        }
+    }
+    for (label, mut color) in &mut labels {
+        color.set_if_neq(TextColor(style.ink(tone(label.0, label.1))));
     }
 }
 
@@ -289,17 +439,38 @@ mod tests {
 
     #[test]
     fn every_entry_stays_in_range() {
-        for (entry, _) in Entry::ALL {
+        let entries = Entry::GROUPS.iter().flat_map(|(_, entries)| *entries);
+        for &(entry, _) in entries {
             let mut settings = Settings::default();
+            for option in 0..entry.options().len() {
+                settings.choose(entry, option);
+                assert_eq!(settings.option(entry), option);
+            }
             for step in [1, -1] {
                 for _ in 0..40 {
                     settings.nudge(entry, step);
                     assert!(settings.effects <= 10 && settings.music <= 10);
                     assert!((70..=160).contains(&settings.interface));
                     assert!((2..=30).contains(&settings.sensitivity));
+                    assert!((0.0..=1.0).contains(&settings.read(entry).0));
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_interface_never_outgrows_the_window() {
+        let full = Vec2::new(1920.0, 1080.0);
+        assert!((fitted(100, full, MENU) - 1.0).abs() < 1e-6);
+        assert!((fitted(70, full, MENU) - 0.7).abs() < 1e-6);
+        for window in [full, Vec2::new(1366.0, 768.0), Vec2::new(1280.0, 1024.0)] {
+            for layout in [MENU, BATTLE] {
+                let size = fitted(160, window, layout);
+                assert!((layout * size).cmple(window + 0.01).all(), "{window}");
+            }
+        }
+        // A larger screen gives the setting its whole range back.
+        assert!((fitted(130, full * 2.0, MENU) - 1.3).abs() < 1e-6);
     }
 
     #[test]

@@ -1,14 +1,16 @@
 //! Campaign screens: sector map, signals and ports. The rules live in `crate::campaign`.
 
 use super::game::{Game, Mode, Plan, Screen, Setup, launch, step_battle};
-use super::menu::{Page, page_title, small};
-use super::ui::{BAD, DIM, Fonts, GOOD, LINE, PANEL, TEXT, Tone, WARN, clickable, ink};
+use super::glyphs::{Glyph, of_module, of_refit, of_stop};
+use super::menu::{Page, page_title};
+use super::portraits::close_up;
+use super::ui::{BAD, GOOD, Style, Tone, WARN, clickable, column, meter, row};
 use crate::campaign::{
     Campaign, FILE, HUNTED, MAX_SQUADRON, Phase, REFIT_PRICE, SECTORS, SIGNALS, ShipRecord, Stop,
 };
 use crate::sim::Verdict;
 use crate::sim::ship::Health;
-use crate::sim::spec::{Faction, spec};
+use crate::sim::spec::{Faction, ShipClass, spec};
 use crate::store;
 use bevy::prelude::*;
 use bevy::ui_widgets::{Activate, observe};
@@ -30,6 +32,12 @@ impl Journey {
     }
 }
 
+/// How hard the next voyage will be, before it starts.
+#[derive(Resource)]
+pub struct Opening {
+    hardness: u8,
+}
+
 pub struct CampaignPlugin;
 
 impl Plugin for CampaignPlugin {
@@ -38,12 +46,14 @@ impl Plugin for CampaignPlugin {
         if let Some(campaign) = &mut saved {
             campaign.resume();
         }
-        app.insert_resource(Journey(saved)).add_systems(
-            Update,
-            bring_home
-                .after(step_battle)
-                .run_if(in_state(Screen::Battle)),
-        );
+        app.insert_resource(Opening { hardness: 1 })
+            .insert_resource(Journey(saved))
+            .add_systems(
+                Update,
+                bring_home
+                    .after(step_battle)
+                    .run_if(in_state(Screen::Battle)),
+            );
     }
 }
 
@@ -63,24 +73,16 @@ fn bring_home(game: Res<Game>, mut journey: ResMut<Journey>, mut done: Local<boo
     }
 }
 
-fn column(gap: f32) -> Node {
-    Node {
-        flex_direction: FlexDirection::Column,
-        row_gap: px(gap),
-        ..default()
-    }
-}
-
-fn card(width: f32) -> impl Bundle {
+/// Part of the page sunk into the plate, where buttons stand out.
+fn card(f: &Style, width: Val) -> impl Bundle {
     (
         Node {
-            width: px(width),
-            padding: UiRect::axes(px(16), px(12)),
-            border: UiRect::all(px(1)),
-            ..column(6.0)
+            width,
+            padding: UiRect::axes(px(20), px(16)),
+            align_items: AlignItems::FlexStart,
+            ..column(12.0)
         },
-        BackgroundColor(PANEL),
-        BorderColor::all(LINE),
+        BackgroundColor(f.livery.deep),
     )
 }
 
@@ -97,9 +99,14 @@ fn act(change: impl Fn(&mut Campaign) + Send + Sync + 'static) -> impl Bundle {
     )
 }
 
-pub fn spawn_page(page: &mut ChildSpawnerCommands, f: &Fonts, journey: &Journey) {
+pub fn spawn_page(
+    page: &mut ChildSpawnerCommands,
+    f: &Style,
+    journey: &Journey,
+    opening: &Opening,
+) {
     let Some(campaign) = &journey.0 else {
-        spawn_intro(page, f);
+        spawn_intro(page, f, opening);
         return;
     };
     match campaign.phase {
@@ -108,53 +115,85 @@ pub fn spawn_page(page: &mut ChildSpawnerCommands, f: &Fonts, journey: &Journey)
     }
 }
 
-fn spawn_intro(page: &mut ChildSpawnerCommands, f: &Fonts) {
+fn spawn_intro(page: &mut ChildSpawnerCommands, f: &Style, opening: &Opening) {
+    let hardness = opening.hardness;
     page_title(page, f, "Campanha");
-    for line in [
-        "Sua frota se dispersou longe de casa. Restaram duas naves, pouca munição e uma patrulha atrás de vocês.",
-        "Atravesse quatro setores. Dano, munição e gente perdida continuam com você de uma batalha para outra.",
-        "Entre as batalhas, escolha o caminho: carga para capturar, comboios para salvar, portos para reparar.",
-    ] {
-        page.spawn(f.paragraph(line, 16.0, TEXT));
-    }
-    page.spawn(f.text("Qual bandeira você defende?", 14.0, DIM));
-    for (hardness, label) in [(0u8, "Tranquila"), (1, "Normal"), (2, "Implacável")] {
-        page.spawn(Node {
-            column_gap: px(10),
-            align_items: AlignItems::Center,
+    page.spawn((
+        Node {
+            width: px(840),
             ..default()
-        })
-        .with_children(|row| {
-            row.spawn((
-                Node {
-                    width: px(110),
-                    ..default()
-                },
-                children![f.bold(label, 15.0, TEXT)],
+        },
+        children![f.paragraph(
+            "Restaram duas naves, pouca munição e uma patrulha atrás de vocês. Atravesse quatro \
+             setores: dano, munição e gente perdida continuam de uma batalha para outra.",
+            22.0,
+            f.livery.pale,
+        )],
+    ));
+    page.spawn(row(2.0)).with_children(|line| {
+        for (level, label) in [(0u8, "Tranquila"), (1, "Normal"), (2, "Implacável")] {
+            let tone = if level == hardness {
+                Tone::Chosen
+            } else {
+                Tone::Plain
+            };
+            line.spawn((
+                clickable(
+                    tone,
+                    Node {
+                        height: px(46),
+                        padding: UiRect::horizontal(px(22)),
+                        ..default()
+                    },
+                ),
+                children![f.bold(label, 21.0, f.ink(tone))],
+                observe(
+                    move |_: On<Activate>, mut opening: ResMut<Opening>, mut page: ResMut<Page>| {
+                        opening.hardness = level;
+                        page.set_changed();
+                    },
+                ),
             ));
-            for faction in Faction::ALL {
-                row.spawn((
-                    clickable(Tone::Plain, small(210.0)),
-                    children![f.bold(faction.name(), 14.0, TEXT)],
-                    observe(
-                        move |_: On<Activate>,
-                              mut journey: ResMut<Journey>,
-                              mut page: ResMut<Page>| {
-                            let seed = SystemTime::now()
-                                .duration_since(UNIX_EPOCH)
-                                .map_or(1, |now| now.as_nanos() as u64);
-                            journey.0 = Some(Campaign::new(faction, hardness, seed));
-                            journey.store();
-                            page.set_changed();
-                        },
-                    ),
-                ));
-            }
-        });
-    }
+        }
+    });
+    // Choosing a flag is what starts the voyage.
+    page.spawn(Node {
+        margin: UiRect::top(px(10)),
+        ..row(12.0)
+    })
+    .with_children(|line| {
+        for faction in Faction::ALL {
+            line.spawn((
+                clickable(
+                    Tone::Plain,
+                    Node {
+                        height: px(330),
+                        flex_direction: FlexDirection::Column,
+                        padding: UiRect::all(px(16)),
+                        row_gap: px(26),
+                        ..default()
+                    },
+                ),
+                children![
+                    f.flag(faction, 258.0),
+                    f.title(faction.name(), 32.0, f.livery.pale)
+                ],
+                observe(
+                    move |_: On<Activate>, mut journey: ResMut<Journey>, mut page: ResMut<Page>| {
+                        let seed = SystemTime::now()
+                            .duration_since(UNIX_EPOCH)
+                            .map_or(1, |now| now.as_nanos() as u64);
+                        journey.0 = Some(Campaign::new(faction, hardness, seed));
+                        journey.store();
+                        page.set_changed();
+                    },
+                ),
+            ));
+        }
+    });
 }
 
-fn spawn_epilogue(page: &mut ChildSpawnerCommands, f: &Fonts, campaign: &Campaign) {
+fn spawn_epilogue(page: &mut ChildSpawnerCommands, f: &Style, campaign: &Campaign) {
     let won = campaign.phase == Phase::Won;
     page_title(page, f, if won { "Em casa" } else { "Fim da viagem" });
     let line = if won {
@@ -169,14 +208,29 @@ fn spawn_epilogue(page: &mut ChildSpawnerCommands, f: &Fonts, campaign: &Campaig
             campaign.sector, campaign.battles
         )
     };
-    page.spawn(f.text(&line, 17.0, TEXT));
+    page.spawn(row(18.0)).with_children(|words| {
+        let glyph = if won { Glyph::Home } else { Glyph::Skull };
+        words.spawn(f.glyph(glyph, 54.0, f.livery.stripe));
+        words.spawn((
+            Node {
+                width: px(760),
+                ..default()
+            },
+            children![f.paragraph(&line, 23.0, f.livery.pale)],
+        ));
+    });
     if !campaign.fallen.is_empty() {
         let names = campaign.fallen.join(", ");
-        page.spawn(f.text(&format!("Não voltaram: {names}."), 15.0, DIM));
+        page.spawn((
+            Node {
+                width: px(840),
+                ..default()
+            },
+            children![f.paragraph(&format!("Não voltaram: {names}."), 19.0, f.livery.soft)],
+        ));
     }
     page.spawn((
-        clickable(Tone::Primary, small(260.0)),
-        children![f.bold("Nova campanha", 15.0, ink(Tone::Primary))],
+        f.action(Tone::Primary, None, "Nova campanha", None),
         observe(
             |_: On<Activate>, mut journey: ResMut<Journey>, mut page: ResMut<Page>| {
                 journey.0 = None;
@@ -187,43 +241,72 @@ fn spawn_epilogue(page: &mut ChildSpawnerCommands, f: &Fonts, campaign: &Campaig
     ));
 }
 
-fn spawn_journey(page: &mut ChildSpawnerCommands, f: &Fonts, campaign: &Campaign) {
-    page_title(page, f, &format!("Setor {} de {SECTORS}", campaign.sector));
-    let hunted = campaign.pursuit >= HUNTED;
+fn spawn_journey(page: &mut ChildSpawnerCommands, f: &Style, campaign: &Campaign) {
     page.spawn(Node {
-        column_gap: px(28),
-        ..default()
+        width: percent(100),
+        justify_content: JustifyContent::SpaceBetween,
+        ..row(0.0)
     })
-    .with_children(|row| {
-        row.spawn(f.bold(&format!("Suprimentos: {}", campaign.supplies), 17.0, WARN));
-        let chase = campaign.pursuit.min(HUNTED);
-        row.spawn(f.bold(
-            &format!("Perseguição: {chase} de {HUNTED}"),
-            17.0,
-            if hunted { BAD } else { TEXT },
-        ));
+    .with_children(|head| {
+        page_title(head, f, &format!("Setor {}/{SECTORS}", campaign.sector));
+        head.spawn(row(44.0)).with_children(|state| {
+            state.spawn(row(10.0)).with_children(|stock| {
+                stock.spawn(f.glyph(Glyph::Crate, 30.0, f.livery.stripe));
+                stock.spawn(f.title(&campaign.supplies.to_string(), 38.0, f.livery.pale));
+                stock.spawn(f.text("suprimentos", 18.0, f.livery.soft));
+            });
+            state.spawn(row(6.0)).with_children(|chase| {
+                let hunted = campaign.pursuit >= HUNTED;
+                let tint = if hunted { BAD } else { f.livery.stripe };
+                chase.spawn(f.glyph(Glyph::Hunter, 30.0, tint));
+                for step in 0..HUNTED {
+                    let fill = if step < campaign.pursuit {
+                        tint
+                    } else {
+                        f.livery.deep
+                    };
+                    chase.spawn((
+                        Node {
+                            width: px(20),
+                            height: px(26),
+                            ..default()
+                        },
+                        BackgroundColor(fill),
+                    ));
+                }
+                let word = if hunted {
+                    "alcançados"
+                } else {
+                    "perseguição"
+                };
+                chase.spawn(f.text(word, 18.0, if hunted { BAD } else { f.livery.soft }));
+            });
+        });
     });
     page.spawn(Node {
-        column_gap: px(22),
+        column_gap: px(24),
         align_items: AlignItems::FlexStart,
         ..default()
     })
-    .with_children(|row| {
-        row.spawn(column(12.0)).with_children(|left| {
+    .with_children(|line| {
+        line.spawn(column(14.0)).with_children(|left| {
             spawn_map(left, f, campaign);
-            left.spawn(card(860.0)).with_children(|news| {
-                if campaign.news.is_empty() {
-                    news.spawn(f.text("Nada a relatar.", 14.0, DIM));
-                }
-                for line in &campaign.news {
-                    news.spawn(f.paragraph(line, 14.0, TEXT));
-                }
-            });
+            if !campaign.news.is_empty() {
+                left.spawn(Node {
+                    width: px(MAP.x),
+                    ..column(4.0)
+                })
+                .with_children(|news| {
+                    for line in &campaign.news {
+                        news.spawn(f.paragraph(line, 18.0, f.livery.pale));
+                    }
+                });
+            }
             if campaign.phase == Phase::Docked {
                 spawn_stop(left, f, campaign);
             }
         });
-        row.spawn(column(10.0)).with_children(|right| {
+        line.spawn(column(10.0)).with_children(|right| {
             for (index, ship) in campaign.squadron.iter().enumerate() {
                 spawn_ship(right, f, campaign, index, ship);
             }
@@ -231,10 +314,10 @@ fn spawn_journey(page: &mut ChildSpawnerCommands, f: &Fonts, campaign: &Campaign
     });
 }
 
-const MAP: Vec2 = Vec2::new(860.0, 330.0);
-const DOT: Vec2 = Vec2::new(136.0, 46.0);
+const MAP: Vec2 = Vec2::new(1080.0, 400.0);
+const DOT: Vec2 = Vec2::new(118.0, 74.0);
 
-fn spawn_map(parent: &mut ChildSpawnerCommands, f: &Fonts, campaign: &Campaign) {
+fn spawn_map(parent: &mut ChildSpawnerCommands, f: &Style, campaign: &Campaign) {
     let last = campaign
         .nodes
         .iter()
@@ -244,30 +327,29 @@ fn spawn_map(parent: &mut ChildSpawnerCommands, f: &Fonts, campaign: &Campaign) 
         .max(1);
     let place = |index: usize| {
         let node = &campaign.nodes[index];
-        let room = MAP - DOT - Vec2::new(24.0, 24.0);
+        let room = MAP - DOT - Vec2::new(36.0, 36.0);
         Vec2::new(
-            12.0 + room.x * node.column as f32 / last as f32,
-            12.0 + room.y * node.height,
+            18.0 + room.x * node.column as f32 / last as f32,
+            18.0 + room.y * node.height,
         ) + DOT / 2.0
     };
     let open = campaign.reachable();
+    let paint = &f.livery;
     parent
         .spawn((
             Node {
                 width: px(MAP.x),
                 height: px(MAP.y),
-                border: UiRect::all(px(1)),
                 ..default()
             },
-            BackgroundColor(PANEL),
-            BorderColor::all(LINE),
+            BackgroundColor(paint.deep),
         ))
         .with_children(|map| {
             for (index, node) in campaign.nodes.iter().enumerate() {
                 for &next in &node.next {
-                    let (from, to) = (place(index), place(next));
                     let ahead = campaign.at == Some(index) && open.contains(&next);
-                    spawn_line(map, from, to, if ahead { WARN } else { LINE });
+                    let color = if ahead { paint.stripe } else { paint.lift };
+                    spawn_line(map, place(index), place(next), color);
                 }
             }
             for (index, node) in campaign.nodes.iter().enumerate() {
@@ -278,29 +360,34 @@ fn spawn_map(parent: &mut ChildSpawnerCommands, f: &Fonts, campaign: &Campaign) 
                     top: px(at.y),
                     width: px(DOT.x),
                     height: px(DOT.y),
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    row_gap: px(3),
                     ..default()
                 };
                 let here = campaign.at == Some(index);
-                if open.contains(&index) {
+                let reachable = open.contains(&index);
+                let ink = if reachable {
+                    f.ink(Tone::Primary)
+                } else if here {
+                    f.ink(Tone::Chosen)
+                } else {
+                    paint.soft
+                };
+                let mut stop = if reachable {
                     map.spawn((
                         clickable(Tone::Primary, slot),
-                        children![f.bold(node.stop.name(), 13.0, ink(Tone::Primary))],
                         act(move |campaign| campaign.travel(index)),
-                    ));
+                    ))
                 } else {
-                    let color = if here { WARN } else { LINE };
-                    map.spawn((
-                        Node {
-                            border: UiRect::all(px(if here { 2.0 } else { 1.0 })),
-                            align_items: AlignItems::Center,
-                            justify_content: JustifyContent::Center,
-                            ..slot
-                        },
-                        BackgroundColor(Color::srgb(0.02, 0.03, 0.045)),
-                        BorderColor::all(color),
-                        children![f.text(node.stop.name(), 13.0, if here { TEXT } else { DIM })],
-                    ));
-                }
+                    let fill = if here { paint.pale } else { paint.field };
+                    map.spawn((slot, BackgroundColor(fill)))
+                };
+                stop.with_children(|stop| {
+                    stop.spawn(f.glyph(of_stop(node.stop), 30.0, ink));
+                    stop.spawn(f.bold(node.stop.name(), 16.0, ink));
+                });
             }
         });
 }
@@ -313,9 +400,9 @@ fn spawn_line(map: &mut ChildSpawnerCommands, from: Vec2, to: Vec2, color: Color
         Node {
             position_type: PositionType::Absolute,
             left: px(middle.x - length / 2.0),
-            top: px(middle.y - 1.0),
+            top: px(middle.y - 2.0),
             width: px(length),
-            height: px(2),
+            height: px(4),
             ..default()
         },
         UiTransform::from_rotation(Rot2::radians(along.y.atan2(along.x))),
@@ -324,35 +411,45 @@ fn spawn_line(map: &mut ChildSpawnerCommands, from: Vec2, to: Vec2, color: Color
 }
 
 /// What can be done at the current stop.
-fn spawn_stop(parent: &mut ChildSpawnerCommands, f: &Fonts, campaign: &Campaign) {
+fn spawn_stop(parent: &mut ChildSpawnerCommands, f: &Style, campaign: &Campaign) {
     let Some(stop) = campaign.stop() else {
         return;
     };
-    parent.spawn(card(860.0)).with_children(|panel| {
-        panel.spawn(f.bold(stop.name(), 18.0, TEXT));
+    let pale = f.livery.pale;
+    parent.spawn(card(f, px(MAP.x))).with_children(|panel| {
+        panel.spawn(row(14.0)).with_children(|head| {
+            head.spawn(f.glyph(of_stop(stop), 34.0, f.livery.stripe));
+            head.spawn(f.bold(stop.name(), 30.0, pale));
+        });
         if let (Stop::Signal, Some(signal)) = (stop, campaign.signal) {
-            panel.spawn(f.paragraph(SIGNALS[signal].text, 15.0, TEXT));
-            panel
-                .spawn(Node {
-                    column_gap: px(10),
-                    ..default()
-                })
-                .with_children(|row| {
-                    for (index, choice) in SIGNALS[signal].choices.iter().enumerate() {
-                        row.spawn((
-                            clickable(Tone::Plain, small(300.0)),
-                            children![f.bold(choice.label, 14.0, TEXT)],
-                            act(move |campaign| campaign.answer(index)),
-                        ));
-                    }
-                });
+            panel.spawn(f.paragraph(SIGNALS[signal].text, 20.0, pale));
+            panel.spawn(row(10.0)).with_children(|line| {
+                for (index, choice) in SIGNALS[signal].choices.iter().enumerate() {
+                    line.spawn((
+                        clickable(
+                            Tone::Plain,
+                            Node {
+                                height: px(52),
+                                padding: UiRect::horizontal(px(22)),
+                                ..default()
+                            },
+                        ),
+                        children![f.bold(choice.label, 21.0, pale)],
+                        act(move |campaign| campaign.answer(index)),
+                    ));
+                }
+            });
             return;
         }
-        panel.spawn(f.text(stop.about(), 15.0, TEXT));
         if stop.is_battle() {
+            panel.spawn(f.text(stop.about(), 20.0, pale));
             panel.spawn((
-                clickable(Tone::Primary, small(260.0)),
-                children![f.bold("Entrar em combate", 15.0, ink(Tone::Primary))],
+                f.action(
+                    Tone::Primary,
+                    Some(Glyph::Operations),
+                    "Entrar em combate",
+                    None,
+                ),
                 observe(engage),
             ));
             return;
@@ -381,167 +478,293 @@ fn engage(
     launch(commands, &plan, false, next);
 }
 
-fn spawn_port(panel: &mut ChildSpawnerCommands, f: &Fonts, campaign: &Campaign) {
-    if let Some(class) = campaign.market.ship {
-        let price = Campaign::ship_price(class);
-        let room = campaign.squadron.len() < MAX_SQUADRON;
-        let offer = spec(class);
-        let label = format!(
-            "Contratar {} ({}): {price}",
-            offer.name,
-            offer.role.to_lowercase()
-        );
-        offer_button(
-            panel,
-            f,
-            &label,
-            room && campaign.supplies >= price,
-            Campaign::buy_ship,
-        );
-    }
+fn spawn_port(panel: &mut ChildSpawnerCommands, f: &Style, campaign: &Campaign) {
     let flagship = &campaign.squadron[0];
-    for refit in &campaign.market.refits {
-        if flagship.refits.contains(refit) {
-            continue;
-        }
-        let refit = *refit;
-        let label = format!(
-            "{} na capitânia ({}): {REFIT_PRICE}",
-            refit.name(),
-            refit.effect()
-        );
-        offer_button(
-            panel,
-            f,
-            &label,
-            campaign.supplies >= REFIT_PRICE,
-            move |campaign| {
-                campaign.buy_refit(0, refit);
-            },
-        );
-    }
+    panel
+        .spawn(Node {
+            flex_wrap: FlexWrap::Wrap,
+            column_gap: px(8),
+            row_gap: px(8),
+            ..default()
+        })
+        .with_children(|shelf| {
+            if let Some(class) = campaign.market.ship {
+                let price = Campaign::ship_price(class);
+                let room = campaign.squadron.len() < MAX_SQUADRON;
+                let offer = spec(class);
+                let goods = Goods {
+                    picture: Picture::Ship(class),
+                    name: offer.name,
+                    about: offer.role,
+                    price,
+                    available: room && campaign.supplies >= price,
+                };
+                spawn_goods(shelf, f, &goods, Campaign::buy_ship);
+            }
+            for refit in &campaign.market.refits {
+                if flagship.refits.contains(refit) {
+                    continue;
+                }
+                let refit = *refit;
+                let goods = Goods {
+                    picture: Picture::Glyph(of_refit(refit)),
+                    name: refit.name(),
+                    about: refit.effect(),
+                    price: REFIT_PRICE,
+                    available: campaign.supplies >= REFIT_PRICE,
+                };
+                spawn_goods(shelf, f, &goods, move |campaign| {
+                    campaign.buy_refit(0, refit);
+                });
+            }
+        });
     panel.spawn((
-        clickable(Tone::Primary, small(260.0)),
-        children![f.bold("Seguir viagem", 15.0, ink(Tone::Primary))],
+        f.action(Tone::Primary, None, "Seguir viagem", None),
         act(Campaign::leave),
     ));
 }
 
-/// Line that can be bought, or a dimmed one when it cannot.
-fn offer_button(
-    parent: &mut ChildSpawnerCommands,
-    f: &Fonts,
-    label: &str,
+enum Picture {
+    Ship(ShipClass),
+    Glyph(Glyph),
+}
+
+/// Something for sale in a port.
+struct Goods {
+    picture: Picture,
+    name: &'static str,
+    about: &'static str,
+    price: u32,
     available: bool,
+}
+
+fn spawn_goods(
+    shelf: &mut ChildSpawnerCommands,
+    f: &Style,
+    goods: &Goods,
     buy: impl Fn(&mut Campaign) + Send + Sync + 'static,
 ) {
     let node = Node {
-        padding: UiRect::axes(px(12), px(7)),
-        align_self: AlignSelf::FlexStart,
-        ..default()
+        width: px(516),
+        height: px(72),
+        padding: UiRect::horizontal(px(16)),
+        justify_content: JustifyContent::FlexStart,
+        ..row(16.0)
     };
-    if available {
-        parent.spawn((
-            clickable(Tone::Plain, node),
-            children![f.text(label, 14.0, TEXT)],
-            act(buy),
-        ));
+    let fade = if goods.available { 1.0 } else { 0.45 };
+    let mut stand = if goods.available {
+        shelf.spawn((clickable(Tone::Plain, node), act(buy)))
     } else {
-        parent.spawn((
-            Node {
-                border: UiRect::all(px(1)),
-                ..node
-            },
-            BorderColor::all(LINE.with_alpha(0.12)),
-            children![f.text(label, 14.0, DIM.with_alpha(0.55))],
-        ));
-    }
+        shelf.spawn((node, BackgroundColor(f.livery.field)))
+    };
+    stand.with_children(|line| {
+        match goods.picture {
+            Picture::Ship(class) => {
+                line.spawn(close_up(class, 120.0));
+            }
+            Picture::Glyph(glyph) => {
+                line.spawn(f.glyph(glyph, 34.0, f.livery.stripe.with_alpha(fade)));
+            }
+        }
+        line.spawn(Node {
+            flex_grow: 1.0,
+            ..column(0.0)
+        })
+        .with_children(|words| {
+            words.spawn(f.bold(goods.name, 20.0, f.livery.pale.with_alpha(fade)));
+            words.spawn(f.text(goods.about, 16.0, f.livery.soft.with_alpha(fade)));
+        });
+        spawn_price(line, f, goods.price, fade);
+    });
+}
+
+fn spawn_price(line: &mut ChildSpawnerCommands, f: &Style, price: u32, fade: f32) {
+    line.spawn(row(5.0)).with_children(|tag| {
+        tag.spawn(f.glyph(Glyph::Crate, 16.0, f.livery.stripe.with_alpha(fade)));
+        tag.spawn(f.bold(&price.to_string(), 20.0, f.livery.pale.with_alpha(fade)));
+    });
 }
 
 fn spawn_ship(
     parent: &mut ChildSpawnerCommands,
-    f: &Fonts,
+    f: &Style,
     campaign: &Campaign,
     index: usize,
     ship: &ShipRecord,
 ) {
+    const WIDTH: f32 = 700.0;
     let layout = ship.spec();
+    let paint = &f.livery;
     let in_port = campaign.phase == Phase::Docked && campaign.stop() == Some(Stop::Port);
-    parent.spawn(card(500.0)).with_children(|sheet| {
-        let role = if index == 0 { "capitânia, " } else { "" };
-        let title = format!("{} ({role}{})", ship.name, layout.name);
-        sheet.spawn(f.bold(&title, 15.0, TEXT));
-        let condition = ship.condition();
-        let tint = match condition {
-            c if c > 0.85 => GOOD,
-            c if c > 0.55 => WARN,
-            _ => BAD,
-        };
-        let crew = format!(
-            "Estado {:.0}%     {} aptos, {} feridos, {} mortos     Experiência +{:.0}%",
-            condition * 100.0,
-            ship.count(Health::Fit),
-            ship.count(Health::Wounded),
-            ship.count(Health::Dead),
-            (ship.drill() - 1.0) * 100.0
-        );
-        sheet.spawn(f.text(&crew, 13.0, tint));
-        let stores = format!(
-            "Railgun {} de {}     Mísseis {} de {}     Iscas {} de {}",
-            ship.slugs,
-            layout.rail_slugs,
-            ship.torpedoes,
-            layout.torpedoes,
-            ship.decoys,
-            layout.decoys
-        );
-        sheet.spawn(f.text(&stores, 13.0, DIM));
-        let broken: Vec<String> = ship
-            .worst_modules()
-            .into_iter()
-            .take(3)
-            .map(|(kind, integrity)| {
-                format!("{} {:.0}%", kind.name().to_lowercase(), integrity * 100.0)
-            })
-            .collect();
-        if !broken.is_empty() {
-            sheet.spawn(f.text(&format!("Avarias: {}", broken.join(", ")), 13.0, WARN));
-        }
-        if !ship.refits.is_empty() {
-            let names: Vec<_> = ship
-                .refits
-                .iter()
-                .map(|refit| refit.name().to_lowercase())
-                .collect();
-            sheet.spawn(f.text(&format!("Reformas: {}", names.join(", ")), 13.0, DIM));
-        }
-        sheet
-            .spawn(Node {
-                column_gap: px(8),
+    parent
+        .spawn((
+            Node {
+                width: px(WIDTH),
+                padding: UiRect::axes(px(16), px(10)),
+                column_gap: px(18),
+                align_items: AlignItems::Center,
                 ..default()
-            })
-            .with_children(|row| {
-                if in_port {
-                    let services: [(&str, u32, fn(&mut Campaign, usize)); 3] = [
-                        ("Reparar", ship.repair_cost(), Campaign::repair),
-                        ("Rearmar", ship.rearm_cost(), Campaign::rearm),
-                        ("Recrutar", ship.recruit_cost(), Campaign::recruit),
-                    ];
-                    for (name, price, service) in services {
-                        if price > 0 {
-                            let label = format!("{name}: {price}");
-                            let afford = campaign.supplies >= price;
-                            offer_button(row, f, &label, afford, move |campaign| {
-                                service(campaign, index);
-                            });
+            },
+            BackgroundColor(paint.deep),
+        ))
+        .with_children(|sheet| {
+            sheet.spawn(close_up(layout.class, 180.0));
+            sheet.spawn(column(7.0)).with_children(|facts| {
+                facts.spawn(row(10.0)).with_children(|name| {
+                    if index == 0 {
+                        name.spawn(f.glyph(Glyph::Career, 20.0, paint.stripe));
+                    }
+                    name.spawn(f.bold(&ship.name, 22.0, paint.pale));
+                    name.spawn(f.text(layout.name, 17.0, paint.soft));
+                    for refit in &ship.refits {
+                        name.spawn(f.glyph(of_refit(*refit), 18.0, paint.stripe));
+                    }
+                });
+                facts.spawn(row(16.0)).with_children(|line| {
+                    spawn_condition(line, f, ship);
+                    spawn_crew(line, f, ship);
+                });
+                facts.spawn(row(18.0)).with_children(|line| {
+                    let arms = layout.arms;
+                    for (picture, left, full) in [
+                        (f.rail(arms.rail, 70.0), ship.slugs, layout.rail_slugs),
+                        (
+                            f.missile(arms.missile, 70.0),
+                            ship.torpedoes,
+                            layout.torpedoes,
+                        ),
+                        (
+                            {
+                                let glyph = f.glyph_image(Glyph::Decoy);
+                                super::ui::photo(glyph, 18.0, 18.0)
+                            },
+                            ship.decoys,
+                            layout.decoys,
+                        ),
+                    ] {
+                        line.spawn(row(6.0)).with_children(|store| {
+                            store.spawn(picture);
+                            let tint = if left * 4 < full { WARN } else { paint.pale };
+                            store.spawn(f.bold(&format!("{left}/{full}"), 18.0, tint));
+                        });
+                    }
+                });
+                facts.spawn(row(6.0)).with_children(|line| {
+                    if in_port {
+                        let services: [(Glyph, &str, u32, fn(&mut Campaign, usize)); 3] = [
+                            (
+                                Glyph::Wrench,
+                                "Reparar",
+                                ship.repair_cost(),
+                                Campaign::repair,
+                            ),
+                            (Glyph::Ammo, "Rearmar", ship.rearm_cost(), Campaign::rearm),
+                            (
+                                Glyph::Crew,
+                                "Recrutar",
+                                ship.recruit_cost(),
+                                Campaign::recruit,
+                            ),
+                        ];
+                        for (glyph, name, price, service) in services {
+                            if price > 0 {
+                                let afford = campaign.supplies >= price;
+                                spawn_service(
+                                    line,
+                                    f,
+                                    glyph,
+                                    name,
+                                    Some(price),
+                                    afford,
+                                    move |c| {
+                                        service(c, index);
+                                    },
+                                );
+                            }
                         }
                     }
-                }
-                if index > 0 && campaign.phase != Phase::Fighting {
-                    offer_button(row, f, "Assumir comando", true, move |campaign| {
-                        campaign.promote(index);
-                    });
-                }
+                    if index > 0 && campaign.phase != Phase::Fighting {
+                        let glyph = Glyph::Career;
+                        spawn_service(line, f, glyph, "Assumir comando", None, true, move |c| {
+                            c.promote(index);
+                        });
+                    }
+                });
             });
+        });
+}
+
+/// State of the hull and the worst of what is broken.
+fn spawn_condition(line: &mut ChildSpawnerCommands, f: &Style, ship: &ShipRecord) {
+    let condition = ship.condition();
+    let tint = match condition {
+        c if c > 0.85 => GOOD,
+        c if c > 0.55 => WARN,
+        _ => BAD,
+    };
+    line.spawn(meter(110.0, 8.0, condition as f32, tint, f.livery.lift));
+    line.spawn(f.bold(&format!("{:.0}%", condition * 100.0), 18.0, tint));
+    for (kind, integrity) in ship.worst_modules().into_iter().take(3) {
+        line.spawn(row(4.0)).with_children(|part| {
+            let tint = if integrity < 0.3 { BAD } else { WARN };
+            part.spawn(f.glyph(of_module(kind), 18.0, tint));
+            part.spawn(f.bold(&format!("{:.0}%", integrity * 100.0), 16.0, tint));
+        });
+    }
+}
+
+/// One figure for each person, in the colour of their health.
+fn spawn_crew(line: &mut ChildSpawnerCommands, f: &Style, ship: &ShipRecord) {
+    line.spawn(row(5.0)).with_children(|people| {
+        for (health, tint) in [
+            (Health::Fit, f.livery.pale),
+            (Health::Wounded, WARN),
+            (Health::Dead, BAD),
+        ] {
+            let count = ship.count(health);
+            if count > 0 {
+                let glyph = if health == Health::Dead {
+                    Glyph::Skull
+                } else {
+                    Glyph::Crew
+                };
+                people.spawn(f.glyph(glyph, 16.0, tint));
+                people.spawn(f.bold(&count.to_string(), 18.0, tint));
+            }
+        }
+        let drill = (ship.drill() - 1.0) * 100.0;
+        if drill >= 1.0 {
+            people.spawn(f.glyph(Glyph::Training, 16.0, f.livery.stripe));
+            people.spawn(f.bold(&format!("+{drill:.0}%"), 16.0, f.livery.stripe));
+        }
+    });
+}
+
+fn spawn_service(
+    line: &mut ChildSpawnerCommands,
+    f: &Style,
+    glyph: Glyph,
+    name: &str,
+    price: Option<u32>,
+    available: bool,
+    work: impl Fn(&mut Campaign) + Send + Sync + 'static,
+) {
+    let node = Node {
+        height: px(34),
+        padding: UiRect::horizontal(px(10)),
+        ..row(8.0)
+    };
+    let fade = if available { 1.0 } else { 0.45 };
+    let mut button = if available {
+        line.spawn((clickable(Tone::Plain, node), act(work)))
+    } else {
+        line.spawn(node)
+    };
+    button.with_children(|button| {
+        button.spawn(f.glyph(glyph, 16.0, f.livery.pale.with_alpha(fade)));
+        button.spawn(f.bold(name, 18.0, f.livery.pale.with_alpha(fade)));
+        if let Some(price) = price {
+            spawn_price(button, f, price, fade);
+        }
     });
 }

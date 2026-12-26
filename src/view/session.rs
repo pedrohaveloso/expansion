@@ -2,8 +2,10 @@
 
 use super::camera::grab;
 use super::game::{Game, Mode, Plan, Screen, Setup, launch, step_battle};
+use super::glyphs::Glyph;
+use super::portraits::close_up;
 use super::settings::spawn_form;
-use super::ui::{BAD, DIM, FOE, FRIEND, Fonts, GOOD, LINE, TEXT, Tone, WARN, clickable, ink};
+use super::ui::{BAD, FOE, FRIEND, GOOD, Style, TEXT, Tone, WARN, column, row};
 use crate::sim::damage::Weapon;
 use crate::sim::mission::{Fate, Tally};
 use crate::sim::scenario::OPERATIONS;
@@ -94,18 +96,15 @@ fn hold_cursor(
     }
 }
 
-fn sheet(width: f32) -> impl Bundle {
+/// Painted plate in the middle of the screen.
+fn sheet(f: &Style, width: f32) -> impl Bundle {
     (
         Node {
             width: px(width),
-            padding: UiRect::axes(px(30), px(24)),
-            border: UiRect::all(px(1)),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(10),
-            ..default()
+            padding: UiRect::axes(px(44), px(34)),
+            ..column(14.0)
         },
-        BackgroundColor(Color::srgba(0.012, 0.018, 0.028, 0.94)),
-        BorderColor::all(LINE),
+        BackgroundColor(f.livery.field),
     )
 }
 
@@ -119,24 +118,16 @@ fn curtain() -> impl Bundle {
             justify_content: JustifyContent::Center,
             ..default()
         },
-        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)),
+        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)),
         GlobalZIndex(20),
         DespawnOnExit(Screen::Battle),
     )
 }
 
-fn wide(width: f32) -> Node {
-    Node {
-        width: px(width),
-        height: px(42),
-        ..default()
-    }
-}
-
 fn toggle_pause_menu(
     mut commands: Commands,
     game: Res<Game>,
-    fonts: Res<Fonts>,
+    style: Res<Style>,
     menus: Query<Entity, With<PauseMenu>>,
 ) {
     if game.hold.menu != menus.is_empty() {
@@ -148,41 +139,40 @@ fn toggle_pause_menu(
         }
         return;
     }
-    let f = &*fonts;
+    let f = &*style;
     let guest = game.battle.is_replica();
     let campaign = game.mode == Mode::Campaign && !guest;
     commands
         .spawn((PauseMenu, curtain()))
         .with_children(|screen| {
-            screen.spawn(sheet(470.0)).with_children(|page| {
+            screen.spawn(sheet(f, 800.0)).with_children(|page| {
                 let title = if game.online { "Menu" } else { "Pausa" };
-                page.spawn(f.bold(title, 30.0, TEXT));
+                page.spawn(f.title(title, 56.0, f.livery.pale));
                 if game.online {
-                    page.spawn(f.text("A batalha continua para todos.", 14.0, WARN));
+                    page.spawn(f.bold("A batalha continua para todos", 21.0, WARN));
                 }
-                page.spawn((
-                    clickable(Tone::Primary, wide(410.0)),
-                    children![f.bold("Continuar (Esc)", 16.0, ink(Tone::Primary))],
-                    observe(|_: On<Activate>, mut game: ResMut<Game>| game.hold.menu = false),
-                ));
-                spawn_form(page, f);
-                if !campaign && !guest {
-                    page.spawn((
-                        clickable(Tone::Plain, wide(410.0)),
-                        children![f.bold("Recomeçar", 15.0, ink(Tone::Plain))],
-                        observe(replay),
+                spawn_form(page, f, 712.0, 44.0);
+                page.spawn(row(8.0)).with_children(|line| {
+                    line.spawn((
+                        f.action(Tone::Primary, None, "Continuar", Some("Esc")),
+                        observe(|_: On<Activate>, mut game: ResMut<Game>| game.hold.menu = false),
                     ));
-                }
-                let leave = if campaign {
-                    "Bater em retirada"
-                } else {
-                    "Abandonar batalha"
-                };
-                page.spawn((
-                    clickable(Tone::Danger, wide(410.0)),
-                    children![f.bold(leave, 15.0, ink(Tone::Danger))],
-                    observe(abandon),
-                ));
+                    if !campaign && !guest {
+                        line.spawn((
+                            f.action(Tone::Plain, Some(Glyph::Reload), "Recomeçar", None),
+                            observe(replay),
+                        ));
+                    }
+                    let leave = if campaign {
+                        "Bater em retirada"
+                    } else {
+                        "Abandonar batalha"
+                    };
+                    line.spawn((
+                        f.action(Tone::Danger, Some(Glyph::Exit), leave, None),
+                        observe(abandon),
+                    ));
+                });
             });
         });
 }
@@ -215,7 +205,7 @@ fn abandon(_: On<Activate>, mut game: ResMut<Game>, mut next: ResMut<NextState<S
 fn open_report(
     mut commands: Commands,
     time: Res<Time>,
-    fonts: Res<Fonts>,
+    style: Res<Style>,
     progress: Res<super::tree::Progress>,
     mut game: ResMut<Game>,
 ) {
@@ -230,61 +220,55 @@ fn open_report(
         return;
     }
     game.reported = true;
-    let f = &*fonts;
+    let f = &*style;
     let game = &*game;
     commands
         .spawn((ReportScreen, curtain()))
         .with_children(|screen| {
-            screen.spawn(sheet(980.0)).with_children(|page| {
+            screen.spawn(sheet(f, 1180.0)).with_children(|page| {
                 let (title, tint) = headline(game, verdict);
-                page.spawn(f.bold(&title, 34.0, tint));
+                page.spawn(f.title(&title, 84.0, tint));
                 for line in summary(game, verdict) {
-                    page.spawn(f.paragraph(&line, 15.0, TEXT));
+                    page.spawn(f.paragraph(&line, 22.0, f.livery.pale));
                 }
-                if let Some((faction, amount)) = progress.0.last {
-                    let total = progress.0.research(faction);
-                    page.spawn(f.bold(
-                        &format!(
-                            "Pesquisa: +{amount} pontos para {}. Total: {total}.",
-                            faction.name()
-                        ),
-                        15.0,
-                        GOOD,
-                    ));
-                }
+                page.spawn(row(36.0)).with_children(|facts| {
+                    let mut fact = |glyph: Glyph, value: &str| {
+                        facts.spawn(row(10.0)).with_children(|fact| {
+                            fact.spawn(f.glyph(glyph, 26.0, f.livery.stripe));
+                            fact.spawn(f.bold(value, 26.0, f.livery.pale));
+                        });
+                    };
+                    let time = game.battle.time as u32;
+                    fact(Glyph::Clock, &format!("{}:{:02}", time / 60, time % 60));
+                    let (saved, aboard) = survivors(game.me());
+                    fact(Glyph::Crew, &format!("{saved}/{aboard} voltaram"));
+                    if let Some((faction, amount)) = progress.0.last {
+                        fact(
+                            Glyph::Research,
+                            &format!("+{amount} para {}", faction.name()),
+                        );
+                    }
+                });
                 spawn_scoreboard(page, f, &game.battle, game.me().team);
                 page.spawn(Node {
-                    column_gap: px(12),
-                    margin: UiRect::top(px(8)),
-                    ..default()
+                    margin: UiRect::top(px(10)),
+                    ..row(8.0)
                 })
-                .with_children(|row| {
-                    if game.battle.is_replica() {
-                        row.spawn((
-                            clickable(Tone::Primary, wide(260.0)),
-                            children![f.bold("Voltar à sala", 15.0, ink(Tone::Primary))],
-                            observe(leave),
-                        ));
+                .with_children(|line| {
+                    if game.battle.is_replica() || game.mode == Mode::Campaign {
+                        let label = if game.battle.is_replica() {
+                            "Voltar à sala"
+                        } else {
+                            "Voltar ao mapa"
+                        };
+                        line.spawn((f.action(Tone::Primary, None, label, None), observe(leave)));
                         return;
                     }
-                    if game.mode == Mode::Campaign {
-                        row.spawn((
-                            clickable(Tone::Primary, wide(260.0)),
-                            children![f.bold("Voltar ao mapa", 15.0, ink(Tone::Primary))],
-                            observe(leave),
-                        ));
-                        return;
-                    }
-                    row.spawn((
-                        clickable(Tone::Primary, wide(220.0)),
-                        children![f.bold("Jogar de novo", 15.0, ink(Tone::Primary))],
+                    line.spawn((
+                        f.action(Tone::Primary, Some(Glyph::Reload), "Jogar de novo", None),
                         observe(replay),
                     ));
-                    row.spawn((
-                        clickable(Tone::Plain, wide(220.0)),
-                        children![f.bold("Menu", 15.0, ink(Tone::Plain))],
-                        observe(leave),
-                    ));
+                    line.spawn((f.action(Tone::Plain, None, "Menu", None), observe(leave)));
                 });
             });
         });
@@ -308,41 +292,25 @@ fn headline(game: &Game, verdict: Verdict) -> (String, Color) {
     }
 }
 
-/// Plain sentences: what happened to us, how well we shot, and advice after a defeat.
+/// How it ended for us, and advice after a defeat. The numbers are on the table below.
 fn summary(game: &Game, verdict: Verdict) -> Vec<String> {
-    let battle = &game.battle;
-    let me = game.me();
-    let tally = &battle.tallies[game.player.0];
-    let mut lines = vec![ending(battle, game.player)];
-    let accuracy = |hit: u32, fired: u32| {
-        (hit * 100).checked_div(fired).map_or_else(
-            || "nenhum disparo".to_string(),
-            |share| format!("{hit} de {fired} ({share}%)"),
-        )
-    };
-    lines.push(format!(
-        "Railgun: {}. Mísseis no alvo: {}. Mísseis inimigos abatidos: {}.",
-        accuracy(tally.slugs_hit, tally.slugs_fired),
-        accuracy(tally.torpedoes_hit, tally.torpedoes_fired),
-        tally.torpedoes_stopped
-    ));
-    let lost = me.crew.iter().filter(|c| c.health == Health::Dead).count();
-    let saved = if me.destroyed {
-        0
-    } else {
-        me.crew.len() - lost
-    };
-    lines.push(format!(
-        "{:.0} s de combate. {saved} de {} tripulantes voltaram.",
-        battle.time,
-        me.crew.len()
-    ));
+    let mut lines = vec![ending(&game.battle, game.player)];
     if let Mode::Operation(index) = game.mode
-        && verdict != Verdict::Won(me.team)
+        && verdict != Verdict::Won(game.me().team)
     {
-        lines.push(format!("Conselho: {}", OPERATIONS[index].advice));
+        lines.push(OPERATIONS[index].advice.to_string());
     }
     lines
+}
+
+/// People who came back, and how many had left.
+fn survivors(ship: &Ship) -> (usize, usize) {
+    let alive = ship
+        .crew
+        .iter()
+        .filter(|c| c.health != Health::Dead)
+        .count();
+    (if ship.destroyed { 0 } else { alive }, ship.crew.len())
 }
 
 /// One sentence on how a ship ended and by whose hand.
@@ -388,33 +356,20 @@ fn outcome(ship: &Ship, tally: &Tally) -> (&'static str, Color) {
     }
 }
 
-const COLUMNS: [(&str, f32); 7] = [
-    ("Nave", 210.0),
-    ("Classe", 110.0),
-    ("Situação", 140.0),
-    ("Abates", 70.0),
-    ("Railgun", 90.0),
-    ("Mísseis", 90.0),
-    ("Abatidos", 80.0),
+const COLUMNS: [(Option<Glyph>, &str, f32); 7] = [
+    (None, "", 86.0),
+    (None, "Nave", 330.0),
+    (None, "Situação", 190.0),
+    (Some(Glyph::Skull), "Abates", 110.0),
+    (Some(Glyph::Railgun), "Railgun", 120.0),
+    (Some(Glyph::Missiles), "Mísseis", 120.0),
+    (Some(Glyph::Turret), "Interceptados", 130.0),
 ];
 
-fn spawn_scoreboard(page: &mut ChildSpawnerCommands, f: &Fonts, battle: &Battle, ours: u8) {
+fn spawn_scoreboard(page: &mut ChildSpawnerCommands, f: &Style, battle: &Battle, ours: u8) {
     /// More would not fit on a 1080-line screen.
     const LIMIT: usize = 16;
-    let line = |page: &mut ChildSpawnerCommands, cells: [(String, Color); 7]| {
-        page.spawn(Node::default()).with_children(|row| {
-            for ((text, tint), (_, width)) in cells.into_iter().zip(COLUMNS) {
-                row.spawn((
-                    Node {
-                        width: px(width),
-                        ..default()
-                    },
-                    children![f.text(&text, 13.0, tint)],
-                ));
-            }
-        });
-    };
-    line(page, COLUMNS.map(|(title, _)| (title.to_string(), DIM)));
+    let paint = &f.livery;
     // Whoever did the most comes first, our side on top.
     let mut order: Vec<usize> = (0..battle.ships.len()).collect();
     order.sort_by_key(|&index| {
@@ -423,27 +378,77 @@ fn spawn_scoreboard(page: &mut ChildSpawnerCommands, f: &Fonts, battle: &Battle,
         (battle.ships[index].team != ours, std::cmp::Reverse(deeds))
     });
     let hidden = order.len().saturating_sub(LIMIT);
-    for index in order.into_iter().take(LIMIT) {
-        let (ship, tally) = (&battle.ships[index], &battle.tallies[index]);
-        let (state, tint) = outcome(ship, tally);
-        let side = if ship.team == ours { FRIEND } else { FOE };
-        let share = |hit: u32, fired: u32| (format!("{hit}/{fired}"), TEXT);
-        line(
-            page,
-            [
-                (ship.name.clone(), side),
-                (ship.spec.name.to_string(), TEXT),
+    // Large battles get lower rows, so the whole table still fits.
+    let height = if order.len() > 8 { 30.0 } else { 44.0 };
+    page.spawn(column(2.0)).with_children(|table| {
+        table
+            .spawn(Node {
+                padding: UiRect::horizontal(px(10)),
+                height: px(28),
+                ..row(0.0)
+            })
+            .with_children(|head| {
+                for (glyph, title, width) in COLUMNS {
+                    head.spawn(Node {
+                        width: px(width),
+                        ..row(6.0)
+                    })
+                    .with_children(|cell| {
+                        if let Some(glyph) = glyph {
+                            cell.spawn(f.glyph(glyph, 17.0, paint.soft));
+                        }
+                        cell.spawn(f.text(title, 17.0, paint.soft));
+                    });
+                }
+            });
+        for index in order.into_iter().take(LIMIT) {
+            let (ship, tally) = (&battle.ships[index], &battle.tallies[index]);
+            let (state, tint) = outcome(ship, tally);
+            let side = if ship.team == ours { FRIEND } else { FOE };
+            let share = |hit: u32, fired: u32| (format!("{hit}/{fired}"), TEXT);
+            let cells = [
                 (state.to_string(), tint),
                 (tally.kills.len().to_string(), TEXT),
                 share(tally.slugs_hit, tally.slugs_fired),
                 share(tally.torpedoes_hit, tally.torpedoes_fired),
                 (tally.torpedoes_stopped.to_string(), TEXT),
-            ],
-        );
-    }
-    if hidden > 0 {
-        page.spawn(f.text(&format!("e mais {hidden}"), 13.0, DIM));
-    }
+            ];
+            table
+                .spawn((
+                    Node {
+                        padding: UiRect::horizontal(px(10)),
+                        height: px(height),
+                        ..row(0.0)
+                    },
+                    BackgroundColor(paint.deep),
+                ))
+                .with_children(|line| {
+                    line.spawn(Node {
+                        width: px(COLUMNS[0].2),
+                        ..default()
+                    })
+                    .with_child(close_up(ship.spec.class, height * 1.7));
+                    line.spawn(Node {
+                        width: px(COLUMNS[1].2),
+                        ..row(10.0)
+                    })
+                    .with_children(|name| {
+                        name.spawn(f.bold(&ship.name, 20.0, side));
+                        name.spawn(f.text(ship.spec.name, 17.0, paint.soft));
+                    });
+                    for ((text, tint), (_, _, width)) in cells.into_iter().zip(&COLUMNS[2..]) {
+                        line.spawn(Node {
+                            width: px(*width),
+                            ..default()
+                        })
+                        .with_child(f.bold(&text, 19.0, tint));
+                    }
+                });
+        }
+        if hidden > 0 {
+            table.spawn(f.text(&format!("e mais {hidden}"), 17.0, paint.soft));
+        }
+    });
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 # Expansion
 
-![Cruzador da Coalizão Terrestre sob fogo, com Saturno ao fundo](docs/images/battle.jpg)
+![Nave do Diretório de Vênus em combate, com Saturno ao fundo](docs/images/battle.jpg)
 
 Jogo de batalha entre naves espaciais para Windows e Linux, feito em Rust com Bevy e Vulkan. As naves têm inércia: para frear, é preciso virar e queimar o motor na direção oposta. Não existe barra de vida. Cada tiro atravessa a blindagem e atinge o que estiver no caminho, seja um reator, um tanque ou um tripulante.
 
@@ -30,7 +30,7 @@ Precisa de uma placa de vídeo com Vulkan. A referência de desempenho é uma GT
 
 São 120 naves, 40 por nação, cada uma com modelo próprio. A árvore desce em cinco linhas de oito postos: escolta, mísseis, linha, artilharia e assalto. Algumas naves abrem caminho para mais de um tipo.
 
-![Árvore de tecnologia da Coalizão Terrestre](docs/images/tree.jpg)
+![Árvore de tecnologia do Diretório de Vênus](docs/images/tree.jpg)
 
 As imagens usam a mesma escala: a menor nave tem 28 m e a maior, 218 m. Clicar em uma a abre em 3D, com a ficha ao lado. Cada nação tem seus próprios mísseis, railguns e canhões, e nenhum é igual ao de outra.
 
@@ -125,6 +125,7 @@ Quem publica a própria versão precisa de outra chave de assinatura e de outro 
 ## Documentação
 
 - [Projeto de jogo](docs/design.md): o que o jogo quer ser e por quê.
+- [Sistema visual](DESIGN.md): como a interface se parece e por quê.
 - [Mecânicas](docs/mechanics.md): dano, armas, calor, tripulação e números de balanceamento.
 - [Arquitetura](docs/architecture.md): como o código se divide e onde mexer.
 - [Segurança](docs/security.md): o que protege quem joga em rede e quem atualiza, e o teste de cada proteção.
@@ -135,4 +136,4 @@ Quem publica a própria versão precisa de outra chave de assinatura e de outro 
 
 O Expansion é software livre, sob a [GNU GPL](LICENSE) versão 3 ou, se você preferir, qualquer versão posterior. Dá para usar, estudar, modificar e distribuir. Quem distribui o jogo, modificado ou não, precisa oferecer o código-fonte sob a mesma licença.
 
-A interface usa a fonte [Inter](https://rsms.me/inter/), sob a [licença OFL](assets/fonts/LICENSE.txt).
+A interface usa a fonte [Barlow](https://github.com/jpt/barlow), sob a [licença OFL](assets/fonts/LICENSE.txt).

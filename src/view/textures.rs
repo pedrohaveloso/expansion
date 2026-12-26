@@ -599,7 +599,7 @@ fn mip_chain(data: Vec<u8>, w: usize, h: usize) -> (u32, Vec<u8>) {
     (levels, all)
 }
 
-fn with_mips(data: Vec<u8>, w: usize, h: usize, format: TextureFormat) -> Image {
+pub fn with_mips(data: Vec<u8>, w: usize, h: usize, format: TextureFormat) -> Image {
     let (levels, all) = mip_chain(data, w, h);
     assembled(all, w, h, levels, format)
 }
@@ -639,7 +639,7 @@ fn painted(w: usize, h: usize, paint: impl Fn(f32, f32) -> [f32; 4]) -> Image {
     with_mips(data, w, h, TextureFormat::Rgba8UnormSrgb)
 }
 
-fn rgb(hex: u32) -> [f32; 3] {
+pub fn rgb(hex: u32) -> [f32; 3] {
     [16, 8, 0].map(|shift| ((hex >> shift) & 0xFF) as f32 / 255.0)
 }
 
@@ -769,92 +769,6 @@ pub fn sprite_atlas() -> Image {
     })
 }
 
-/// Pictograms of the weapon bar.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Icon {
-    Railgun,
-    Pdc,
-    Torpedo,
-    Decoy,
-    Radiator,
-    Cabin,
-}
-
-impl Icon {
-    pub const ALL: [Self; 6] = [
-        Self::Railgun,
-        Self::Pdc,
-        Self::Torpedo,
-        Self::Decoy,
-        Self::Radiator,
-        Self::Cabin,
-    ];
-}
-
-/// White pictogram on a transparent square; the interface tints it.
-pub fn icon(icon: Icon) -> Image {
-    painted(128, 128, |u, v| {
-        // Centre-origin coordinates, +y up, turned so barrels and noses point up and right.
-        let (x, y) = (u * 2.0 - 1.0, 1.0 - v * 2.0);
-        let (along, across) = ((x + y) * 0.707, (y - x) * 0.707);
-        let inside = match icon {
-            Icon::Railgun => {
-                let rails = (0.13..0.27).contains(&across.abs()) && (-0.80..0.86).contains(&along);
-                let coils = across.abs() < 0.40
-                    && [-0.62f32, -0.28, 0.06]
-                        .iter()
-                        .any(|at| (along - at).abs() < 0.075);
-                let slug = across.abs() < 0.065 && (0.30..0.98).contains(&along);
-                rails || coils || slug
-            }
-            Icon::Pdc => {
-                let mount = x.hypot(y + 0.42) < 0.36 && y > -0.62;
-                let barrels = [-0.17f32, 0.0, 0.17]
-                    .iter()
-                    .any(|at| (x - at).abs() < 0.055 && (-0.2..0.42).contains(&y));
-                let shots = [-0.17f32, 0.0, 0.17].iter().enumerate().any(|(i, at)| {
-                    let start = 0.54 + (i % 2) as f32 * 0.10;
-                    (x - at).abs() < 0.045 && (start..start + 0.2).contains(&y)
-                });
-                mount || barrels || shots
-            }
-            Icon::Torpedo => {
-                let body = across.abs() < 0.17 && (-0.62..0.50).contains(&along);
-                let nose = (0.50..0.86).contains(&along)
-                    && across.abs()
-                        < 0.17 * (1.0 - ((along - 0.50) / 0.36).powi(2)).max(0.0).sqrt();
-                let band = (0.20..0.27).contains(&along);
-                let fins =
-                    (-0.66..-0.34).contains(&along) && across.abs() < 0.17 + (-0.34 - along) * 0.75;
-                let flame = (-0.96..-0.70).contains(&along)
-                    && across.abs() < 0.10 * ((along + 0.96) / 0.26);
-                (body && !band) || nose || fins || flame
-            }
-            Icon::Decoy => {
-                let radius = x.hypot(y);
-                let angle = y.atan2(x) / std::f32::consts::TAU * 8.0;
-                let ray = (angle - angle.round()).abs() * radius;
-                let long = angle.round().rem_euclid(2.0) < 0.5;
-                radius < 0.2
-                    || (ray < 0.05 && (0.32..if long { 0.88 } else { 0.64 }).contains(&radius))
-            }
-            Icon::Radiator => {
-                let rib = ((x + 0.75) / 0.30).fract() < 0.56 && x.abs() < 0.75;
-                let panel = rib && y.abs() < 0.52;
-                let header = (y.abs() - 0.64).abs() < 0.055 && x.abs() < 0.8;
-                panel || header
-            }
-            Icon::Cabin => {
-                let shell = x.hypot(y);
-                let helmet = shell < 0.80 && shell > 0.64;
-                let visor = (x / 0.5).powi(2) + ((y - 0.06) / 0.32).powi(2) < 1.0;
-                helmet || visor
-            }
-        };
-        [1.0, 1.0, 1.0, if inside { 1.0 } else { 0.0 }]
-    })
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Planet {
     Saturn,
@@ -871,24 +785,34 @@ pub fn planet(planet: Planet) -> Image {
     painted_rows(2048, 1024, move |u, v| {
         let longitude = u * std::f32::consts::TAU;
         let latitude = (0.5 - v) * std::f32::consts::PI;
-        let p = [
-            latitude.cos() * longitude.cos(),
-            latitude.sin(),
-            latitude.cos() * longitude.sin(),
-        ];
-        match planet {
-            Planet::Saturn => saturn(p, latitude),
-            Planet::Venus => venus(p, latitude),
-            Planet::Moon => moon(p),
-            Planet::Earth => earth(p, latitude),
-            Planet::Mars => mars(p, latitude),
-            Planet::Jupiter => jupiter(p, latitude, longitude),
-            Planet::Neptune => neptune(p, latitude),
-        }
+        paint_planet(planet, latitude, longitude)
     })
 }
 
-fn painted_rows(w: usize, h: usize, paint: impl Fn(f32, f32) -> [f32; 3] + Sync) -> Image {
+/// Colour of a planet at a point of the unit sphere.
+pub fn surface_of(planet: Planet, point: [f32; 3]) -> [f32; 3] {
+    let longitude = point[2].atan2(point[0]).rem_euclid(std::f32::consts::TAU);
+    paint_planet(planet, point[1].clamp(-1.0, 1.0).asin(), longitude)
+}
+
+fn paint_planet(planet: Planet, latitude: f32, longitude: f32) -> [f32; 3] {
+    let p = [
+        latitude.cos() * longitude.cos(),
+        latitude.sin(),
+        latitude.cos() * longitude.sin(),
+    ];
+    match planet {
+        Planet::Saturn => saturn(p, latitude),
+        Planet::Venus => venus(p, latitude),
+        Planet::Moon => moon(p),
+        Planet::Earth => earth(p, latitude),
+        Planet::Mars => mars(p, latitude),
+        Planet::Jupiter => jupiter(p, latitude, longitude),
+        Planet::Neptune => neptune(p, latitude),
+    }
+}
+
+pub fn painted_rows(w: usize, h: usize, paint: impl Fn(f32, f32) -> [f32; 3] + Sync) -> Image {
     let mut data = vec![255u8; w * h * 4];
     let threads = std::thread::available_parallelism().map_or(4, usize::from);
     let rows = h.div_ceil(threads);
@@ -907,7 +831,7 @@ fn painted_rows(w: usize, h: usize, paint: impl Fn(f32, f32) -> [f32; 3] + Sync)
     with_mips(data, w, h, TextureFormat::Rgba8UnormSrgb)
 }
 
-fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+pub fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     let t = t.clamp(0.0, 1.0);
     [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t)
 }

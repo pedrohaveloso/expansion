@@ -1,54 +1,270 @@
-//! Fonts, colours and small building blocks shared by every screen.
+//! The look of every screen: type, paint, pictures and the few parts they are built from.
+//! `DESIGN.md` explains the choices.
 
+use super::glyphs::{self, Glyph};
+use super::portraits::armory;
+use super::vistas;
+use super::world::{Palette, faction_index};
+use crate::sim::arms::{Cannon, Missile, Rail};
+use crate::sim::field::Place;
+use crate::sim::spec::Faction;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::text::FontFeatureTag;
 use bevy::ui::Pressed;
 use bevy::ui_widgets::Button;
 
-pub const TEXT: Color = Color::srgb(0.88, 0.91, 0.94);
-pub const DIM: Color = Color::srgb(0.55, 0.61, 0.67);
-pub const PANEL: Color = Color::srgba(0.012, 0.018, 0.028, 0.86);
-pub const LINE: Color = Color::srgba(0.45, 0.58, 0.70, 0.35);
-pub const GOOD: Color = Color::srgb(0.42, 0.80, 0.62);
-pub const WARN: Color = Color::srgb(0.98, 0.74, 0.26);
-pub const BAD: Color = Color::srgb(1.0, 0.35, 0.26);
-pub const FRIEND: Color = Color::srgb(0.42, 0.74, 1.0);
-pub const FOE: Color = Color::srgb(1.0, 0.42, 0.34);
+/// Text over space and over the dark plates of the battle.
+pub const TEXT: Color = Color::srgb(0.93, 0.95, 0.97);
+pub const DIM: Color = Color::srgb(0.66, 0.71, 0.76);
+/// Plate behind the readings of the battle.
+pub const PLATE: Color = Color::srgba(0.022, 0.030, 0.042, 0.88);
+/// Hollow of a gauge, and thin marks on a plate.
+pub const TRACK: Color = Color::srgba(1.0, 1.0, 1.0, 0.13);
+pub const GOOD: Color = Color::srgb(0.42, 0.84, 0.60);
+pub const WARN: Color = Color::srgb(1.0, 0.76, 0.28);
+pub const BAD: Color = Color::srgb(1.0, 0.41, 0.33);
+pub const FRIEND: Color = Color::srgb(0.45, 0.76, 1.0);
+pub const FOE: Color = Color::srgb(1.0, 0.46, 0.38);
+/// Dark ink on anything bright.
+pub const INK: Color = Color::srgb(0.04, 0.05, 0.07);
 
-#[derive(Resource, Clone)]
-pub struct Fonts {
-    medium: Handle<Font>,
-    bold: Handle<Font>,
+/// Hull paint of a nation, worn by the menus while one of its ships is in use.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Livery {
+    /// Large areas.
+    pub field: Color,
+    /// Parts raised from the field: rows, cards, plain buttons.
+    pub lift: Color,
+    /// Parts sunk into it.
+    pub deep: Color,
+    /// The one bright band: main action and progress.
+    pub stripe: Color,
+    /// Main text, and the fill of whatever is chosen.
+    pub pale: Color,
+    /// Secondary text.
+    pub soft: Color,
 }
 
-pub fn load_fonts(mut commands: Commands, mut fonts: ResMut<Assets<Font>>) {
-    let medium = include_bytes!("../../assets/fonts/Inter-Medium.otf");
-    let bold = include_bytes!("../../assets/fonts/Inter-Bold.otf");
-    commands.insert_resource(Fonts {
-        medium: fonts.add(Font::from_bytes(medium.to_vec())),
-        bold: fonts.add(Font::from_bytes(bold.to_vec())),
+impl Livery {
+    pub fn of(faction: Faction) -> Self {
+        let hex = |value: u32| {
+            let [_, r, g, b] = value.to_be_bytes();
+            Color::srgb_u8(r, g, b)
+        };
+        let [field, lift, deep, stripe, pale, soft] = match faction {
+            Faction::Earth => [0x13294F, 0x21407A, 0x0B1933, 0xE3AE45, 0xEEF2F6, 0xAFC0DA],
+            Faction::Venus => [0x4E1424, 0x79253A, 0x2F0A16, 0xF09A38, 0xF8EEDA, 0xE3BCB2],
+            Faction::Saturn => [0x0E3B38, 0x1A5B56, 0x072422, 0xE3C48B, 0xF3EEDF, 0xA9CFC8],
+        }
+        .map(hex);
+        Self {
+            field,
+            lift,
+            deep,
+            stripe,
+            pale,
+            soft,
+        }
+    }
+}
+
+/// Everything needed to draw a screen, handed to whoever spawns one.
+#[derive(Resource)]
+pub struct Style {
+    body: Handle<Font>,
+    label: Handle<Font>,
+    display: Handle<Font>,
+    glyphs: Vec<Handle<Image>>,
+    flags: [Handle<Image>; 3],
+    places: Vec<Handle<Image>>,
+    missiles: Vec<Handle<Image>>,
+    rails: Vec<Handle<Image>>,
+    cannons: Vec<Handle<Image>>,
+    pub livery: Livery,
+}
+
+pub fn load_style(
+    mut commands: Commands,
+    mut fonts: ResMut<Assets<Font>>,
+    mut images: ResMut<Assets<Image>>,
+    palette: Res<Palette>,
+) {
+    let body = include_bytes!("../../assets/fonts/BarlowSemiCondensed-Medium.ttf");
+    let label = include_bytes!("../../assets/fonts/BarlowCondensed-SemiBold.ttf");
+    let display = include_bytes!("../../assets/fonts/BarlowCondensed-Bold.ttf");
+    let gear = armory();
+    let mut hang = |pictures: Vec<Image>| -> Vec<Handle<Image>> {
+        pictures
+            .into_iter()
+            .map(|image| images.add(image))
+            .collect()
+    };
+    commands.insert_resource(Style {
+        body: fonts.add(Font::from_bytes(body.to_vec())),
+        label: fonts.add(Font::from_bytes(label.to_vec())),
+        display: fonts.add(Font::from_bytes(display.to_vec())),
+        glyphs: hang(
+            Glyph::ALL
+                .iter()
+                .map(|glyph| glyphs::draw(*glyph))
+                .collect(),
+        ),
+        flags: palette.flags.clone(),
+        places: hang(Place::ALL.into_iter().map(vistas::draw).collect()),
+        missiles: hang(gear.missiles),
+        rails: hang(gear.rails),
+        cannons: hang(gear.cannons),
+        livery: Livery::of(Faction::Earth),
     });
 }
 
-impl Fonts {
-    /// Body text with fixed-width digits, so readouts do not jitter.
+impl Style {
+    /// Running text and small readings.
     pub fn text(&self, content: &str, size: f32, color: Color) -> impl Bundle + use<> {
-        styled(self.medium.clone(), content.to_string(), size, color)
+        styled(self.body.clone(), content.to_string(), size, color)
     }
 
     /// Paragraph that breaks into lines at the width of its container.
     pub fn paragraph(&self, content: &str, size: f32, color: Color) -> impl Bundle + use<> {
         (
             Text::new(content),
-            face(self.medium.clone(), size),
+            face(self.body.clone(), size),
             TextColor(color),
         )
     }
 
+    /// Names, labels of controls and numbers that matter.
     pub fn bold(&self, content: &str, size: f32, color: Color) -> impl Bundle + use<> {
-        styled(self.bold.clone(), content.to_string(), size, color)
+        styled(self.label.clone(), content.to_string(), size, color)
     }
+
+    /// Hull lettering: titles and the largest numbers.
+    pub fn title(&self, content: &str, size: f32, color: Color) -> impl Bundle + use<> {
+        styled(self.display.clone(), content.to_string(), size, color)
+    }
+
+    pub fn glyph(&self, glyph: Glyph, size: f32, color: Color) -> impl Bundle + use<> {
+        (
+            ImageNode::new(self.glyph_image(glyph)).with_color(color),
+            Node {
+                width: px(size),
+                height: px(size),
+                flex_shrink: 0.0,
+                ..default()
+            },
+        )
+    }
+
+    pub fn glyph_image(&self, glyph: Glyph) -> Handle<Image> {
+        self.glyphs[glyph as usize].clone()
+    }
+
+    pub fn flag(&self, faction: Faction, width: f32) -> impl Bundle + use<> {
+        photo(
+            self.flags[faction_index(faction)].clone(),
+            width,
+            width / 1.5,
+        )
+    }
+
+    /// View of a place, twice as wide as it is tall.
+    pub fn place(&self, place: Place) -> Handle<Image> {
+        let index = Place::ALL.iter().position(|other| *other == place);
+        self.places[index.unwrap_or(0)].clone()
+    }
+
+    pub fn missile(&self, model: Missile, width: f32) -> (ImageNode, Node) {
+        photo(self.missiles[model as usize].clone(), width, width * 0.3)
+    }
+
+    pub fn rail(&self, model: Rail, width: f32) -> (ImageNode, Node) {
+        photo(self.rails[model as usize].clone(), width, width * 0.3)
+    }
+
+    pub fn cannon(&self, model: Cannon, width: f32) -> (ImageNode, Node) {
+        photo(self.cannons[model as usize].clone(), width, width * 0.3)
+    }
+
+    /// Text colour that reads on a button of this tone.
+    pub fn ink(&self, tone: Tone) -> Color {
+        match tone {
+            Tone::Primary | Tone::Chosen => INK,
+            Tone::Plain | Tone::Quiet => self.livery.pale,
+            Tone::Danger => BAD.lighter(0.12),
+        }
+    }
+
+    /// Button with a pictogram, a name and the key that does the same.
+    pub fn action(
+        &self,
+        tone: Tone,
+        glyph: Option<Glyph>,
+        label: &str,
+        key: Option<&str>,
+    ) -> impl Bundle + use<> {
+        let ink = self.ink(tone);
+        let image = glyph.map(|glyph| photo(self.glyph_image(glyph), 22.0, 22.0));
+        let label = styled(self.label.clone(), label.to_string(), 22.0, ink);
+        let key = key.map(|key| {
+            styled(
+                self.label.clone(),
+                key.to_string(),
+                18.0,
+                ink.with_alpha(0.7),
+            )
+        });
+        (
+            clickable(
+                tone,
+                Node {
+                    height: px(52),
+                    padding: UiRect::horizontal(px(22)),
+                    column_gap: px(12),
+                    ..default()
+                },
+            ),
+            Children::spawn(SpawnWith(move |button: &mut ChildSpawner| {
+                if let Some((image, node)) = image {
+                    button.spawn((image.with_color(ink), node));
+                }
+                button.spawn(label);
+                if let Some(key) = key {
+                    button.spawn(key);
+                }
+            })),
+        )
+    }
+
+    /// The key that does something, as printed on it.
+    pub fn key(&self, key: &str) -> impl Bundle + use<> {
+        (
+            Node {
+                min_width: px(22),
+                height: px(20),
+                padding: UiRect::horizontal(px(5)),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                flex_shrink: 0.0,
+                ..default()
+            },
+            BackgroundColor(TRACK),
+            children![styled(self.label.clone(), key.to_string(), 14.0, TEXT)],
+        )
+    }
+}
+
+/// Picture of a given size.
+pub fn photo(image: Handle<Image>, width: f32, height: f32) -> (ImageNode, Node) {
+    (
+        ImageNode::new(image),
+        Node {
+            width: px(width),
+            height: px(height),
+            flex_shrink: 0.0,
+            ..default()
+        },
+    )
 }
 
 fn styled(font: Handle<Font>, content: String, size: f32, color: Color) -> impl Bundle + use<> {
@@ -60,6 +276,7 @@ fn styled(font: Handle<Font>, content: String, size: f32, color: Color) -> impl 
     )
 }
 
+/// Fixed-width digits, so readings do not jitter.
 fn face(font: Handle<Font>, size: f32) -> TextFont {
     TextFont {
         font: font.into(),
@@ -69,11 +286,32 @@ fn face(font: Handle<Font>, size: f32) -> TextFont {
     }
 }
 
+pub fn row(gap: f32) -> Node {
+    Node {
+        column_gap: px(gap),
+        align_items: AlignItems::Center,
+        ..default()
+    }
+}
+
+pub fn column(gap: f32) -> Node {
+    Node {
+        flex_direction: FlexDirection::Column,
+        row_gap: px(gap),
+        ..default()
+    }
+}
+
 /// How much a button should stand out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
+    /// The one thing to do next.
     Primary,
     Plain,
+    /// Part of a list: bare until pointed at.
+    Quiet,
+    /// The option in force.
+    Chosen,
     /// Leaves or discards something.
     Danger,
 }
@@ -88,48 +326,64 @@ pub fn clickable(tone: Tone, node: Node) -> impl Bundle {
         Button,
         Hovered::default(),
         Node {
-            border: UiRect::all(px(1)),
             align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
+            justify_content: if node.justify_content == JustifyContent::Default {
+                JustifyContent::Center
+            } else {
+                node.justify_content
+            },
+            flex_shrink: 0.0,
             ..node
         },
-        BorderColor::all(LINE),
-        BackgroundColor(PANEL),
+        BackgroundColor(Color::NONE),
     )
 }
 
-/// Text colour that reads on a button of this tone.
-pub fn ink(tone: Tone) -> Color {
-    match tone {
-        Tone::Primary => Color::srgb(0.06, 0.05, 0.03),
-        Tone::Plain => TEXT,
-        Tone::Danger => BAD,
+pub fn paint_buttons(
+    style: Res<Style>,
+    mut buttons: Query<(&Clickable, &Hovered, Has<Pressed>, &mut BackgroundColor)>,
+) {
+    let livery = &style.livery;
+    for (button, hovered, pressed, mut fill) in &mut buttons {
+        let lit = hovered.get();
+        let paint = match button.0 {
+            Tone::Primary if pressed => livery.stripe.darker(0.12),
+            Tone::Primary if lit => livery.stripe.lighter(0.10),
+            Tone::Primary => livery.stripe,
+            Tone::Chosen => livery.pale,
+            Tone::Plain if pressed => livery.lift.darker(0.05),
+            Tone::Plain if lit => livery.lift.lighter(0.08),
+            Tone::Plain => livery.lift,
+            Tone::Quiet if pressed => livery.deep,
+            Tone::Quiet if lit => livery.lift,
+            Tone::Quiet => Color::NONE,
+            Tone::Danger if pressed => BAD.with_alpha(0.42),
+            Tone::Danger if lit => BAD.with_alpha(0.28),
+            Tone::Danger => livery.deep.with_alpha(0.7),
+        };
+        fill.set_if_neq(BackgroundColor(paint));
     }
 }
 
-pub fn paint_buttons(
-    mut buttons: Query<(
-        &Clickable,
-        &Hovered,
-        Has<Pressed>,
-        &mut BackgroundColor,
-        &mut BorderColor,
-    )>,
-) {
-    for (button, hovered, pressed, mut fill, mut border) in &mut buttons {
-        let lit = hovered.get();
-        let (back, line) = match button.0 {
-            Tone::Primary if pressed => (WARN.darker(0.18), WARN),
-            Tone::Primary if lit => (WARN.lighter(0.08), TEXT),
-            Tone::Primary => (WARN, WARN),
-            Tone::Plain | Tone::Danger if pressed => (Color::srgba(0.16, 0.22, 0.30, 0.95), TEXT),
-            Tone::Plain | Tone::Danger if lit => (Color::srgba(0.08, 0.12, 0.17, 0.92), TEXT),
-            Tone::Plain => (PANEL, LINE),
-            Tone::Danger => (PANEL, BAD.with_alpha(0.45)),
-        };
-        fill.set_if_neq(BackgroundColor(back));
-        border.set_if_neq(BorderColor::all(line));
-    }
+/// Bar filled from the left.
+pub fn meter(width: f32, height: f32, share: f32, fill: Color, hollow: Color) -> impl Bundle {
+    (
+        Node {
+            width: px(width),
+            height: px(height),
+            flex_shrink: 0.0,
+            ..default()
+        },
+        BackgroundColor(hollow),
+        children![(
+            Node {
+                width: percent(share.clamp(0.0, 1.0) * 100.0),
+                height: percent(100),
+                ..default()
+            },
+            BackgroundColor(fill),
+        )],
+    )
 }
 
 /// Replaces a text only when it changed, so layout is not redone every frame.
@@ -161,6 +415,38 @@ pub fn speed(metres_per_second: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Relative luminance, as in WCAG 2.
+    fn contrast(a: Color, b: Color) -> f32 {
+        let light = |color: Color| {
+            let linear = color.to_linear();
+            0.2126 * linear.red + 0.7152 * linear.green + 0.0722 * linear.blue + 0.05
+        };
+        let (a, b) = (light(a), light(b));
+        a.max(b) / a.min(b)
+    }
+
+    #[test]
+    fn every_livery_can_be_read() {
+        for faction in Faction::ALL {
+            let paint = Livery::of(faction);
+            for ground in [paint.field, paint.lift, paint.deep] {
+                for ink in [paint.pale, paint.soft] {
+                    assert!(
+                        contrast(ink, ground) >= 4.5,
+                        "{faction:?}: {ink:?} on {ground:?}"
+                    );
+                }
+            }
+            for ground in [paint.stripe, paint.pale] {
+                assert!(contrast(INK, ground) >= 7.0, "{faction:?}: {ground:?}");
+            }
+            assert!(contrast(paint.stripe, paint.field) >= 4.5, "{faction:?}");
+        }
+        for ink in [TEXT, DIM, GOOD, WARN, BAD, FRIEND, FOE] {
+            assert!(contrast(ink, PLATE.with_alpha(1.0)) >= 4.5, "{ink:?}");
+        }
+    }
 
     #[test]
     fn readouts_use_portuguese_separators() {

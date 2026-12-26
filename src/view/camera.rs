@@ -115,6 +115,16 @@ impl Default for Helm {
 }
 
 impl Helm {
+    pub fn show_every_key(&mut self) {
+        self.help = true;
+        self.help_left = f32::INFINITY;
+    }
+
+    /// Every key was asked for, not just the few that greet a battle.
+    pub fn wants_every_key(&self) -> bool {
+        self.help && self.help_left.is_infinite()
+    }
+
     /// Hands the ship to the flight computer.
     pub fn set_course(&mut self, assist: Assist) {
         self.assist = assist;
@@ -337,8 +347,11 @@ fn command(
 ) {
     let game = &mut *game;
     if keys.just_pressed(KeyCode::F1) {
-        helm.help = !helm.help;
-        helm.help_left = f32::INFINITY;
+        if helm.wants_every_key() {
+            helm.help = false;
+        } else {
+            helm.show_every_key();
+        }
     }
     helm.help_left -= time.delta_secs();
     if helm.help_left < 0.0 {

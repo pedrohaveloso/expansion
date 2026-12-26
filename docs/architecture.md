@@ -34,7 +34,7 @@ src/
     online.rs    sala, convites e ligação entre a rede e a batalha
     menu.rs      páginas do menu
     tree.rs      árvore de tecnologia, carreira e nave em exibição
-    portraits.rs imagens das naves para a árvore, desenhadas na CPU
+    portraits.rs imagens das naves e das armas, desenhadas na CPU
     campaign.rs  mapa, porto e sinais
     lessons.rs   lições e o instrutor
     settings.rs  preferências
@@ -58,9 +58,12 @@ src/
     hulls/earth.rs, venus.rs, saturn.rs  um modelo por classe
     hulls/yards.rs  cascos próprios das primeiras classes
     meshes.rs    construtor de malhas, oclusão, traçado de raios
-    textures.rs  texturas, bandeiras, ícones
+    textures.rs  texturas, bandeiras, planetas
     blocks.rs    compressão BC1 e BC5
-    ui.rs        fontes, cores e botões
+    ui.rs        letras, tintas de cada nação, botões e medidores
+    glyphs.rs    pictogramas
+    vistas.rs    miniaturas dos lugares
+    sheet.rs     ficha de uma nave, com armas e números
     tour.rs      passeio automático por todas as telas
     glow.wesl    shader de pluma, atmosfera e holograma
 ```
@@ -119,6 +122,14 @@ As texturas dos cascos, das máquinas e das rochas têm 2048 × 2048, com 128 te
 5. Rode os testes. Eles conferem se cada arma atira sem atravessar o próprio casco, se nada flutua e se o modelo coincide com o volume atingível.
 6. Olhe a nave: `GALLERY=earth:3 cargo test --lib gallery -- --ignored` desenha a linha inteira em `target/gallery`, sem abrir o jogo.
 7. Rode o relatório de balanceamento e aumente `PROTOCOL`.
+
+## Nova arma
+
+1. Acrescente a arma em `sim/arms.rs`, no fim da lista da nação.
+2. Modele-a em `view/hulls/arsenal.rs`. A silhueta segue a função, e um teste recusa dois mísseis parecidos. Os canos terminam onde os tiros nascem.
+3. Olhe o resultado: `cargo test --lib kit_sheet -- --ignored` desenha todas em `target/gallery/kit.png`.
+
+A imagem dos menus e da barra de armas sai do mesmo modelo.
 
 ## Inicialização
 

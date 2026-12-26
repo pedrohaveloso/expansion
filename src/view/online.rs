@@ -4,10 +4,11 @@
 use super::Options;
 use super::campaign::Journey;
 use super::game::{Game, MAX_SHIPS, Mode, Plan, Recruit, Screen, Setup, launch, step_battle};
-use super::menu::{Page, group_title, page_title, small};
-use super::tree::{Errand, Progress, spawn_own_ship};
-use super::ui::{BAD, DIM, Fonts, GOOD, TEXT, Tone, WARN, clickable, ink, set_text};
-use super::world::Palette;
+use super::glyphs::{self, Glyph};
+use super::menu::{Page, page_title};
+use super::portraits::close_up;
+use super::tree::Progress;
+use super::ui::{GOOD, Style, Tone, WARN, clickable, column, row, set_text};
 use crate::campaign::Campaign;
 use crate::net::guest::Guest;
 use crate::net::host::Host;
@@ -182,6 +183,15 @@ impl Online {
         matches!(mode, None | Some(Mode::Custom))
     }
 
+    /// Whether the page of the room shows a ship of ours to choose.
+    pub fn wants_own_ship(&self) -> bool {
+        let Role::Guest(visit) = &self.role else {
+            return false;
+        };
+        let lobby = visit.lobby.as_ref().filter(|_| visit.connected);
+        lobby.is_some_and(|lobby| lobby.mode != Some(Mode::Campaign))
+    }
+
     pub fn is_guest(&self) -> bool {
         matches!(self.role, Role::Guest(_))
     }
@@ -223,11 +233,11 @@ impl Online {
         match &self.role {
             Role::Alone => String::new(),
             Role::Host(room) => match room.people.len() {
-                0 => "Sala aberta, ninguém entrou ainda".into(),
+                0 => "Sala aberta: só você".into(),
                 1 => format!("Na sala: você e {}", room.people[0].name),
                 guests => format!("Na sala: você e mais {guests}"),
             },
-            Role::Guest(_) => "Você está na sala de outra pessoa".into(),
+            Role::Guest(_) => "Na sala de outra pessoa".into(),
         }
     }
 }
@@ -1084,49 +1094,22 @@ fn write_lines(online: Res<Online>, mut labels: Query<(&Label, &mut Text)>) {
 }
 
 /// Reminder, on every page, of who is waiting in the room.
-pub fn spawn_banner(root: &mut ChildSpawnerCommands, f: &Fonts) {
+pub fn spawn_banner(root: &mut ChildSpawnerCommands, f: &Style) {
     root.spawn((
         Node {
             position_type: PositionType::Absolute,
-            right: px(40),
-            top: px(28),
+            right: px(48),
+            top: px(36),
             ..default()
         },
         Pickable::IGNORE,
-        children![(f.bold("", 14.0, GOOD), Label::Banner)],
+        children![(f.bold("", 20.0, GOOD), Label::Banner)],
     ));
-}
-
-fn wide_button(tone: Tone) -> impl Bundle {
-    clickable(
-        tone,
-        Node {
-            padding: UiRect::axes(px(24), px(12)),
-            ..default()
-        },
-    )
-}
-
-fn column(gap: f32) -> Node {
-    Node {
-        flex_direction: FlexDirection::Column,
-        row_gap: px(gap),
-        ..default()
-    }
-}
-
-fn line_of(gap: f32) -> Node {
-    Node {
-        column_gap: px(gap),
-        align_items: AlignItems::Center,
-        ..default()
-    }
 }
 
 pub fn spawn_page(
     page: &mut ChildSpawnerCommands,
-    f: &Fonts,
-    palette: &Palette,
+    f: &Style,
     online: &Online,
     setup: &Setup,
     progress: &Progress,
@@ -1134,20 +1117,62 @@ pub fn spawn_page(
     page_title(page, f, "Jogar com amigos");
     match &online.role {
         Role::Alone => spawn_door(page, f, online),
-        Role::Host(room) => spawn_room(page, f, room),
-        Role::Guest(visit) => spawn_visit(page, f, palette, visit, setup, progress),
+        Role::Host(room) => spawn_room(page, f, room, online, setup),
+        Role::Guest(visit) => spawn_visit(page, f, visit, setup, progress),
     }
 }
 
-fn spawn_door(page: &mut ChildSpawnerCommands, f: &Fonts, online: &Online) {
+/// Large button for the ways into a room.
+fn gateway(f: &Style, tone: Tone, glyph: Glyph, title: &str, about: &str) -> impl Bundle + use<> {
+    let ink = f.ink(tone);
+    let soft = if tone == Tone::Primary {
+        ink
+    } else {
+        f.livery.soft
+    };
+    (
+        clickable(
+            tone,
+            Node {
+                width: percent(100),
+                height: px(170),
+                padding: UiRect::horizontal(px(40)),
+                column_gap: px(36),
+                justify_content: JustifyContent::FlexStart,
+                ..default()
+            },
+        ),
+        children![
+            f.glyph(glyph, 72.0, ink),
+            (
+                column(0.0),
+                children![f.bold(title, 40.0, ink), f.text(about, 21.0, soft)]
+            )
+        ],
+    )
+}
+
+fn spawn_door(page: &mut ChildSpawnerCommands, f: &Style, online: &Online) {
     if let Some(trouble) = online.trouble {
-        page.spawn(f.bold(trouble, 16.0, BAD));
+        page.spawn(f.bold(trouble, 21.0, WARN));
     }
-    page.spawn(line_of(12.0)).with_children(|row| {
-        row.spawn(f.text("Seu nome", 14.0, DIM));
-        row.spawn((
-            clickable(Tone::Plain, small(260.0)),
-            children![(f.bold(&online.profile.name, 16.0, TEXT), Label::Name)],
+    page.spawn(row(16.0)).with_children(|line| {
+        line.spawn(f.bold("Seu nome", 21.0, f.livery.soft));
+        line.spawn((
+            clickable(
+                Tone::Plain,
+                Node {
+                    min_width: px(280),
+                    height: px(46),
+                    padding: UiRect::horizontal(px(16)),
+                    justify_content: JustifyContent::FlexStart,
+                    ..default()
+                },
+            ),
+            children![(
+                f.bold(&online.profile.name, 22.0, f.livery.pale),
+                Label::Name
+            )],
             observe(|_: On<Activate>, mut online: ResMut<Online>| {
                 if online.editing {
                     online.finish_name();
@@ -1156,53 +1181,37 @@ fn spawn_door(page: &mut ChildSpawnerCommands, f: &Fonts, online: &Online) {
                 }
             }),
         ));
-        row.spawn(f.text("clique para mudar, Enter para confirmar", 13.0, DIM));
     });
-    for (text, label, tone, action) in [
-        (
-            "Abra uma sala, mande o código para até três pessoas e escolha o que jogar.",
-            "Criar sala",
-            Tone::Primary,
-            true,
-        ),
-        (
-            "Recebeu um código? Copie a mensagem inteira e clique aqui.",
-            "Entrar com o código copiado",
-            Tone::Plain,
-            false,
-        ),
-    ] {
-        page.spawn(Node {
-            margin: UiRect::top(px(14)),
-            ..column(8.0)
-        })
-        .with_children(|block| {
-            block.spawn(f.text(text, 15.0, TEXT));
-            let mut button =
-                block.spawn((wide_button(tone), children![f.bold(label, 17.0, ink(tone))]));
-            if action {
-                button.observe(|_: On<Activate>, mut online: ResMut<Online>| {
-                    online.finish_name();
-                    online.open_room();
-                });
-            } else {
-                button.observe(paste_code);
-            }
-        });
-    }
-    page.spawn(Node {
-        margin: UiRect::top(px(18)),
-        width: px(760),
-        ..default()
-    })
-    .with_children(|block| {
-        block.spawn(f.paragraph(
-            "Não é preciso mexer no roteador nem instalar outro programa. Todos precisam da mesma versão do jogo. \
-             Se o Windows perguntar, permita o acesso à rede.",
-            14.0,
-            DIM,
-        ));
+    page.spawn(gateway(
+        f,
+        Tone::Primary,
+        Glyph::Home,
+        "Criar sala",
+        "Você recebe um código para mandar a até três pessoas",
+    ))
+    .observe(|_: On<Activate>, mut online: ResMut<Online>| {
+        online.finish_name();
+        online.open_room();
     });
+    page.spawn(gateway(
+        f,
+        Tone::Plain,
+        Glyph::Copy,
+        "Entrar com o código copiado",
+        "Copie a mensagem inteira que você recebeu",
+    ))
+    .observe(paste_code);
+    page.spawn((
+        Node {
+            width: px(780),
+            ..default()
+        },
+        children![f.paragraph(
+            "Todos precisam da mesma versão do jogo. Se o Windows perguntar, permita o acesso à rede.",
+            18.0,
+            f.livery.soft,
+        )],
+    ));
 }
 
 fn paste_code(_: On<Activate>, mut clipboard: ResMut<Clipboard>, mut online: ResMut<Online>) {
@@ -1234,248 +1243,301 @@ fn copy_code(_: On<Activate>, mut clipboard: ResMut<Clipboard>, online: Res<Onli
     }
 }
 
-fn spawn_player(page: &mut ChildSpawnerCommands, f: &Fonts, player: &Player, you: bool) {
-    let who = if you {
-        format!("{} (você)", player.name)
+/// A place in the room: who sits there, with which ship, on which side.
+fn spawn_seat(
+    list: &mut ChildSpawnerCommands,
+    f: &Style,
+    player: Option<&Player>,
+    you: bool,
+    line: Option<usize>,
+) {
+    let paint = &f.livery;
+    let fill = if player.is_some() {
+        paint.lift
     } else {
-        player.name.clone()
+        paint.deep
     };
-    page.spawn((
+    list.spawn((
         Node {
-            width: px(250),
-            ..default()
+            width: percent(100),
+            height: px(66),
+            padding: UiRect::horizontal(px(18)),
+            ..row(18.0)
         },
-        children![f.bold(&who, 15.0, if you { WARN } else { TEXT })],
-    ));
-    let side = ["A", "B", "C"][usize::from(player.side.min(2))];
-    let about = format!("{}, lado {side}", spec(player.class).name);
-    page.spawn((
-        Node {
-            width: px(210),
-            ..default()
-        },
-        children![f.text(&about, 14.0, DIM)],
-    ));
-}
-
-fn spawn_room(page: &mut ChildSpawnerCommands, f: &Fonts, room: &Room) {
-    let Some(code) = &room.code else {
-        page.spawn(f.text("Abrindo a sala...", 16.0, TEXT));
-        spawn_exit(page, f, "Cancelar");
-        return;
-    };
-    page.spawn(f.text(
-        "1. Mande este código para quem vai jogar. Ele vale enquanto a sala estiver aberta.",
-        15.0,
-        TEXT,
-    ));
-    page.spawn(line_of(14.0)).with_children(|row| {
-        row.spawn((
-            wide_button(Tone::Primary),
-            children![f.bold("Copiar código", 16.0, ink(Tone::Primary))],
-        ))
-        .observe(copy_code);
-        let short: String = code.chars().take(28).collect();
-        row.spawn(f.text(&format!("{short}..."), 13.0, DIM));
-    });
-    page.spawn(Node {
-        margin: UiRect::top(px(12)),
-        ..column(6.0)
-    })
-    .with_children(|list| {
-        list.spawn(f.text(
-            &format!(
-                "2. Espere: {} de {} na sala",
-                room.people.len() + 1,
-                MAX_PLAYERS
-            ),
-            15.0,
-            TEXT,
+        BackgroundColor(fill),
+    ))
+    .with_children(|seat| {
+        let Some(player) = player else {
+            seat.spawn(f.glyph(Glyph::Crew, 24.0, paint.soft.with_alpha(0.5)));
+            seat.spawn(f.text("Lugar livre", 19.0, paint.soft));
+            return;
+        };
+        let tint = if you { paint.stripe } else { paint.pale };
+        seat.spawn(f.glyph(Glyph::Crew, 24.0, tint));
+        seat.spawn((
+            Node {
+                width: px(230),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            children![f.bold(&player.name, 23.0, tint)],
         ));
-        for (index, person) in room.people.iter().enumerate() {
-            list.spawn(line_of(10.0)).with_children(|row| {
-                let player = Player {
-                    name: person.name.clone(),
-                    class: person.class,
-                    side: person.side,
-                };
-                spawn_player(row, f, &player, false);
-                row.spawn((f.text("", 14.0, GOOD), Label::Line(index)));
-            });
+        seat.spawn(close_up(player.class, 130.0));
+        seat.spawn((
+            Node {
+                width: px(120),
+                ..default()
+            },
+            children![f.text(spec(player.class).name, 19.0, paint.pale)],
+        ));
+        let side = ["A", "B", "C"][usize::from(player.side.min(2))];
+        seat.spawn(f.title(side, 28.0, paint.pale));
+        if let Some(index) = line {
+            seat.spawn((f.text("", 17.0, GOOD), Label::Line(index)));
         }
     });
+}
+
+fn spawn_seats(
+    page: &mut ChildSpawnerCommands,
+    f: &Style,
+    players: &[Player],
+    you: usize,
+    line: impl Fn(usize) -> Option<usize>,
+) {
     page.spawn(Node {
-        margin: UiRect::top(px(12)),
-        ..column(8.0)
+        width: percent(100),
+        ..column(4.0)
     })
-    .with_children(|block| {
-        block.spawn(f.text(
-            "3. Escolha o que jogar. Quando você iniciar, a batalha abre para todos.",
-            15.0,
-            TEXT,
-        ));
-        for (target, title, about) in [
+    .with_children(|list| {
+        for index in 0..MAX_PLAYERS {
+            spawn_seat(list, f, players.get(index), index == you, line(index));
+        }
+    });
+}
+
+fn spawn_room(
+    page: &mut ChildSpawnerCommands,
+    f: &Style,
+    room: &Room,
+    online: &Online,
+    setup: &Setup,
+) {
+    if room.code.is_none() {
+        page.spawn(f.bold("Abrindo a sala", 24.0, f.livery.pale));
+        spawn_exit(page, f, "Cancelar");
+        return;
+    }
+    let host = Player {
+        name: online.profile.name.clone(),
+        class: setup.player,
+        side: setup.fleets[setup.faction() as usize].side,
+    };
+    let guests = room.people.iter().map(|person| Player {
+        name: person.name.clone(),
+        class: person.class,
+        side: person.side,
+    });
+    let players: Vec<Player> = std::iter::once(host).chain(guests).collect();
+    page.spawn((
+        f.action(Tone::Primary, Some(Glyph::Copy), "Copiar código", None),
+        observe(copy_code),
+    ));
+    spawn_seats(page, f, &players, 0, |index| index.checked_sub(1));
+    page.spawn(Node {
+        flex_wrap: FlexWrap::Wrap,
+        column_gap: px(6),
+        row_gap: px(6),
+        margin: UiRect::top(px(8)),
+        ..default()
+    })
+    .with_children(|grid| {
+        for (target, glyph, title, about) in [
             (
                 Page::Custom,
+                Glyph::Custom,
                 "Batalha personalizada",
-                "uns contra os outros ou juntos: cada um escolhe a nave e o lado",
+                "Juntos ou uns contra os outros",
             ),
             (
                 Page::Career,
+                Glyph::Career,
                 "Carreira",
-                "todos juntos por pesquisa; cada um com uma nave que já abriu",
+                "Cada um ganha a sua pesquisa",
             ),
             (
                 Page::Operations(0),
+                Glyph::Operations,
                 "Operações",
-                "todos juntos; cada convidado traz mais um inimigo",
+                "Cada convidado traz mais um inimigo",
             ),
             (
                 Page::Survival,
+                Glyph::Survival,
                 "Sobrevivência",
-                "todos juntos contra ondas maiores",
+                "Ondas maiores",
             ),
             (
                 Page::Campaign,
+                Glyph::Campaign,
                 "Campanha",
-                "cada um comanda uma nave da sua esquadra; o progresso fica com você",
+                "Cada um comanda uma nave da sua esquadra",
             ),
         ] {
-            block.spawn(line_of(14.0)).with_children(|row| {
-                row.spawn((
-                    clickable(Tone::Plain, small(230.0)),
-                    children![f.bold(title, 15.0, TEXT)],
-                ))
-                .observe(move |_: On<Activate>, mut page: ResMut<Page>| *page = target);
-                row.spawn(f.text(about, 13.0, DIM));
-            });
+            grid.spawn((
+                clickable(
+                    Tone::Plain,
+                    Node {
+                        width: px(418),
+                        height: px(78),
+                        padding: UiRect::horizontal(px(18)),
+                        column_gap: px(18),
+                        justify_content: JustifyContent::FlexStart,
+                        ..default()
+                    },
+                ),
+                children![
+                    f.glyph(glyph, 32.0, f.livery.stripe),
+                    (
+                        column(0.0),
+                        children![
+                            f.bold(title, 23.0, f.livery.pale),
+                            f.text(about, 17.0, f.livery.soft)
+                        ]
+                    )
+                ],
+                observe(move |_: On<Activate>, mut page: ResMut<Page>| *page = target),
+            ));
         }
     });
     spawn_exit(page, f, "Fechar a sala");
 }
 
-fn spawn_exit(page: &mut ChildSpawnerCommands, f: &Fonts, label: &str) {
-    page.spawn((
-        clickable(
-            Tone::Danger,
-            Node {
-                margin: UiRect::top(px(16)),
-                ..small(200.0)
+fn spawn_exit(page: &mut ChildSpawnerCommands, f: &Style, label: &str) {
+    page.spawn(f.action(Tone::Danger, Some(Glyph::Exit), label, None))
+        .observe(
+            |_: On<Activate>, mut online: ResMut<Online>, mut setup: ResMut<Setup>| {
+                online.role = Role::Alone;
+                online.trouble = None;
+                setup.guests.clear();
             },
-        ),
-        children![f.bold(label, 15.0, ink(Tone::Danger))],
-    ))
-    .observe(
-        |_: On<Activate>, mut online: ResMut<Online>, mut setup: ResMut<Setup>| {
-            online.role = Role::Alone;
-            online.trouble = None;
-            setup.guests.clear();
-        },
-    );
+        );
 }
 
-/// What the host is looking at, in words.
-fn plans(lobby: &Lobby) -> String {
+/// What the host is looking at: pictogram, name and what it asks for.
+fn plans(lobby: &Lobby) -> (Glyph, &'static str, &'static str) {
     match lobby.mode {
-        None => "O anfitrião ainda está escolhendo o que jogar.".into(),
-        Some(Mode::Custom) => "Batalha personalizada".into(),
-        Some(Mode::Operation(index)) => OPERATIONS.get(index).map_or(String::new(), |operation| {
-            format!("Operação: {}. {}", operation.title, operation.briefing)
-        }),
-        Some(Mode::Survival) => "Sobrevivência: ondas cada vez maiores, todos juntos.".into(),
-        Some(Mode::Campaign) => "Campanha do anfitrião".into(),
-        Some(Mode::Career) => {
-            "Carreira: todos juntos contra uma esquadra do mesmo posto. Cada um ganha a sua pesquisa.".into()
+        None | Some(Mode::Lesson(_)) => (Glyph::Clock, "O anfitrião está escolhendo", ""),
+        Some(Mode::Custom) => (Glyph::Custom, "Batalha personalizada", ""),
+        Some(Mode::Operation(index)) => {
+            OPERATIONS
+                .get(index)
+                .map_or((Glyph::Operations, "Operações", ""), |operation| {
+                    let glyph = glyphs::OPERATIONS[index];
+                    (glyph, operation.title, operation.briefing)
+                })
         }
-        Some(Mode::Lesson(_)) => String::new(),
+        Some(Mode::Survival) => (Glyph::Survival, "Sobrevivência", ""),
+        Some(Mode::Campaign) => (Glyph::Campaign, "Campanha do anfitrião", ""),
+        Some(Mode::Career) => (Glyph::Career, "Carreira", "Cada um ganha a sua pesquisa."),
     }
 }
 
 fn spawn_visit(
     page: &mut ChildSpawnerCommands,
-    f: &Fonts,
-    palette: &Palette,
+    f: &Style,
     visit: &Visit,
     setup: &Setup,
     progress: &Progress,
 ) {
+    let paint = &f.livery;
     let Some(lobby) = visit.lobby.as_ref().filter(|_| visit.connected) else {
         let state = if visit.retrying {
-            "Sem resposta. Tentando de novo..."
+            "Sem resposta, tentando de novo"
         } else {
-            "Procurando a sala..."
+            "Procurando a sala"
         };
-        page.spawn(f.text(state, 16.0, TEXT));
+        page.spawn(f.bold(state, 24.0, paint.pale));
         spawn_exit(page, f, "Cancelar");
         return;
     };
-    page.spawn(line_of(12.0)).with_children(|row| {
-        row.spawn(f.text("Conectado:", 14.0, DIM));
-        row.spawn((f.text("", 14.0, GOOD), Label::Line(0)));
+    spawn_seats(page, f, &lobby.players, lobby.you, |index| {
+        (index == lobby.you).then_some(0)
     });
-    for (index, player) in lobby.players.iter().enumerate() {
-        page.spawn(line_of(10.0))
-            .with_children(|row| spawn_player(row, f, player, index == lobby.you));
-    }
+    let (glyph, title, about) = plans(lobby);
     page.spawn(Node {
-        width: px(860),
-        margin: UiRect::vertical(px(6)),
-        ..default()
+        margin: UiRect::vertical(px(10)),
+        ..row(20.0)
     })
-    .with_children(|block| {
-        block.spawn(f.paragraph(&plans(lobby), 16.0, TEXT));
+    .with_children(|line| {
+        line.spawn(f.glyph(glyph, 44.0, paint.stripe));
+        line.spawn(Node {
+            width: px(760),
+            ..column(2.0)
+        })
+        .with_children(|words| {
+            words.spawn(f.bold(title, 30.0, paint.pale));
+            if !about.is_empty() {
+                words.spawn(f.paragraph(about, 20.0, paint.soft));
+            }
+        });
     });
     if lobby.mode == Some(Mode::Campaign) {
         let seat = lobby.squadron.get(lobby.you).map_or_else(
-            || "A esquadra não tem nave para você: você entra com uma nave leve emprestada.".into(),
-            |(name, class)| format!("Você comanda {name}, classe {}.", spec(*class).name),
+            || "A esquadra não tem nave para você: você entra com uma leve, emprestada.".into(),
+            |(name, class)| format!("Você comanda {name}, classe {}", spec(*class).name),
         );
-        page.spawn(f.bold(&seat, 15.0, WARN));
-    } else {
-        group_title(page, f, "Sua nave");
-        spawn_own_ship(page, f, palette, setup.player, Errand::Online);
-        let free = matches!(lobby.mode, None | Some(Mode::Custom));
-        if !free && !progress.0.owns(setup.player) {
-            page.spawn(f.bold(
-                "Você ainda não pesquisou esta nave: neste modo você entra com a primeira da nação dela.",
-                14.0,
-                WARN,
-            ));
-        }
+        page.spawn(f.bold(&seat, 21.0, paint.stripe));
+    }
+    let free = matches!(lobby.mode, None | Some(Mode::Custom | Mode::Campaign));
+    if !free && !progress.0.owns(setup.player) {
+        page.spawn(f.bold(
+            "Você ainda não pesquisou esta nave: entra com a primeira da nação dela.",
+            20.0,
+            WARN,
+        ));
     }
     if lobby.mode == Some(Mode::Custom) {
-        page.spawn(line_of(8.0)).with_children(|row| {
-            row.spawn(f.text("Seu lado", 14.0, DIM));
+        page.spawn(row(2.0)).with_children(|line| {
+            line.spawn((
+                Node {
+                    margin: UiRect::right(px(14)),
+                    ..default()
+                },
+                children![f.bold("Seu lado", 21.0, paint.soft)],
+            ));
             for (side, label) in ["A", "B", "C"].into_iter().enumerate() {
                 let tone = if usize::from(visit.side) == side {
-                    Tone::Primary
+                    Tone::Chosen
                 } else {
                     Tone::Plain
                 };
-                row.spawn((
-                    clickable(tone, small(44.0)),
-                    children![f.bold(label, 15.0, ink(tone))],
-                ))
-                .observe(move |_: On<Activate>, mut online: ResMut<Online>| {
-                    if let Role::Guest(visit) = &mut online.role {
-                        visit.side = side as u8;
-                    }
-                });
+                line.spawn((
+                    clickable(
+                        tone,
+                        Node {
+                            width: px(48),
+                            height: px(46),
+                            ..default()
+                        },
+                    ),
+                    children![f.bold(label, 22.0, f.ink(tone))],
+                    observe(move |_: On<Activate>, mut online: ResMut<Online>| {
+                        if let Role::Guest(visit) = &mut online.role {
+                            visit.side = side as u8;
+                        }
+                    }),
+                ));
             }
-            let host = lobby.players.first().map_or(0, |player| player.side.min(2));
-            let text = format!(
-                "O anfitrião está no lado {}. Quem está no mesmo lado luta junto.",
-                ["A", "B", "C"][usize::from(host)]
-            );
-            row.spawn(f.text(&text, 13.0, DIM));
         });
     }
-    let status = if lobby.fighting {
-        "Há uma batalha em andamento. Você entra na próxima."
-    } else {
-        "A batalha abre sozinha quando o anfitrião começar."
-    };
-    page.spawn(f.text(status, 14.0, DIM));
+    if lobby.fighting {
+        page.spawn(f.bold(
+            "Há uma batalha em andamento. Você entra na próxima.",
+            20.0,
+            WARN,
+        ));
+    }
     spawn_exit(page, f, "Sair da sala");
 }
 

@@ -2,7 +2,7 @@
 
 use super::Options;
 use super::game::Screen;
-use super::ui::{DIM, Fonts, LINE, PANEL, TEXT, Tone, WARN, clickable, ink, set_text};
+use super::ui::{Style, Tone, set_text};
 use crate::update::{Fault, Stage, Updater, is_wanted};
 use bevy::prelude::*;
 use bevy::ui_widgets::{Activate, observe};
@@ -83,7 +83,7 @@ fn words(stage: Stage) -> Option<(String, String)> {
 fn raise_curtain(
     mut commands: Commands,
     delivery: Res<Delivery>,
-    fonts: Res<Fonts>,
+    style: Res<Style>,
     curtains: Query<Entity, With<Curtain>>,
     exits: Query<(), With<WayOut>>,
 ) {
@@ -99,7 +99,7 @@ fn raise_curtain(
     if !wanted {
         return;
     }
-    let f = &*fonts;
+    let f = &*style;
     commands
         .spawn((
             Curtain,
@@ -111,21 +111,21 @@ fn raise_curtain(
                 justify_content: JustifyContent::Center,
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.004, 0.007, 0.012, 0.92)),
+            BackgroundColor(f.livery.field),
             GlobalZIndex(50),
         ))
         .with_children(|screen| {
             screen
                 .spawn(Node {
-                    width: px(520),
+                    width: px(640),
                     flex_direction: FlexDirection::Column,
                     row_gap: px(14),
                     ..default()
                 })
                 .with_children(|page| {
-                    page.spawn((f.bold("", 30.0, TEXT), Reading::Headline));
+                    page.spawn((f.title("", 56.0, f.livery.pale), Reading::Headline));
                     if failed {
-                        page.spawn((f.paragraph("", 15.0, DIM), Reading::Detail));
+                        page.spawn((f.paragraph("", 21.0, f.livery.soft), Reading::Detail));
                         page.spawn((
                             WayOut,
                             Node {
@@ -139,43 +139,34 @@ fn raise_curtain(
                             Node {
                                 width: percent(100),
                                 height: px(10),
-                                border: UiRect::all(px(1)),
                                 ..default()
                             },
-                            BorderColor::all(LINE),
-                            BackgroundColor(PANEL),
+                            BackgroundColor(f.livery.deep),
                             children![(
                                 Node {
                                     width: percent(0),
                                     height: percent(100),
                                     ..default()
                                 },
-                                BackgroundColor(WARN),
+                                BackgroundColor(f.livery.stripe),
                                 Reading::Bar,
                             )],
                         ));
-                        page.spawn((f.text("", 15.0, DIM), Reading::Detail));
+                        page.spawn((f.text("", 21.0, f.livery.soft), Reading::Detail));
                     }
                 });
         });
 }
 
-fn spawn_ways_out(line: &mut ChildSpawnerCommands, f: &Fonts) {
-    let node = || Node {
-        height: px(42),
-        padding: UiRect::horizontal(px(20)),
-        ..default()
-    };
+fn spawn_ways_out(line: &mut ChildSpawnerCommands, f: &Style) {
     line.spawn((
-        clickable(Tone::Primary, node()),
-        children![f.bold("Tentar de novo", 15.0, ink(Tone::Primary))],
+        f.action(Tone::Primary, None, "Tentar de novo", None),
         observe(|_: On<Activate>, mut commands: Commands| {
             commands.insert_resource(Delivery(Updater::start()));
         }),
     ));
     line.spawn((
-        clickable(Tone::Plain, node()),
-        children![f.bold("Jogar nesta versão", 15.0, TEXT)],
+        f.action(Tone::Plain, None, "Jogar nesta versão", None),
         observe(
             |_: On<Activate>, mut commands: Commands, curtains: Query<Entity, With<Curtain>>| {
                 commands.remove_resource::<Delivery>();

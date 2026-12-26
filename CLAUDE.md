@@ -6,6 +6,7 @@ Jogo de batalha entre naves com física newtoniana e dano por módulo e tripulan
 
 Este arquivo e `docs/` acompanham o código. Toda tarefa que muda uma mecânica, a arquitetura, um comando ou uma decisão atualiza o documento correspondente no mesmo trabalho:
 
+- aparência, texto de tela ou componente da interface: `DESIGN.md`, e `PRODUCT.md` se mudar o público ou uma restrição;
 - decisão nova ou revista: acrescente uma entrada em `docs/decisions.md`, com data e motivo;
 - regra de combate, arma, nave ou número de balanceamento: `docs/mechanics.md`;
 - módulo, fluxo de dados ou formato: `docs/architecture.md`;
@@ -51,7 +52,6 @@ O computador pode estar em uso: não envie teclado nem mouse sintéticos para te
 - Um campo novo em `Ship` que muda durante a batalha precisa entrar em `Condition` ou `Motion` (`sim/replica.rs`), ou os convidados não o veem.
 - `src/career.rs` são as regras da carreira e o desenho das árvores. Um campo novo no salvamento precisa de valor padrão.
 - Toda nave tem modelo próprio, feito para o papel e a nação dela. Não estique nem recolora um casco existente para criar outro. Depois de modelar, olhe: `GALLERY=venus:2 cargo test --lib gallery -- --ignored`.
-- Toda arma tem modelo próprio em `view/hulls/arsenal.rs`.
 - Nenhuma arma pode atirar através da própria nave. O teste `no_gun_shoots_through_its_own_ship` diz qual, onde e por quê.
 - `src/campaign.rs` são as regras da campanha, também sem tela. Mudou o formato salvo ou os módulos de uma classe? Aumente `VERSION`.
 - Online, `Battle` do convidado é uma cópia (`is_replica`): não decida nada a partir dela, e lembre que nosso time pode não ser o 0.
@@ -62,4 +62,6 @@ O computador pode estar em uso: não envie teclado nem mouse sintéticos para te
 - Não existe barra de vida. Uma nave só perde capacidade quando um módulo quebra ou alguém se fere. Não introduza pontos de vida do casco.
 - O computador do inimigo obedece às mesmas regras do jogador: mesma munição, mesmo Δv, mesmos limites de aceleração.
 - Mudou um número de combate? Rode `scripts/balance.sh` e compare com o arquivo da versão anterior em `docs/balance`.
+- Nas telas, cada dado aparece uma vez, nenhum texto repete outro, e imagem ou pictograma vem antes de palavra. Tintas, letras e botões vêm de `view/ui.rs`.
+- Toda arma tem modelo próprio em `view/hulls/arsenal.rs`, usado na batalha e na interface.
 - Interface em português; código, identificadores e commits em inglês.

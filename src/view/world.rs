@@ -1,7 +1,7 @@
 //! Scenery and shared render assets: materials, sun and stars.
 
 use super::noise::hash;
-use super::textures::{self, Icon, SurfaceImages};
+use super::textures::{self, SurfaceImages};
 use crate::sim::spec::Faction;
 use bevy::asset::{RenderAssetUsages, embedded_asset, load_embedded_asset};
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
@@ -79,8 +79,6 @@ pub struct Palette {
     /// Cold radiator; ships in battle get their own copy that glows with heat.
     pub radiator: Handle<StandardMaterial>,
     pub flags: [Handle<Image>; 3],
-    /// In `Icon::ALL` order.
-    pub icons: [Handle<Image>; 6],
     pub flag_materials: [Handle<StandardMaterial>; 3],
     pub sprites_add: Handle<StandardMaterial>,
     pub sprites_blend: Handle<StandardMaterial>,
@@ -127,7 +125,7 @@ impl Plugin for WorldPlugin {
     }
 }
 
-fn load_palette(
+pub fn load_palette(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -185,7 +183,6 @@ fn load_palette(
     };
     let wreck_hull = hull.clone().map(|whole| torn(&mut materials, &whole));
     let wreck_machinery = torn(&mut materials, &machinery);
-    let icons = Icon::ALL.map(|icon| images.add(textures::icon(icon)));
     let flags = flags.map(|image| images.add(image.unwrap_or_default()));
     let flag_materials = flags.clone().map(|texture| {
         materials.add(StandardMaterial {
@@ -234,7 +231,6 @@ fn load_palette(
         glow,
         radiator,
         flags,
-        icons,
         flag_materials,
         sprites_add,
         sprites_blend,

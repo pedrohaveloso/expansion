@@ -11,7 +11,6 @@ use bevy::prelude::*;
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 /// Length of the longest missile, metres.
-#[cfg(test)]
 pub const LONGEST: f32 = 8.0;
 
 /// Fins around the axis: how many, from where to where along it, how far out and how thick.

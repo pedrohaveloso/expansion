@@ -1,29 +1,31 @@
-//! Main menu: pick a side, a ship and an opponent, with the ship on display behind.
+//! Main menu: a painted plate with the choices, and the ship in use beside it.
 
 use super::camera::MainCamera;
 use super::campaign::Journey;
 use super::game::{MAX_SHIPS, Mode, Plan, Screen, Setup, launch};
+use super::glyphs::{self, Glyph};
 use super::lessons::LESSONS;
 use super::online::Online;
-use super::portraits::Portraits;
+use super::portraits::{Portraits, close_up};
 use super::records::Records;
 use super::settings::spawn_form;
+use super::sheet;
 use super::ships::{Shipyard, spawn_display};
-use super::tree::{Browsing, Depth, Errand, OnStage, Progress, Turntable, spawn_own_ship};
-use super::ui::{BAD, DIM, Fonts, GOOD, LINE, PANEL, TEXT, Tone, WARN, clickable, ink, set_text};
-use super::world::{Palette, faction_index};
+use super::tree::{Browsing, Depth, Errand, OnStage, Progress, Turntable};
+use super::ui::{Livery, Style, Tone, WARN, clickable, column, meter, row};
+use super::world::Palette;
 use crate::campaign::{Phase, SECTORS};
 use crate::sim::field::Place;
 use crate::sim::scenario::OPERATIONS;
 use crate::sim::spec::{Faction, ShipClass, spec};
-use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
-use bevy::ui_widgets::{Activate, Button, observe};
+use bevy::ui_widgets::{Activate, observe};
+use bevy::window::PrimaryWindow;
 
 #[derive(Component)]
 struct Display;
 
-#[derive(Component, Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 enum Choice {
     /// Puts a faction on a side.
     Side(usize, u8),
@@ -42,12 +44,6 @@ enum Preset {
     Duel,
     Fleets,
     ThreeWay,
-}
-
-#[derive(Component)]
-enum Caption {
-    Total,
-    Place,
 }
 
 const SKILLS: [(&str, f64); 3] = [("Recruta", 0.2), ("Regular", 0.5), ("Veterano", 0.9)];
@@ -71,6 +67,18 @@ pub enum Page {
     Online,
     Career,
     Tree(Errand),
+}
+
+/// Width of the painted plate on a page, at the usual size of the interface.
+pub fn plate_width(page: Page) -> f32 {
+    match page {
+        Page::Home => 600.0,
+        Page::Training | Page::Settings => 780.0,
+        Page::Online => 940.0,
+        Page::Campaign => 1000.0,
+        Page::Operations(_) | Page::Survival | Page::Custom | Page::Career => 1010.0,
+        Page::Tree(_) => 1108.0,
+    }
 }
 
 impl Page {
@@ -106,15 +114,7 @@ impl Plugin for MenuPlugin {
             .init_resource::<Page>()
             .add_systems(
                 Update,
-                (
-                    show_page,
-                    show_ship,
-                    clear_stage,
-                    paint_choices,
-                    write_captions,
-                    orbit,
-                    start_keys,
-                )
+                (show_page, show_ship, clear_stage, orbit, start_keys)
                     .run_if(in_state(Screen::Menu)),
             );
     }
@@ -128,7 +128,6 @@ fn is_chosen(setup: &Setup, choice: Choice) -> bool {
         Choice::Place(place) => setup.place == place,
         Choice::Distance(step) => near(setup.distance, DISTANCES[usize::from(step)].1),
         Choice::Rocks(step) => setup.rocks == ROCKS[usize::from(step)].1,
-        // Painted by the page itself, which knows what is selected.
         Choice::Operation(_) | Choice::Count(..) | Choice::Preset(_) => false,
     }
 }
@@ -148,336 +147,177 @@ fn apply(setup: &mut Setup, choice: Choice) {
     }
 }
 
-fn option(choice: Choice, content: impl Bundle, node: Node) -> impl Bundle {
+/// Button that sets something about the battle and redraws the page.
+fn option(choice: Choice, chosen: bool, node: Node) -> impl Bundle {
+    let tone = if chosen { Tone::Chosen } else { Tone::Plain };
     (
-        choice,
-        Button,
-        Hovered::default(),
-        Node {
-            border: UiRect::all(px(1)),
-            align_items: AlignItems::Center,
-            justify_content: JustifyContent::Center,
-            ..node
-        },
-        BorderColor::all(LINE),
-        BackgroundColor(PANEL),
-        children![content],
+        clickable(tone, node),
         observe(
             move |_: On<Activate>, mut setup: ResMut<Setup>, mut page: ResMut<Page>| {
                 apply(&mut setup, choice);
                 match choice {
                     Choice::Operation(index) => *page = Page::Operations(index),
-                    // The list of ships is part of the page.
-                    Choice::Count(..) | Choice::Preset(_) => page.set_changed(),
-                    _ => {}
+                    _ => page.set_changed(),
                 }
             },
         ),
     )
 }
 
-fn pill() -> Node {
-    Node {
-        padding: UiRect::axes(px(11), px(6)),
-        ..default()
-    }
-}
-
-pub fn row(gap: f32) -> Node {
-    Node {
-        column_gap: px(gap),
-        align_items: AlignItems::Center,
-        ..default()
-    }
-}
-
-fn group(
-    parent: &mut ChildSpawnerCommands,
-    fonts: &Fonts,
-    title: &str,
-    options: &[(&str, Choice)],
-) {
-    parent
-        .spawn(Node {
-            flex_direction: FlexDirection::Column,
-            row_gap: px(6),
-            ..default()
-        })
-        .with_children(|column| {
-            column.spawn(fonts.text(title, 13.0, DIM));
-            column.spawn(row(6.0)).with_children(|line| {
-                for (label, choice) in options {
-                    line.spawn(option(*choice, fonts.text(label, 14.0, TEXT), pill()));
-                }
-            });
-        });
-}
-
-fn flag(palette: &Palette, faction: Faction, width: f32) -> impl Bundle + use<> {
-    (
-        ImageNode::new(palette.flags[faction_index(faction)].clone()),
-        Node {
-            width: px(width),
-            height: px(width / 1.5),
-            ..default()
-        },
-    )
+fn tone_of(chosen: bool) -> Tone {
+    if chosen { Tone::Chosen } else { Tone::Plain }
 }
 
 /// Small heading above a block of the page.
-pub fn group_title(page: &mut ChildSpawnerCommands, f: &Fonts, title: &str) {
-    page.spawn(f.text(title, 13.0, DIM));
+pub fn group_title(page: &mut ChildSpawnerCommands, f: &Style, title: &str) {
+    page.spawn(f.bold(title, 18.0, f.livery.soft));
 }
 
-/// Side and ships of every nation.
-fn spawn_fleets(page: &mut ChildSpawnerCommands, f: &Fonts, palette: &Palette, setup: &Setup) {
-    group_title(
-        page,
-        f,
-        "Frotas: o lado de cada nação e as naves que ela traz, além da sua. O − tira uma.",
-    );
-    for (index, faction) in Faction::ALL.into_iter().enumerate() {
-        page.spawn(row(8.0)).with_children(|line| {
-            line.spawn(flag(palette, faction, 48.0));
-            line.spawn((
-                Node {
-                    padding: UiRect::left(px(6)),
-                    ..default()
-                },
-                children![f.text("Lado", 13.0, DIM)],
-            ));
-            for side in 0..3u8 {
-                let label = ["A", "B", "C"][usize::from(side)];
+/// Options side by side, joined like the sections of one switch.
+fn group(
+    parent: &mut ChildSpawnerCommands,
+    f: &Style,
+    setup: &Setup,
+    title: &str,
+    options: &[(&str, Choice)],
+) {
+    parent.spawn(column(7.0)).with_children(|block| {
+        group_title(block, f, title);
+        block.spawn(row(2.0)).with_children(|line| {
+            for (label, choice) in options {
+                let chosen = is_chosen(setup, *choice);
+                let ink = f.ink(tone_of(chosen));
                 let node = Node {
-                    width: px(30),
-                    height: px(30),
+                    height: px(42),
+                    padding: UiRect::horizontal(px(14)),
                     ..default()
                 };
-                line.spawn(option(
-                    Choice::Side(index, side),
-                    f.bold(label, 13.0, TEXT),
-                    node,
-                ));
-            }
-            line.spawn((
-                clickable(
-                    Tone::Plain,
-                    Node {
-                        height: px(30),
-                        padding: UiRect::horizontal(px(12)),
-                        margin: UiRect::left(px(8)),
-                        ..default()
-                    },
-                ),
-                children![f.bold("Adicionar", 13.0, TEXT)],
-                observe(
-                    move |_: On<Activate>,
-                          mut browsing: ResMut<Browsing>,
-                          mut page: ResMut<Page>| {
-                        if browsing.0.faction() != faction {
-                            browsing.0 = crate::career::first_ship(faction);
-                        }
-                        *page = Page::Tree(Errand::Fleet);
-                    },
-                ),
-            ));
-            line.spawn(Node {
-                flex_wrap: FlexWrap::Wrap,
-                width: px(860),
-                column_gap: px(8),
-                row_gap: px(6),
-                ..default()
-            })
-            .with_children(|chips| {
-                let mut seen: Vec<ShipClass> = Vec::new();
-                for &class in &setup.fleets[index].ships {
-                    if seen.contains(&class) {
-                        continue;
-                    }
-                    seen.push(class);
-                    chips.spawn(row(6.0)).with_children(|chip| {
-                        let node = Node {
-                            width: px(26),
-                            height: px(26),
-                            ..default()
-                        };
-                        let less = Choice::Count(class, -1);
-                        chip.spawn(option(less, f.bold("\u{2212}", 14.0, TEXT), node));
-                        let text = match setup.count(class) {
-                            1 => spec(class).name.to_string(),
-                            count => format!("{count} × {}", spec(class).name),
-                        };
-                        chip.spawn(f.text(&text, 14.0, TEXT));
+                line.spawn(option(*choice, chosen, node))
+                    .with_children(|button| {
+                        button.spawn(f.bold(label, 19.0, ink));
                     });
-                }
-                if seen.is_empty() {
-                    chips.spawn(f.text("nenhuma nave", 13.0, DIM));
-                }
-            });
+            }
         });
-    }
+    });
 }
 
-fn spawn_home(
-    page: &mut ChildSpawnerCommands,
-    f: &Fonts,
-    journey: &Journey,
-    records: &Records,
-    progress: &Progress,
-) {
-    page.spawn(f.bold("EXPANSION", 58.0, TEXT));
-    page.spawn(f.text("Comando de naves de guerra em gravidade nenhuma", 16.0, DIM));
-    let trained = records.lessons.len();
-    let campaign = match &journey.0 {
-        Some(campaign) if matches!(campaign.phase, Phase::Won | Phase::Lost) => {
-            "A última viagem terminou".into()
-        }
-        Some(campaign) => format!("Continuar no setor {} de {SECTORS}", campaign.sector),
-        None => "Leve uma esquadra ferida de volta para casa".into(),
+fn skill_group(line: &mut ChildSpawnerCommands, f: &Style, setup: &Setup) {
+    let skills = [0u8, 1, 2].map(|i| (SKILLS[usize::from(i)].0, Choice::Skill(i)));
+    group(line, f, setup, "Tripulações inimigas", &skills);
+}
+
+/// Every place as a view, and a line about the chosen one. Every page but the busiest has room for tall views.
+fn place_group(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, tall: bool) {
+    const WIDTH: f32 = 178.0;
+    let height = if tall { 124.0 } else { 70.0 };
+    // The view is twice as wide as it is tall; what does not fit is left out evenly.
+    let shape = height / (WIDTH - 6.0);
+    let rect = if shape < 0.5 {
+        let spare = (144.0 - 288.0 * shape) / 2.0;
+        Rect::new(0.0, spare, 288.0, 144.0 - spare)
+    } else {
+        let spare = (288.0 - 144.0 / shape) / 2.0;
+        Rect::new(spare, 0.0, 288.0 - spare, 144.0)
     };
-    let survival = match records.best_wave {
-        0 => "Ondas sem fim entre as rochas".into(),
-        wave => format!("Seu recorde é a onda {wave}"),
-    };
-    let owned: usize = Faction::ALL
-        .iter()
-        .map(|faction| progress.0.owned_of(*faction))
-        .sum();
-    let entries: [(Page, &str, String); 9] = [
-        (
-            Page::Training,
-            "Instrução",
-            format!("{trained} de {} lições concluídas", LESSONS.len()),
-        ),
-        (
-            Page::Career,
-            "Carreira",
-            "Batalhas que rendem pesquisa para abrir naves novas".into(),
-        ),
-        (
-            Page::Tree(Errand::Browse),
-            "Árvore de tecnologia",
-            format!("{owned} de {} naves pesquisadas", ShipClass::ALL.len()),
-        ),
-        (Page::Campaign, "Campanha", campaign),
-        (
-            Page::Operations(0),
-            "Operações",
-            format!(
-                "{} de {} vencidas",
-                records.operations.len(),
-                OPERATIONS.len()
-            ),
-        ),
-        (Page::Survival, "Sobrevivência", survival),
-        (
-            Page::Custom,
-            "Batalha personalizada",
-            "Monte as frotas que quiser".into(),
-        ),
-        (
-            Page::Online,
-            "Jogar com amigos",
-            "Até quatro pessoas na mesma batalha, pela internet".into(),
-        ),
-        (
-            Page::Settings,
-            "Configurações",
-            "Som, imagem e controles".into(),
-        ),
-    ];
-    for (index, (target, title, about)) in entries.into_iter().enumerate() {
-        // Newcomers are pointed at the training first.
-        let first = usize::from(trained > 0);
-        let tone = if index == first {
-            Tone::Primary
-        } else {
-            Tone::Plain
-        };
-        page.spawn((
-            clickable(
-                tone,
-                Node {
-                    width: px(430),
-                    padding: UiRect::axes(px(20), px(9)),
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::FlexStart,
-                    row_gap: px(2),
-                    ..default()
-                },
-            ),
-            children![
-                f.bold(title, 19.0, ink(tone)),
-                f.text(
-                    &about,
-                    13.0,
-                    if tone == Tone::Primary {
-                        ink(tone)
-                    } else {
-                        DIM
-                    }
-                ),
-            ],
-            // `clickable` centres its content; this list reads better from the left.
-            goto(target),
-        ));
-    }
-    page.spawn((
-        clickable(Tone::Danger, small(150.0)),
-        children![f.bold("Sair", 15.0, ink(Tone::Danger))],
-        observe(|_: On<Activate>, mut exit: MessageWriter<AppExit>| {
-            exit.write(AppExit::Success);
-        }),
-    ));
-    let version = crate::update::current_version();
-    page.spawn(f.text(&format!("Versão {version}"), 12.0, DIM));
+    page.spawn(column(7.0)).with_children(|block| {
+        group_title(block, f, "Local");
+        block
+            .spawn(Node {
+                flex_wrap: FlexWrap::Wrap,
+                column_gap: px(6),
+                row_gap: px(6),
+                width: px(914),
+                ..default()
+            })
+            .with_children(|grid| {
+                for place in Place::ALL {
+                    let chosen = setup.place == place;
+                    let node = Node {
+                        width: px(WIDTH),
+                        flex_direction: FlexDirection::Column,
+                        padding: UiRect::all(px(3)),
+                        ..default()
+                    };
+                    grid.spawn(option(Choice::Place(place), chosen, node))
+                        .with_children(|card| {
+                            card.spawn((
+                                ImageNode {
+                                    image: f.place(place),
+                                    rect: Some(rect),
+                                    ..default()
+                                },
+                                Node {
+                                    width: px(WIDTH - 6.0),
+                                    height: px(height),
+                                    ..default()
+                                },
+                            ));
+                            card.spawn(f.bold(place.name(), 17.0, f.ink(tone_of(chosen))));
+                        });
+                }
+            });
+        block.spawn(f.text(setup.place.description(), 17.0, f.livery.soft));
+    });
 }
 
 fn goto(target: Page) -> impl Bundle {
     observe(move |_: On<Activate>, mut page: ResMut<Page>| *page = target)
 }
 
-pub fn small(width: f32) -> Node {
-    Node {
-        width: px(width),
-        height: px(40),
-        ..default()
-    }
-}
-
 /// Heading of every inner page, with the way back.
-pub fn page_title(page: &mut ChildSpawnerCommands, f: &Fonts, title: &str) {
+pub fn page_title(page: &mut ChildSpawnerCommands, f: &Style, title: &str) {
     page_title_to(page, f, title, Page::Home);
 }
 
-pub fn page_title_to(page: &mut ChildSpawnerCommands, f: &Fonts, title: &str, back: Page) {
-    page.spawn(row(18.0)).with_children(|line| {
+pub fn page_title_to(page: &mut ChildSpawnerCommands, f: &Style, title: &str, back: Page) {
+    page.spawn(Node {
+        margin: UiRect::bottom(px(6)),
+        ..row(18.0)
+    })
+    .with_children(|line| {
         line.spawn((
-            clickable(Tone::Plain, small(110.0)),
-            children![f.bold("Voltar", 14.0, TEXT)],
+            clickable(
+                Tone::Plain,
+                Node {
+                    width: px(52),
+                    height: px(52),
+                    ..default()
+                },
+            ),
+            children![f.glyph(Glyph::Back, 26.0, f.livery.pale)],
             goto(back),
         ));
-        line.spawn(f.bold(title, 34.0, TEXT));
+        line.spawn(f.title(title, 52.0, f.livery.pale));
     });
 }
 
-fn start_button(line: &mut ChildSpawnerCommands, f: &Fonts, label: &str, mode: Mode) {
+fn start_button(
+    line: &mut ChildSpawnerCommands,
+    f: &Style,
+    label: &str,
+    mode: Mode,
+    ready: Result<(), String>,
+) {
+    if let Err(problem) = ready {
+        line.spawn(Node {
+            height: px(52),
+            ..row(10.0)
+        })
+        .with_children(|line| {
+            line.spawn(f.glyph(Glyph::Lock, 22.0, WARN));
+            line.spawn(f.bold(&problem, 20.0, WARN));
+        });
+        return;
+    }
     line.spawn((
-        clickable(
-            Tone::Primary,
-            Node {
-                padding: UiRect::axes(px(28), px(12)),
-                ..default()
-            },
-        ),
-        children![f.bold(label, 17.0, ink(Tone::Primary))],
+        f.action(Tone::Primary, None, label, Some("Enter")),
         observe(
             move |_: On<Activate>,
                   commands: Commands,
                   setup: Res<Setup>,
                   progress: Res<Progress>,
                   next: ResMut<NextState<Screen>>| {
-                if may_start(mode, &setup, &progress) {
+                if may_start(mode, &setup, &progress).is_ok() {
                     launch(commands, &Plan::new(mode, &setup), false, next);
                 }
             },
@@ -486,50 +326,189 @@ fn start_button(line: &mut ChildSpawnerCommands, f: &Fonts, label: &str, mode: M
 }
 
 /// Custom battles take any ship; the others only what was researched.
-fn may_start(mode: Mode, setup: &Setup, progress: &Progress) -> bool {
+fn may_start(mode: Mode, setup: &Setup, progress: &Progress) -> Result<(), String> {
     match mode {
-        Mode::Custom => setup.problem().is_none(),
-        Mode::Career | Mode::Operation(_) | Mode::Survival => progress.0.owns(setup.player),
-        Mode::Campaign | Mode::Lesson(_) => true,
+        Mode::Custom => setup.problem().map_or(Ok(()), Err),
+        Mode::Career | Mode::Operation(_) | Mode::Survival if !progress.0.owns(setup.player) => {
+            Err(format!(
+                "{} ainda não foi pesquisada",
+                spec(setup.player).name
+            ))
+        }
+        Mode::Career | Mode::Operation(_) | Mode::Survival | Mode::Campaign | Mode::Lesson(_) => {
+            Ok(())
+        }
     }
 }
 
-/// The ship in use on a page that only takes researched ones.
-fn spawn_researched(
+/// One way to play, as listed on the first page.
+struct Entry {
+    page: Page,
+    glyph: Glyph,
+    title: &'static str,
+    /// How far the player got; empty when there is nothing to tell.
+    standing: String,
+}
+
+fn entries(journey: &Journey, records: &Records, progress: &Progress) -> Vec<Entry> {
+    let entry = |page, glyph, title, standing: String| Entry {
+        page,
+        glyph,
+        title,
+        standing,
+    };
+    let campaign = match &journey.0 {
+        Some(campaign) if matches!(campaign.phase, Phase::Won | Phase::Lost) => String::new(),
+        Some(campaign) => format!("Setor {}/{SECTORS}", campaign.sector),
+        None => String::new(),
+    };
+    let survival = match records.best_wave {
+        0 => String::new(),
+        wave => format!("Onda {wave}"),
+    };
+    let owned: usize = Faction::ALL
+        .iter()
+        .map(|faction| progress.0.owned_of(*faction))
+        .sum();
+    vec![
+        entry(
+            Page::Training,
+            Glyph::Training,
+            "Instrução",
+            format!("{}/{}", records.lessons.len(), LESSONS.len()),
+        ),
+        entry(Page::Campaign, Glyph::Campaign, "Campanha", campaign),
+        entry(Page::Career, Glyph::Career, "Carreira", String::new()),
+        entry(
+            Page::Operations(0),
+            Glyph::Operations,
+            "Operações",
+            format!("{}/{}", records.operations.len(), OPERATIONS.len()),
+        ),
+        entry(Page::Survival, Glyph::Survival, "Sobrevivência", survival),
+        entry(
+            Page::Custom,
+            Glyph::Custom,
+            "Batalha personalizada",
+            String::new(),
+        ),
+        entry(
+            Page::Online,
+            Glyph::Online,
+            "Jogar com amigos",
+            String::new(),
+        ),
+        entry(
+            Page::Tree(Errand::Browse),
+            Glyph::Tree,
+            "Árvore de tecnologia",
+            format!("{owned}/{}", ShipClass::ALL.len()),
+        ),
+    ]
+}
+
+/// What to play next: the first lesson, then a voyage under way, then the career.
+fn next_step(journey: &Journey, records: &Records) -> Page {
+    let voyage = journey
+        .0
+        .as_ref()
+        .is_some_and(|campaign| !matches!(campaign.phase, Phase::Won | Phase::Lost));
+    if records.lessons.is_empty() {
+        Page::Training
+    } else if voyage {
+        Page::Campaign
+    } else {
+        Page::Career
+    }
+}
+
+fn spawn_home(
     page: &mut ChildSpawnerCommands,
-    f: &Fonts,
-    palette: &Palette,
-    setup: &Setup,
+    f: &Style,
+    journey: &Journey,
+    records: &Records,
     progress: &Progress,
-    errand: Errand,
 ) {
-    group_title(page, f, "Sua nave");
-    spawn_own_ship(page, f, palette, setup.player, errand);
-    if !progress.0.owns(setup.player) {
-        page.spawn(f.bold(
-            "Esta nave ainda não foi pesquisada. Troque por uma sua, ou use-a na batalha personalizada.",
-            14.0,
-            WARN,
-        ));
+    page.spawn((
+        Node {
+            margin: UiRect::new(px(0), px(0), px(14), px(22)),
+            ..default()
+        },
+        children![f.title("EXPANSION", 104.0, f.livery.pale)],
+    ));
+    let first = next_step(journey, records);
+    let mut list = entries(journey, records, progress);
+    list.sort_by_key(|entry| entry.page != first);
+    for entry in list {
+        let main = entry.page == first;
+        let (tone, height, size) = if main {
+            (Tone::Primary, 84.0, 36.0)
+        } else {
+            (Tone::Quiet, 54.0, 25.0)
+        };
+        let ink = f.ink(tone);
+        page.spawn((
+            clickable(
+                tone,
+                Node {
+                    width: percent(100),
+                    height: px(height),
+                    padding: UiRect::horizontal(px(20)),
+                    margin: UiRect::bottom(px(if main { 14.0 } else { 0.0 })),
+                    column_gap: px(18),
+                    justify_content: JustifyContent::FlexStart,
+                    ..default()
+                },
+            ),
+            goto(entry.page),
+        ))
+        .with_children(|line| {
+            line.spawn(f.glyph(entry.glyph, size, ink));
+            line.spawn((
+                Node {
+                    flex_grow: 1.0,
+                    ..default()
+                },
+                children![f.bold(entry.title, size, ink)],
+            ));
+            let soft = if main { ink } else { f.livery.soft };
+            line.spawn(f.bold(&entry.standing, size * 0.8, soft));
+        });
     }
-}
-
-fn skill_group(line: &mut ChildSpawnerCommands, f: &Fonts) {
-    let skills = [0u8, 1, 2].map(|i| (SKILLS[usize::from(i)].0, Choice::Skill(i)));
-    group(line, f, "Tripulações inimigas", &skills);
-}
-
-/// Every place, and a line about the chosen one.
-fn place_group(page: &mut ChildSpawnerCommands, f: &Fonts) {
-    let places = Place::ALL.map(|place| (place.name(), Choice::Place(place)));
-    group(page, f, "Local", &places);
-    page.spawn((f.text("", 13.0, DIM), Caption::Place));
+    page.spawn(Node {
+        flex_grow: 1.0,
+        ..default()
+    });
+    page.spawn(Node {
+        width: percent(100),
+        ..row(8.0)
+    })
+    .with_children(|line| {
+        line.spawn((
+            f.action(Tone::Plain, Some(Glyph::Settings), "Configurações", None),
+            goto(Page::Settings),
+        ));
+        line.spawn((
+            f.action(Tone::Danger, Some(Glyph::Exit), "Sair", None),
+            observe(|_: On<Activate>, mut exit: MessageWriter<AppExit>| {
+                exit.write(AppExit::Success);
+            }),
+        ));
+        line.spawn(Node {
+            flex_grow: 1.0,
+            ..default()
+        });
+        line.spawn(f.text(
+            &crate::update::current_version().to_string(),
+            16.0,
+            f.livery.soft,
+        ));
+    });
 }
 
 fn spawn_operations(
     page: &mut ChildSpawnerCommands,
-    f: &Fonts,
-    palette: &Palette,
+    f: &Style,
     records: &Records,
     setup: &Setup,
     progress: &Progress,
@@ -538,151 +517,429 @@ fn spawn_operations(
     page_title(page, f, "Operações");
     page.spawn(Node {
         flex_wrap: FlexWrap::Wrap,
-        column_gap: px(8),
-        row_gap: px(8),
-        width: px(860),
+        column_gap: px(6),
+        row_gap: px(6),
+        width: px(914),
         ..default()
     })
     .with_children(|grid| {
         for (index, operation) in OPERATIONS.iter().enumerate() {
-            let best = records.operations.get(operation.title);
-            let note = best.map_or("Ainda não vencida".to_string(), |time| {
-                format!("Vencida em {time:.0} s")
-            });
-            grid.spawn((option(
-                Choice::Operation(index),
-                (
-                    Node {
-                        flex_direction: FlexDirection::Column,
-                        row_gap: px(3),
-                        ..default()
-                    },
-                    children![
-                        f.bold(operation.title, 15.0, TEXT),
-                        f.text(&note, 12.0, if best.is_some() { GOOD } else { DIM }),
-                    ],
-                ),
-                Node {
-                    width: px(206),
-                    padding: UiRect::vertical(px(10)),
-                    ..default()
-                },
-            ),));
+            let picked = index == chosen;
+            let ink = f.ink(tone_of(picked));
+            let node = Node {
+                width: px(224),
+                height: px(76),
+                padding: UiRect::horizontal(px(14)),
+                column_gap: px(12),
+                justify_content: JustifyContent::FlexStart,
+                ..default()
+            };
+            grid.spawn(option(Choice::Operation(index), picked, node))
+                .with_children(|card| {
+                    card.spawn(f.glyph(glyphs::OPERATIONS[index], 34.0, ink));
+                    card.spawn(column(0.0)).with_children(|words| {
+                        words.spawn(f.bold(operation.title, 20.0, ink));
+                        if let Some(time) = records.operations.get(operation.title) {
+                            words.spawn(row(5.0)).with_children(|line| {
+                                line.spawn(f.glyph(Glyph::Check, 14.0, ink));
+                                line.spawn(f.text(&format!("{time:.0} s"), 16.0, ink));
+                            });
+                        }
+                    });
+                });
         }
     });
-    page.spawn(f.paragraph(OPERATIONS[chosen].briefing, 16.0, TEXT));
-    spawn_researched(
-        page,
-        f,
-        palette,
-        setup,
-        progress,
-        Errand::Operations(chosen),
-    );
-    page.spawn(row(30.0)).with_children(|line| {
-        skill_group(line, f);
+    page.spawn((
+        Node {
+            width: px(860),
+            min_height: px(58),
+            ..default()
+        },
+        children![f.paragraph(OPERATIONS[chosen].briefing, 21.0, f.livery.pale)],
+    ));
+    place_group(page, f, setup, true);
+    skill_group(page, f, setup);
+    spawn_foot(page, |line| {
+        let mode = Mode::Operation(chosen);
+        start_button(
+            line,
+            f,
+            "Iniciar operação",
+            mode,
+            may_start(mode, setup, progress),
+        );
     });
-    place_group(page, f);
-    start_button(page, f, "Iniciar operação (Enter)", Mode::Operation(chosen));
+}
+
+/// Last row of a page, held at the bottom of the plate.
+fn spawn_foot(page: &mut ChildSpawnerCommands, fill: impl FnOnce(&mut ChildSpawnerCommands)) {
+    page.spawn(Node {
+        flex_grow: 1.0,
+        ..default()
+    });
+    page.spawn(row(18.0)).with_children(fill);
 }
 
 fn spawn_survival(
     page: &mut ChildSpawnerCommands,
-    f: &Fonts,
-    palette: &Palette,
+    f: &Style,
     records: &Records,
     setup: &Setup,
     progress: &Progress,
 ) {
     page_title(page, f, "Sobrevivência");
-    page.spawn(f.text(
-        "Uma nave, ondas cada vez maiores. Entre elas chega reabastecimento parcial, e o que quebrou continua quebrado.",
-        16.0,
-        TEXT,
+    page.spawn((
+        Node {
+            width: px(820),
+            ..default()
+        },
+        children![f.paragraph(
+            "Entre as ondas chega só parte da munição, e o que quebrou continua quebrado.",
+            21.0,
+            f.livery.pale,
+        )],
     ));
     if records.best_wave > 0 {
-        page.spawn(f.bold(&format!("Recorde: onda {}", records.best_wave), 16.0, WARN));
+        page.spawn(row(12.0)).with_children(|line| {
+            line.spawn(f.glyph(Glyph::Trophy, 34.0, f.livery.stripe));
+            line.spawn(f.title(
+                &format!("Onda {}", records.best_wave),
+                40.0,
+                f.livery.stripe,
+            ));
+        });
     }
-    spawn_researched(page, f, palette, setup, progress, Errand::Survival);
-    page.spawn(row(30.0)).with_children(|line| {
-        skill_group(line, f);
+    place_group(page, f, setup, true);
+    skill_group(page, f, setup);
+    spawn_foot(page, |line| {
+        let ready = may_start(Mode::Survival, setup, progress);
+        start_button(line, f, "Começar", Mode::Survival, ready);
     });
-    place_group(page, f);
-    start_button(page, f, "Começar (Enter)", Mode::Survival);
 }
 
-fn spawn_training(page: &mut ChildSpawnerCommands, f: &Fonts, records: &Records) {
-    page_title(page, f, "Instrução");
-    page.spawn(f.text(
-        "Lições curtas, na ordem que preferir. Cada passo espera você fazer.",
-        16.0,
-        TEXT,
+fn spawn_career(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, progress: &Progress) {
+    page_title(page, f, "Carreira");
+    page.spawn((
+        Node {
+            width: px(860),
+            ..default()
+        },
+        children![f.paragraph(
+            "Lute contra naves do seu posto. A pesquisa vai para a nação da nave que você usa, e vencer rende 50% a mais.",
+            21.0,
+            f.livery.pale,
+        )],
     ));
-    let fresh = (0..LESSONS.len()).find(|index| !records.lessons.contains(index));
-    for (index, lesson) in LESSONS.iter().enumerate() {
-        let done = records.lessons.contains(&index);
-        let tone = if fresh == Some(index) {
-            Tone::Primary
-        } else {
-            Tone::Plain
-        };
-        let title = format!(
-            "{}. {}{}",
-            index + 1,
-            lesson.title,
-            if done { " (concluída)" } else { "" }
+    page.spawn(column(12.0)).with_children(|list| {
+        for faction in Faction::ALL {
+            let owned = progress.0.owned_of(faction);
+            list.spawn(row(18.0)).with_children(|line| {
+                line.spawn(f.flag(faction, 66.0));
+                line.spawn((
+                    Node {
+                        width: px(230),
+                        ..default()
+                    },
+                    children![f.bold(faction.name(), 22.0, f.livery.pale)],
+                ));
+                line.spawn(meter(
+                    250.0,
+                    8.0,
+                    owned as f32 / 40.0,
+                    f.livery.stripe,
+                    f.livery.deep,
+                ));
+                line.spawn((
+                    Node {
+                        width: px(64),
+                        ..default()
+                    },
+                    children![f.bold(&format!("{owned}/40"), 20.0, f.livery.soft)],
+                ));
+                line.spawn(f.glyph(Glyph::Research, 22.0, f.livery.stripe));
+                line.spawn(f.bold(
+                    &progress.0.research(faction).to_string(),
+                    24.0,
+                    f.livery.pale,
+                ));
+                if let Some((_, amount)) = progress.0.last.filter(|last| last.0 == faction) {
+                    line.spawn(f.bold(&format!("+{amount}"), 20.0, f.livery.stripe));
+                }
+            });
+        }
+    });
+    place_group(page, f, setup, true);
+    spawn_foot(page, |line| {
+        start_button(
+            line,
+            f,
+            "Lutar",
+            Mode::Career,
+            may_start(Mode::Career, setup, progress),
         );
-        page.spawn((
-            clickable(
-                tone,
-                Node {
-                    width: px(620),
-                    padding: UiRect::axes(px(20), px(12)),
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(3),
-                    ..default()
-                },
-            ),
-            children![
-                f.bold(&title, 17.0, ink(tone)),
-                f.text(
-                    lesson.about,
-                    13.0,
-                    if tone == Tone::Primary {
-                        ink(tone)
-                    } else {
-                        DIM
-                    }
+    });
+}
+
+fn spawn_training(page: &mut ChildSpawnerCommands, f: &Style, records: &Records) {
+    page_title(page, f, "Instrução");
+    let fresh = (0..LESSONS.len()).find(|index| !records.lessons.contains(index));
+    page.spawn(Node {
+        width: percent(100),
+        flex_grow: 1.0,
+        ..column(10.0)
+    })
+    .with_children(|list| {
+        for (index, lesson) in LESSONS.iter().enumerate() {
+            let tone = if fresh == Some(index) {
+                Tone::Primary
+            } else {
+                Tone::Plain
+            };
+            let ink = f.ink(tone);
+            let soft = if tone == Tone::Primary {
+                ink
+            } else {
+                f.livery.soft
+            };
+            list.spawn((
+                clickable(
+                    tone,
+                    Node {
+                        width: percent(100),
+                        flex_grow: 1.0,
+                        max_height: px(170),
+                        padding: UiRect::horizontal(px(34)),
+                        column_gap: px(34),
+                        justify_content: JustifyContent::FlexStart,
+                        ..default()
+                    },
                 ),
-            ],
-            observe(
-                move |_: On<Activate>,
-                      commands: Commands,
-                      setup: Res<Setup>,
-                      next: ResMut<NextState<Screen>>| {
-                    launch(
-                        commands,
-                        &Plan::new(Mode::Lesson(index), &setup),
-                        false,
-                        next,
-                    );
-                },
-            ),
-        ));
+                observe(
+                    move |_: On<Activate>,
+                          commands: Commands,
+                          setup: Res<Setup>,
+                          next: ResMut<NextState<Screen>>| {
+                        let plan = Plan::new(Mode::Lesson(index), &setup);
+                        launch(commands, &plan, false, next);
+                    },
+                ),
+            ))
+            .with_children(|line| {
+                line.spawn(f.glyph(glyphs::LESSONS[index], 68.0, ink));
+                line.spawn(Node {
+                    flex_grow: 1.0,
+                    ..column(0.0)
+                })
+                .with_children(|words| {
+                    words.spawn(f.bold(lesson.title, 38.0, ink));
+                    words.spawn(f.text(lesson.about, 21.0, soft));
+                });
+                if records.lessons.contains(&index) {
+                    line.spawn(f.glyph(Glyph::Check, 28.0, f.livery.stripe));
+                }
+            });
+        }
+    });
+}
+
+/// Side and ships of every nation.
+fn spawn_fleets(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup) {
+    let square = |size: f32| Node {
+        width: px(size),
+        height: px(size),
+        ..default()
+    };
+    for (index, faction) in Faction::ALL.into_iter().enumerate() {
+        page.spawn(row(14.0)).with_children(|line| {
+            line.spawn(f.flag(faction, 66.0));
+            line.spawn(row(2.0)).with_children(|sides| {
+                for side in 0..3u8 {
+                    let choice = Choice::Side(index, side);
+                    let chosen = is_chosen(setup, choice);
+                    let label = ["A", "B", "C"][usize::from(side)];
+                    sides
+                        .spawn(option(choice, chosen, square(38.0)))
+                        .with_child(f.bold(label, 19.0, f.ink(tone_of(chosen))));
+                }
+            });
+            line.spawn(Node {
+                flex_wrap: FlexWrap::Wrap,
+                width: px(690),
+                column_gap: px(6),
+                row_gap: px(6),
+                align_items: AlignItems::Center,
+                ..default()
+            })
+            .with_children(|ships| {
+                let mut seen: Vec<ShipClass> = Vec::new();
+                for &class in &setup.fleets[index].ships {
+                    if seen.contains(&class) {
+                        continue;
+                    }
+                    seen.push(class);
+                    spawn_chip(ships, f, class, setup.count(class));
+                }
+                ships.spawn((
+                    clickable(Tone::Plain, square(44.0)),
+                    children![f.glyph(Glyph::Plus, 20.0, f.livery.pale)],
+                    observe(
+                        move |_: On<Activate>,
+                              mut browsing: ResMut<Browsing>,
+                              mut page: ResMut<Page>| {
+                            if browsing.0.faction() != faction {
+                                browsing.0 = crate::career::first_ship(faction);
+                            }
+                            *page = Page::Tree(Errand::Fleet);
+                        },
+                    ),
+                ));
+            });
+        });
     }
 }
 
-fn spawn_settings(page: &mut ChildSpawnerCommands, f: &Fonts) {
-    page_title(page, f, "Configurações");
-    spawn_form(page, f);
+/// Ships of one class in a fleet, with the way to take one out.
+fn spawn_chip(ships: &mut ChildSpawnerCommands, f: &Style, class: ShipClass, count: usize) {
+    ships
+        .spawn((
+            Node {
+                height: px(44),
+                padding: UiRect::left(px(8)),
+                ..row(8.0)
+            },
+            BackgroundColor(f.livery.deep),
+        ))
+        .with_children(|chip| {
+            chip.spawn(close_up(class, 90.0));
+            let label = match count {
+                1 => spec(class).name.to_string(),
+                count => format!("{count} × {}", spec(class).name),
+            };
+            chip.spawn(f.bold(&label, 18.0, f.livery.pale));
+            let node = Node {
+                width: px(34),
+                height: px(44),
+                ..default()
+            };
+            chip.spawn(option(Choice::Count(class, -1), false, node))
+                .with_child(f.glyph(Glyph::Minus, 16.0, f.livery.pale));
+        });
+}
+
+fn spawn_custom(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup) {
+    page_title(page, f, "Batalha personalizada");
+    page.spawn(row(6.0)).with_children(|line| {
+        for (label, choice) in [
+            ("Duelo", Preset::Duel),
+            ("Esquadras", Preset::Fleets),
+            ("Três nações", Preset::ThreeWay),
+        ] {
+            let node = Node {
+                height: px(42),
+                padding: UiRect::horizontal(px(18)),
+                ..default()
+            };
+            line.spawn(option(Choice::Preset(choice), false, node))
+                .with_child(f.bold(label, 19.0, f.livery.pale));
+        }
+    });
+    page.spawn(column(8.0))
+        .with_children(|list| spawn_fleets(list, f, setup));
+    place_group(page, f, setup, false);
+    page.spawn(row(30.0)).with_children(|line| {
+        skill_group(line, f, setup);
+        let steps = [0u8, 1, 2].map(|i| (DISTANCES[usize::from(i)].0, Choice::Distance(i)));
+        group(line, f, setup, "Distância", &steps);
+        let rocks = [0u8, 1, 2].map(|i| (ROCKS[usize::from(i)].0, Choice::Rocks(i)));
+        group(line, f, setup, "Obstáculos", &rocks);
+    });
+    spawn_foot(page, |line| {
+        let ready = setup.problem().map_or(Ok(()), Err);
+        let count = ready.is_ok();
+        start_button(line, f, "Iniciar batalha", Mode::Custom, ready);
+        if count {
+            line.spawn(f.bold(
+                &format!("{}/{MAX_SHIPS} naves", setup.total()),
+                20.0,
+                f.livery.soft,
+            ));
+        }
+    });
+}
+
+/// The ship in use, over the space beside the plate.
+fn spawn_ship_sheet(
+    root: &mut ChildSpawnerCommands,
+    f: &Style,
+    class: ShipClass,
+    errand: Errand,
+    full: bool,
+) {
+    let width = 800.0;
+    root.spawn(Node {
+        position_type: PositionType::Absolute,
+        right: px(48),
+        bottom: px(40),
+        width: px(width),
+        ..column(if full { 14.0 } else { 22.0 })
+    })
+    .with_children(|sheet| {
+        sheet
+            .spawn(Node {
+                width: percent(100),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::SpaceBetween,
+                ..default()
+            })
+            .with_children(|line| {
+                sheet::spawn_name(line, f, class);
+                let label = match errand {
+                    Errand::Career => "Trocar ou pesquisar",
+                    _ => "Trocar",
+                };
+                line.spawn((
+                    f.action(Tone::Plain, Some(Glyph::Swap), label, None),
+                    goto(Page::Tree(errand)),
+                ));
+            });
+        if full {
+            sheet::spawn_details(sheet, f, class, width);
+        } else {
+            sheet::spawn_arms(sheet, f, class);
+        }
+    });
+}
+
+/// Where the ship of a page can be changed; none on pages that are not about it.
+fn ship_errand(page: Page) -> Option<Errand> {
+    match page {
+        Page::Home => Some(Errand::Browse),
+        Page::Career => Some(Errand::Career),
+        Page::Operations(index) => Some(Errand::Operations(index)),
+        Page::Survival => Some(Errand::Survival),
+        Page::Custom => Some(Errand::Custom),
+        Page::Training | Page::Campaign | Page::Settings | Page::Online | Page::Tree(_) => None,
+    }
+}
+
+/// Paint worn by a page: that of the ship on it.
+fn livery_of(page: Page, setup: &Setup, browsing: &Browsing, journey: &Journey) -> Livery {
+    let faction = match (page, &journey.0) {
+        (Page::Tree(_), _) => browsing.0.faction(),
+        (Page::Campaign, Some(campaign)) => campaign
+            .squadron
+            .first()
+            .map_or_else(|| setup.faction(), |ship| ship.spec().faction),
+        _ => setup.faction(),
+    };
+    Livery::of(faction)
 }
 
 /// Rebuilds the page whenever something about it changes.
 fn show_page(
     mut commands: Commands,
     page: Res<Page>,
-    f: Res<Fonts>,
-    palette: Res<Palette>,
+    mut style: ResMut<Style>,
     journey: Res<Journey>,
     records: Res<Records>,
     online: Res<Online>,
@@ -691,6 +948,7 @@ fn show_page(
     browsing: Res<Browsing>,
     portraits: Res<Portraits>,
     depth: Res<Depth>,
+    opening: Res<super::campaign::Opening>,
     roots: Query<Entity, With<MenuRoot>>,
 ) {
     if !page.is_changed() && !roots.is_empty() {
@@ -699,7 +957,12 @@ fn show_page(
     for root in &roots {
         commands.entity(root).despawn();
     }
-    let f = &*f;
+    let livery = livery_of(*page, &setup, &browsing, &journey);
+    if style.livery != livery {
+        style.livery = livery;
+    }
+    let f = &*style;
+    let wide = is_crowded(*page, &journey);
     commands
         .spawn((
             MenuRoot,
@@ -708,40 +971,30 @@ fn show_page(
             Node {
                 width: percent(100),
                 height: percent(100),
-                padding: UiRect::axes(px(52), px(30)),
-                flex_direction: FlexDirection::Column,
-                align_items: AlignItems::FlexStart,
-                row_gap: px(10),
                 ..default()
             },
         ))
         .with_children(|root| {
-            super::online::spawn_banner(root, f);
-            match *page {
-                Page::Home => spawn_home(root, f, &journey, &records, &progress),
-                Page::Training => spawn_training(root, f, &records),
-                Page::Campaign => super::campaign::spawn_page(root, f, &journey),
+            spawn_plate(root, f, *page, wide).with_children(|plate| match *page {
+                Page::Home => spawn_home(plate, f, &journey, &records, &progress),
+                Page::Training => spawn_training(plate, f, &records),
+                Page::Campaign => super::campaign::spawn_page(plate, f, &journey, &opening),
                 Page::Operations(chosen) => {
-                    spawn_operations(root, f, &palette, &records, &setup, &progress, chosen);
+                    spawn_operations(plate, f, &records, &setup, &progress, chosen);
                 }
-                Page::Survival => {
-                    spawn_survival(root, f, &palette, &records, &setup, &progress);
+                Page::Survival => spawn_survival(plate, f, &records, &setup, &progress),
+                Page::Custom => spawn_custom(plate, f, &setup),
+                Page::Settings => {
+                    page_title(plate, f, "Configurações");
+                    spawn_form(plate, f, 684.0, 58.0);
                 }
-                Page::Custom => spawn_custom(root, f, &palette, &setup),
-                Page::Settings => spawn_settings(root, f),
                 Page::Online => {
-                    super::online::spawn_page(root, f, &palette, &online, &setup, &progress);
+                    super::online::spawn_page(plate, f, &online, &setup, &progress);
                 }
-                Page::Career => {
-                    super::tree::spawn_career(root, f, &palette, &progress.0, &setup);
-                    root.spawn(row(30.0))
-                        .with_children(|line| place_group(line, f));
-                    start_button(root, f, "Lutar (Enter)", Mode::Career);
-                }
+                Page::Career => spawn_career(plate, f, &setup, &progress),
                 Page::Tree(errand) => super::tree::spawn_page(
-                    root,
+                    plate,
                     f,
-                    &palette,
                     &progress.0,
                     &setup,
                     browsing.0,
@@ -750,37 +1003,87 @@ fn show_page(
                     &portraits,
                     depth.0,
                 ),
+            });
+            if let Some(errand) = ship_errand(*page) {
+                spawn_ship_sheet(root, f, setup.player, errand, *page != Page::Home);
+            }
+            match *page {
+                Page::Tree(errand) => super::tree::spawn_notes(
+                    root,
+                    f,
+                    &progress.0,
+                    &setup,
+                    browsing.0,
+                    errand,
+                    online.is_open_choice(),
+                ),
+                Page::Online if online.wants_own_ship() => {
+                    spawn_ship_sheet(root, f, setup.player, Errand::Online, true);
+                }
+                _ => {}
+            }
+            if *page != Page::Online {
+                super::online::spawn_banner(root, f);
             }
         });
 }
 
-fn spawn_custom(page: &mut ChildSpawnerCommands, f: &Fonts, palette: &Palette, setup: &Setup) {
-    page_title(page, f, "Batalha personalizada");
-    group_title(page, f, "Sua nave");
-    spawn_own_ship(page, f, palette, setup.player, Errand::Custom);
-    group(
-        page,
-        f,
-        "Batalha pronta",
-        &[
-            ("Duelo", Choice::Preset(Preset::Duel)),
-            ("Esquadras", Choice::Preset(Preset::Fleets)),
-            ("Três nações", Choice::Preset(Preset::ThreeWay)),
-        ],
-    );
-    spawn_fleets(page, f, palette, setup);
-    page.spawn(row(26.0)).with_children(|line| {
-        skill_group(line, f);
-        let steps = [0u8, 1, 2].map(|i| (DISTANCES[usize::from(i)].0, Choice::Distance(i)));
-        group(line, f, "Distância inicial", &steps);
-        let rocks = [0u8, 1, 2].map(|i| (ROCKS[usize::from(i)].0, Choice::Rocks(i)));
-        group(line, f, "Obstáculos", &rocks);
-    });
-    place_group(page, f);
-    page.spawn(row(18.0)).with_children(|line| {
-        start_button(line, f, "Iniciar batalha (Enter)", Mode::Custom);
-        line.spawn((f.text("", 14.0, TEXT), Caption::Total));
-    });
+/// The squadron of a campaign needs the room the ship normally takes.
+fn is_crowded(page: Page, journey: &Journey) -> bool {
+    page == Page::Campaign
+        && journey
+            .0
+            .as_ref()
+            .is_some_and(|campaign| !matches!(campaign.phase, Phase::Won | Phase::Lost))
+}
+
+/// Painted plate the page is written on, with the band of the nation along its edge.
+fn spawn_plate<'a>(
+    root: &'a mut ChildSpawnerCommands,
+    f: &Style,
+    page: Page,
+    wide: bool,
+) -> EntityCommands<'a> {
+    let paint = &f.livery;
+    let width = if wide {
+        percent(100)
+    } else {
+        px(plate_width(page))
+    };
+    if !wide {
+        // Two bands, as on the hulls, end the plate against the dark.
+        for (gap, thick, color) in [(0.0, 12.0, paint.stripe), (18.0, 4.0, paint.pale)] {
+            root.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(plate_width(page) + gap),
+                    width: px(thick),
+                    height: percent(100),
+                    ..default()
+                },
+                BackgroundColor(color),
+                Pickable::IGNORE,
+            ));
+        }
+    }
+    root.spawn((
+        Node {
+            width,
+            height: percent(100),
+            padding: UiRect::axes(
+                px(if matches!(page, Page::Tree(_)) {
+                    34.0
+                } else {
+                    48.0
+                }),
+                px(36),
+            ),
+            overflow: Overflow::clip(),
+            align_items: AlignItems::FlexStart,
+            ..column(18.0)
+        },
+        BackgroundColor(paint.field),
+    ))
 }
 
 fn start_keys(
@@ -823,7 +1126,7 @@ fn start_keys(
         | Page::Tree(_)
         | Page::Custom => return,
     };
-    if may_start(mode, &setup, &progress) {
+    if may_start(mode, &setup, &progress).is_ok() {
         launch(commands, &Plan::new(mode, &setup), false, next);
     }
 }
@@ -854,15 +1157,13 @@ fn show_ship(
         .insert((Display, DespawnOnExit(Screen::Menu)));
 }
 
-/// The squadron cards need the room the ship normally takes.
 fn clear_stage(
     page: Res<Page>,
     journey: Res<Journey>,
     mut displays: Query<&mut Visibility, With<Display>>,
 ) {
-    let crowded = *page == Page::Campaign && journey.0.is_some();
     for mut visibility in &mut displays {
-        visibility.set_if_neq(if crowded {
+        visibility.set_if_neq(if is_crowded(*page, &journey) {
             Visibility::Hidden
         } else {
             Visibility::Inherited
@@ -870,63 +1171,42 @@ fn clear_stage(
     }
 }
 
-fn paint_choices(
-    setup: Res<Setup>,
-    page: Res<Page>,
-    mut options: Query<(&Choice, &Hovered, &mut BorderColor, &mut BackgroundColor)>,
-) {
-    for (choice, hovered, mut border, mut fill) in &mut options {
-        let open =
-            matches!((*page, choice), (Page::Operations(a), Choice::Operation(b)) if a == *b);
-        let (line, back) = if open || is_chosen(&setup, *choice) {
-            (WARN, Color::srgba(0.30, 0.21, 0.06, 0.85))
-        } else if hovered.get() {
-            (TEXT, Color::srgba(0.08, 0.12, 0.17, 0.85))
-        } else {
-            (LINE, PANEL)
-        };
-        border.set_if_neq(BorderColor::all(line));
-        fill.set_if_neq(BackgroundColor(back));
-    }
-}
-
-fn write_captions(setup: Res<Setup>, mut captions: Query<(&Caption, &mut Text, &mut TextColor)>) {
-    for (caption, mut text, mut color) in &mut captions {
-        if matches!(caption, Caption::Place) {
-            set_text(&mut text, setup.place.description().into());
-            continue;
-        }
-        let problem = setup.problem();
-        color.set_if_neq(TextColor(if problem.is_some() { BAD } else { DIM }));
-        let content = problem.unwrap_or_else(|| format!("{} de {MAX_SHIPS} naves", setup.total()));
-        set_text(&mut text, content);
-    }
-}
-
+/// Keeps the whole ship in the space the plate leaves free.
 fn orbit(
     stage: Res<OnStage>,
     page: Res<Page>,
     table: Res<Turntable>,
+    scale: Res<UiScale>,
+    window: Single<&Window, With<PrimaryWindow>>,
     camera: Single<(&mut Transform, &mut Projection), With<MainCamera>>,
 ) {
     const FOV: f32 = 0.80;
     let (mut transform, mut projection) = camera.into_inner();
-    let length = spec(stage.0).length as f32;
-    // Where the middle of the ship goes, from -1 to 1 across and up the window. The tree and
-    // its notes leave less room than the other pages.
-    let (away, across, up) = if matches!(*page, Page::Tree(_)) {
-        (2.0 * table.zoom, 0.56, 0.34)
-    } else {
-        (1.28, 0.52, 0.0)
+    let Projection::Perspective(lens) = &mut *projection else {
+        return;
     };
-    let distance = length * away;
+    lens.fov = FOV;
+    let length = spec(stage.0).length as f32;
+    let taken = (plate_width(*page) * scale.0 / window.width().max(1.0)).clamp(0.0, 0.72);
+    // Half of the view, at a distance of one, that is left for the ship.
+    let half = (FOV / 2.0).tan();
+    let room = half * lens.aspect_ratio * (1.0 - taken);
+    // The near end of a ship turned towards the camera needs more than its length.
+    let distance = length * (0.50 / room + 0.42) * table.zoom;
+    // Where its middle goes, from -1 to 1 up the window: above the notes, if there are any.
+    let up = match *page {
+        Page::Home => 0.14,
+        Page::Training | Page::Campaign | Page::Settings => 0.0,
+        Page::Online
+        | Page::Operations(_)
+        | Page::Survival
+        | Page::Custom
+        | Page::Career
+        | Page::Tree(_) => 0.42,
+    };
     let eye = Quat::from_rotation_y(table.yaw) * Quat::from_rotation_x(-table.pitch) * Vec3::Z;
     *transform = Transform::from_translation(eye * distance).looking_at(Vec3::ZERO, Vec3::Y);
-    if let Projection::Perspective(lens) = &mut *projection {
-        lens.fov = FOV;
-        let half = (FOV / 2.0).tan() * distance;
-        let shift =
-            transform.left() * half * lens.aspect_ratio * across + transform.down() * half * up;
-        transform.translation += shift;
-    }
+    let shift = transform.left() * half * distance * lens.aspect_ratio * taken
+        + transform.down() * half * distance * up;
+    transform.translation += shift;
 }

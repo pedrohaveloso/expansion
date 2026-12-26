@@ -2,14 +2,14 @@
 //! which a hit is certain, the farthest one possible, and where the target is right now.
 
 use super::game::{Game, Screen, step_battle};
-use super::ui::{BAD, DIM, Fonts, GOOD, LINE, PANEL, TEXT, WARN, distance, set_text};
-use crate::sim::arms::{Envelope, MissileSpec};
+use super::ui::{BAD, DIM, GOOD, Style, TEXT, TRACK, WARN, column, distance, row, set_text};
+use crate::sim::arms::{Envelope, Missile};
 use crate::sim::ordnance::{Reach, missile_reach};
 use crate::sim::spec::ModuleKind;
 use bevy::prelude::*;
 
 /// As wide as the picture of the target.
-const WIDTH: f32 = 338.0;
+const WIDTH: f32 = 340.0;
 
 #[derive(Component)]
 struct Band;
@@ -56,8 +56,8 @@ pub fn color(envelope: Envelope) -> Color {
 
 fn advice(reach: &Reach) -> String {
     match reach.envelope {
-        Envelope::Sure => "Alcança, mesmo que o alvo fuja".into(),
-        Envelope::Marginal => "Só alcança se o alvo não fugir".into(),
+        Envelope::Sure => "Alcança mesmo que fuja".into(),
+        Envelope::Marginal => "Só alcança se não fugir".into(),
         Envelope::Beyond => format!(
             "Longe demais: faltam {}",
             distance(reach.distance - reach.most)
@@ -65,7 +65,7 @@ fn advice(reach: &Reach) -> String {
     }
 }
 
-pub fn spawn_band(column: &mut ChildSpawnerCommands, f: &Fonts, missile: &MissileSpec) {
+pub fn spawn_band(panel: &mut ChildSpawnerCommands, f: &Style, missile: Missile) {
     let block = |part: Part, tint: Color, width: f32| {
         (
             part,
@@ -79,44 +79,39 @@ pub fn spawn_band(column: &mut ChildSpawnerCommands, f: &Fonts, missile: &Missil
             BackgroundColor(tint),
         )
     };
-    column
+    panel
         .spawn((
             Band,
             Node {
                 width: px(WIDTH),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(4),
                 display: Display::None,
-                ..default()
+                ..column(5.0)
             },
         ))
-        .with_children(|column| {
-            column
-                .spawn(Node {
-                    justify_content: JustifyContent::SpaceBetween,
-                    ..default()
-                })
-                .with_children(|line| {
-                    line.spawn(f.bold(&format!("Míssil {}", missile.name), 13.0, TEXT));
-                    line.spawn((f.bold("", 13.0, GOOD), Line::Advice));
-                });
-            column.spawn((
+        .with_children(|band| {
+            band.spawn(Node {
+                justify_content: JustifyContent::SpaceBetween,
+                ..row(10.0)
+            })
+            .with_children(|line| {
+                line.spawn(f.missile(missile, 120.0));
+                line.spawn((f.bold("", 17.0, GOOD), Line::Advice));
+            });
+            band.spawn((
                 Node {
                     width: percent(100),
                     height: px(9),
-                    border: UiRect::all(px(1)),
                     overflow: Overflow::clip(),
                     ..default()
                 },
-                BorderColor::all(LINE),
-                BackgroundColor(PANEL),
+                BackgroundColor(TRACK),
                 children![
                     block(Part::Marginal, WARN.with_alpha(0.55), 0.0),
                     block(Part::Sure, GOOD.with_alpha(0.8), 0.0),
                     block(Part::Target, TEXT, 3.0),
                 ],
             ));
-            column.spawn((f.text("", 12.0, DIM), Line::Scale));
+            band.spawn((f.text("", 15.0, DIM), Line::Scale));
         });
 }
 
@@ -140,7 +135,7 @@ fn update(
     };
     // The band always holds both the whole reach and the target.
     let full = reach.most.max(reach.distance) * 1.08;
-    let along = |metres: f64| (metres / full) as f32 * (WIDTH - 2.0);
+    let along = |metres: f64| (metres / full) as f32 * WIDTH;
     for (part, mut node) in &mut parts {
         let (left, width) = match part {
             Part::Sure => (0.0, along(reach.sure)),

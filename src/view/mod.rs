@@ -8,6 +8,7 @@ mod campaign;
 mod chart;
 mod fx;
 pub(crate) mod game;
+mod glyphs;
 mod hitcam;
 mod hud;
 mod hulls;
@@ -23,6 +24,7 @@ mod records;
 mod rocks;
 mod session;
 mod settings;
+mod sheet;
 mod ships;
 mod sky;
 mod textures;
@@ -30,6 +32,7 @@ mod tour;
 mod tree;
 mod ui;
 mod update;
+mod vistas;
 mod world;
 mod wrecks;
 
@@ -156,7 +159,7 @@ pub fn run(options: Options) -> AppExit {
     .insert_resource(menu::Page::numbered(options.page))
     .insert_resource(options)
     .init_state::<Screen>()
-    .add_systems(PreStartup, ui::load_fonts)
+    .add_systems(PreStartup, ui::load_style.after(world::load_palette))
     .add_systems(PostStartup, |mut next: ResMut<NextState<Screen>>| {
         next.set(Screen::Menu);
     })
@@ -277,11 +280,17 @@ mod tests {
             drop(textures::planet(textures::Planet::Saturn));
         });
         clock("flag", &mut || drop(textures::flag(faction)));
-        clock("icons", &mut || {
-            for icon in textures::Icon::ALL {
-                drop(textures::icon(icon));
+        clock("pictograms", &mut || {
+            for glyph in glyphs::Glyph::ALL {
+                drop(glyphs::draw(*glyph));
             }
         });
+        clock("views of the places", &mut || {
+            for place in crate::sim::field::Place::ALL {
+                drop(vistas::draw(place));
+            }
+        });
+        clock("arsenal", &mut || drop(portraits::armory()));
         clock("sprite atlas", &mut || drop(textures::sprite_atlas()));
         clock("sounds", &mut || drop(audio::render_all()));
         clock("every ship model", &mut || {
