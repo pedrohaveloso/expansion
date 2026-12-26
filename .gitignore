@@ -1,3 +1,28 @@
+# Build output
 /target
 /.trash
 /dist
+
+# Memory dumps and profiles hold whatever was in memory, secrets included
+core
+core.[0-9]*
+*.core
+*.dmp
+*.pdb
+perf.data*
+*.log
+
+# Secrets
+.env
+.env.*
+*.key
+*.pem
+
+# Personal settings of tools and editors
+/.claude/
+CLAUDE.local.md
+.idea/
+.vscode/
+.ai-memory.toml
+*.swp
+.DS_Store
