@@ -1212,7 +1212,7 @@ const EVERY_KEY: [(&str, &[(&str, &str)]); 4] = [
             ("Q", "pausa tática"),
             (", e .", "velocidade do tempo"),
             ("P", "piloto automático"),
-            ("Esc", "menu"),
+            ("Esc", "fechar o que está aberto, ou menu"),
         ],
     ),
 ];

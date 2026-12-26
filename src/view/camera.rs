@@ -126,6 +126,20 @@ impl Default for Helm {
 }
 
 impl Helm {
+    /// From the seat of a craft back to our own ship.
+    pub fn come_back(&mut self, game: &mut Game) {
+        if let Some((look, up)) = self.aside.take() {
+            (self.look, self.up) = (look, up);
+        }
+        game.watch(game.player);
+    }
+
+    /// Where the camera is behind a ship of a given length.
+    fn behind(&self, length: f32) -> Vec3 {
+        let radius = length * 0.62 * self.distance;
+        self.up * radius * 0.27 - self.look * radius
+    }
+
     /// Hands the ship to the flight computer.
     pub fn set_course(&mut self, assist: Assist) {
         self.assist = assist;
@@ -728,10 +742,10 @@ fn command_craft(keys: &ButtonInput<KeyCode>, game: &mut Game, helm: &mut Helm, 
     };
     let Some(target) = target else { return };
     if target == game.player {
-        if let Some((look, up)) = helm.aside.take() {
-            (helm.look, helm.up) = (look, up);
-        }
-    } else if !game.is_aside() {
+        helm.come_back(game);
+        return;
+    }
+    if !game.is_aside() {
         helm.aside = Some(helm.aside.unwrap_or((helm.look, helm.up)));
         helm.look = game.battle.ship(target).forward().as_vec3();
     }
@@ -892,8 +906,7 @@ pub fn follow(
         let ahead = helm.look * length * 0.62 + helm.up * length * 0.12;
         (ahead, WIDE_FOV / helm.magnification)
     } else {
-        let radius = length * 0.62 * helm.distance;
-        (helm.up * radius * 0.27 - helm.look * radius, WIDE_FOV)
+        (helm.behind(length), WIDE_FOV)
     };
     *transform = Transform::from_translation(position).looking_to(helm.look, helm.up);
     let steady = if helm.zoom {

@@ -43,15 +43,28 @@ impl Plugin for SessionPlugin {
 fn session_keys(
     keys: Res<ButtonInput<KeyCode>>,
     mut board: ResMut<super::damage::Board>,
+    mut chart: ResMut<super::chart::Chart>,
+    mut helm: ResMut<super::camera::Helm>,
     mut game: ResMut<Game>,
 ) {
-    if game.reported {
+    if game.reported || game.hold.loading {
         return;
     }
-    if keys.just_pressed(KeyCode::Escape) && board.open {
-        board.open = false;
-    } else if keys.just_pressed(KeyCode::Escape) {
-        game.hold.menu = !game.hold.menu;
+    if keys.just_pressed(KeyCode::Escape) {
+        // It closes what is open, the topmost first, and only then opens the menu.
+        if game.hold.menu {
+            game.hold.menu = false;
+        } else if helm.help {
+            helm.help = false;
+        } else if board.open {
+            board.open = false;
+        } else if chart.open {
+            chart.close(&mut game.hold);
+        } else if game.is_aside() {
+            helm.come_back(&mut game);
+        } else {
+            game.hold.menu = true;
+        }
     }
     if game.hold.menu {
         return;
@@ -479,6 +492,48 @@ fn spawn_scoreboard(page: &mut ChildSpawnerCommands, f: &Style, battle: &Battle,
 mod tests {
     use super::*;
     use crate::sim::spec::ShipClass;
+
+    #[test]
+    fn escape_closes_what_is_open_before_opening_the_menu() {
+        use crate::view::camera::Helm;
+        use crate::view::chart::Chart;
+        use crate::view::damage::Board;
+        use crate::view::game::Setup;
+        use bevy::ecs::system::RunSystemOnce;
+        let battle = Setup::default().battle(3);
+        let mut world = World::new();
+        world.insert_resource(Game::new(battle, Mode::Custom, ShipId(0), false));
+        world.insert_resource(Helm::default());
+        world.resource_mut::<Helm>().help = true;
+        world.insert_resource(Board::default());
+        world.insert_resource(Chart::default());
+        world.resource_mut::<Board>().open = true;
+        world.resource_mut::<Chart>().open = true;
+        let mut left = Vec::new();
+        for _ in 0..5 {
+            let mut keys = ButtonInput::<KeyCode>::default();
+            keys.press(KeyCode::Escape);
+            world.insert_resource(keys);
+            world.run_system_once(session_keys).expect("system runs");
+            let open = [
+                world.resource::<Helm>().help,
+                world.resource::<Board>().open,
+                world.resource::<Chart>().open,
+                world.resource::<Game>().hold.menu,
+            ];
+            left.push(open.map(u8::from));
+        }
+        assert_eq!(
+            left,
+            [
+                [0, 1, 1, 0],
+                [0, 0, 1, 0],
+                [0, 0, 0, 0],
+                [0, 0, 0, 1],
+                [0, 0, 0, 0]
+            ]
+        );
+    }
 
     #[test]
     fn time_rate_stops_at_both_ends() {
