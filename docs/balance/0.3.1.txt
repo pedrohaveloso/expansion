@@ -1,0 +1,103 @@
+== Mísseis que passam pela defesa
+
+missiles that get through, out of 8, by rank
+Escolta     5.1  2.0  0.9  0.9  0.0  0.1  0.0  0.0
+Artilharia  4.7  4.0  3.3  4.2  2.3  2.4  1.1  0.4
+Mísseis     5.6  4.7  3.0  3.7  0.1  0.5  0.1  0.0
+Linha       3.8  3.2  2.6  2.4  2.0  0.9  0.6  0.5
+Assalto     3.4  2.9  1.6  0.6  0.5  0.5  1.2  0.5
+
+== Duelos
+
+Coalizão Terrestre: 48%
+  Escolta     51%  Bering 44, Dover 59, Escagerraque 48, Cook 35, Ormuz 62, Málaca 54, Sunda 49, Tasmânia 57
+  Artilharia  44%  Bass 41, Torres 43, Bósforo 35, Drake 48, Mármara 44, Cáspio 39, Índico 60, Austral 42
+  Mísseis     41%  Palk 48, Corinto 46, Magalhães 38, Bahama 43, Andamão 43, Coral 22, Sargaço 40, Pacífico 45
+  Linha       41%  Gibraltar 35, Báltico 46, Egeu 36, Jônico 40, Adriático 41, Caribe 44, Ártico 37, Atlântico 49
+  Assalto     61%  Kiel 54, Dardanelos 56, Suez 63, Panamá 70, Bengala 64, Weddell 65, Ross 49, Barents 70
+Diretório de Vênus: 53%
+  Escolta     57%  Sif 37, Akna 46, Dali 43, Leda 70, Ushas 63, Aino 62, Níobe 70, Atalanta 70
+  Artilharia  41%  Rusalka 66, Nokomis 41, Freyja 28, Têmis 48, Diana 62, Latona 29, Sekhmet 34, Afrodite 21
+  Mísseis     54%  Kali 66, Innini 45, Hécate 62, Lavínia 46, Sedna 56, Fortuna 54, Tellus 51, Lada 49
+  Linha       42%  Ártemis 56, Eistla 62, Tétis 45, Guinevere 54, Danu 17, Lakshmi 55, Ishtar 20, Ovda 26
+  Assalto     68%  Gula 59, Maat 70, Anat 87, Hathor 70, Ozza 66, Teia 75, Nike 63, Atla 58
+Frente Livre de Saturno: 50%
+  Escolta     52%  Pan 33, Atlas 36, Telesto 38, Helena 56, Pólux 66, Calipso 60, Jano 66, Epimeteu 62
+  Artilharia  43%  Metone 62, Ante 52, Palene 46, Narvi 46, Kiviuq 14, Encélado 45, Skathi 48, Fornjot 26
+  Mísseis     52%  Dafne 54, Prometeu 48, Paaliaq 86, Hipérion 29, Tarvos 52, Jápeto 50, Ymir 45, Fenrir 49
+  Linha       50%  Pandora 43, Albiorix 56, Siarnaq 54, Erríapo 49, Dione 38, Ijiraq 57, Titã 51, Surtur 54
+  Assalto     53%  Loge 52, Hati 45, Mimas 42, Skoll 46, Bestla 61, Bergelmir 38, Thrymr 68, Aegir 73
+Escolta    54%
+Artilharia 43%
+Mísseis    49%
+Linha      44%
+Assalto    61%
+3360 duels in 8 ranks, 94 s each, 0.38 explosions each
+
+== Operações
+
+Carga proibida     Adriatic: 4/10 44s
+Carga proibida     Artemis: 2/10 65s
+Carga proibida     Gibraltar: 7/10 57s
+Carga proibida     Prometheus: 4/10 51s
+Comboio de gelo    Adriatic: 8/10 146s
+Comboio de gelo    Artemis: 3/10 120s
+Comboio de gelo    Gibraltar: 10/10 148s
+Comboio de gelo    Prometheus: 4/10 123s
+Pedra sobre pedra  Adriatic: 8/10 190s
+Pedra sobre pedra  Artemis: 8/10 200s
+Pedra sobre pedra  Gibraltar: 8/10 167s
+Pedra sobre pedra  Prometheus: 6/10 172s
+Peso morto         Adriatic: 8/10 181s
+Peso morto         Artemis: 1/10 157s
+Peso morto         Gibraltar: 6/10 143s
+Peso morto         Prometheus: 0/10 126s
+Porto fechado      Adriatic: 10/10 104s
+Porto fechado      Artemis: 7/10 167s
+Porto fechado      Gibraltar: 8/10 114s
+Porto fechado      Prometheus: 6/10 222s
+Quatro minutos     Adriatic: 8/10 203s
+Quatro minutos     Artemis: 3/10 180s
+Quatro minutos     Gibraltar: 3/10 175s
+Quatro minutos     Prometheus: 2/10 187s
+Rota de fuga       Adriatic: 1/10 49s
+Rota de fuga       Artemis: 4/10 112s
+Rota de fuga       Gibraltar: 0/10 97s
+Rota de fuga       Prometheus: 5/10 55s
+Três bandeiras     Adriatic: 2/10 332s
+Três bandeiras     Artemis: 1/10 300s
+Três bandeiras     Gibraltar: 1/10 384s
+Três bandeiras     Prometheus: 3/10 343s
+
+== Campanhas
+
+Earth 0: Map sector 2 after 40 battles, 3 won, 1 ships, 15 supplies
+Earth 1: Lost sector 3 after 9 battles, 7 won, 0 ships, 54 supplies
+Earth 2: Lost sector 1 after 2 battles, 1 won, 0 ships, 57 supplies
+Earth 3: Lost sector 3 after 9 battles, 6 won, 0 ships, 9 supplies
+Earth 4: Lost sector 3 after 7 battles, 6 won, 0 ships, 61 supplies
+Earth 5: Lost sector 1 after 2 battles, 1 won, 0 ships, 43 supplies
+Earth 6: Lost sector 2 after 5 battles, 4 won, 0 ships, 55 supplies
+Earth 7: Map sector 2 after 40 battles, 2 won, 1 ships, 0 supplies
+Earth 8: Lost sector 1 after 1 battles, 0 won, 0 ships, 36 supplies
+Earth 9: Lost sector 3 after 8 battles, 6 won, 0 ships, 63 supplies
+Saturn 0: Lost sector 2 after 5 battles, 3 won, 0 ships, 34 supplies
+Saturn 1: Map sector 1 after 40 battles, 1 won, 1 ships, 18 supplies
+Saturn 2: Lost sector 1 after 2 battles, 0 won, 0 ships, 24 supplies
+Saturn 3: Map sector 2 after 40 battles, 5 won, 1 ships, 11 supplies
+Saturn 4: Lost sector 4 after 10 battles, 8 won, 0 ships, 31 supplies
+Saturn 5: Lost sector 1 after 1 battles, 0 won, 0 ships, 36 supplies
+Saturn 6: Lost sector 2 after 5 battles, 4 won, 0 ships, 62 supplies
+Saturn 7: Map sector 1 after 40 battles, 1 won, 2 ships, 5 supplies
+Saturn 8: Lost sector 3 after 8 battles, 5 won, 0 ships, 38 supplies
+Saturn 9: Lost sector 2 after 6 battles, 4 won, 0 ships, 44 supplies
+Venus 0: Map sector 2 after 40 battles, 5 won, 1 ships, 7 supplies
+Venus 1: Lost sector 2 after 5 battles, 4 won, 0 ships, 70 supplies
+Venus 2: Map sector 1 after 40 battles, 0 won, 1 ships, 2 supplies
+Venus 3: Lost sector 2 after 4 battles, 2 won, 0 ships, 43 supplies
+Venus 4: Lost sector 1 after 3 battles, 1 won, 0 ships, 19 supplies
+Venus 5: Map sector 1 after 40 battles, 1 won, 1 ships, 0 supplies
+Venus 6: Lost sector 2 after 5 battles, 3 won, 0 ships, 37 supplies
+Venus 7: Map sector 1 after 40 battles, 0 won, 1 ships, 4 supplies
+Venus 8: Lost sector 2 after 6 battles, 3 won, 0 ships, 26 supplies
+Venus 9: Map sector 2 after 40 battles, 4 won, 2 ships, 31 supplies

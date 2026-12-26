@@ -24,3 +24,11 @@ language = "system"
 entry = "cargo test"
 types = ["rust"]
 pass_filenames = false
+
+[[repos.hooks]]
+id = "release-checks"
+name = "tests of the release checks"
+language = "system"
+entry = "tests/check_release.sh"
+files = '^(scripts/(check-release|changelog)|tests/check_release)\.sh$'
+pass_filenames = false
