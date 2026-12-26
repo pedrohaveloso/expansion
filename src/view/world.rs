@@ -1,6 +1,7 @@
 //! Scenery and shared render assets: materials, sun and stars.
 
 use super::noise::hash;
+use super::splash::Drafts;
 use super::textures::{self, SurfaceImages};
 use crate::sim::spec::Faction;
 use bevy::asset::{RenderAssetUsages, embedded_asset, load_embedded_asset};
@@ -130,24 +131,12 @@ pub fn load_palette(
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     server: Res<AssetServer>,
+    mut drafts: ResMut<Drafts>,
 ) {
     // Keeps the shader loaded even while nothing glows.
     let shader: Handle<Shader> = load_embedded_asset!(&*server, "glow.wesl");
     commands.insert_resource(ShaderKeeper { _shader: shader });
 
-    // Painting takes a while; every texture is independent, so use all cores.
-    let (hulls, machinery, rock, flags) = std::thread::scope(|scope| {
-        let hulls = Faction::ALL.map(|f| scope.spawn(move || textures::hull_surface(f)));
-        let flags = Faction::ALL.map(|f| scope.spawn(move || textures::flag(f)));
-        let machinery = scope.spawn(textures::machinery_surface);
-        let rock = scope.spawn(textures::rock_surface);
-        (
-            hulls.map(|job| job.join().ok()),
-            machinery.join().ok(),
-            rock.join().ok(),
-            flags.map(|job| job.join().ok()),
-        )
-    });
     let mut surface = |maps: Option<SurfaceImages>, reflectance: f32| {
         let maps = maps.map(|m| [m.color, m.normal, m.orm].map(|image| images.add(image)));
         let [color, normal, orm] = maps.map_or([None, None, None], |maps| maps.map(Some));
@@ -162,9 +151,9 @@ pub fn load_palette(
             ..default()
         })
     };
-    let hull = hulls.map(|maps| surface(maps, 0.45));
-    let machinery = surface(machinery, 0.5);
-    let rock = surface(rock, 0.2);
+    let hull = std::mem::take(&mut drafts.hulls).map(|maps| surface(maps, 0.45));
+    let machinery = surface(drafts.machinery.take(), 0.5);
+    let rock = surface(drafts.rock.take(), 0.2);
     let ice = materials.get(&rock).cloned().unwrap_or_default();
     let ice = materials.add(StandardMaterial {
         base_color: Color::linear_rgb(1.9, 2.25, 2.5),
@@ -183,7 +172,8 @@ pub fn load_palette(
     };
     let wreck_hull = hull.clone().map(|whole| torn(&mut materials, &whole));
     let wreck_machinery = torn(&mut materials, &machinery);
-    let flags = flags.map(|image| images.add(image.unwrap_or_default()));
+    let flags =
+        std::mem::take(&mut drafts.flags).map(|image| images.add(image.unwrap_or_default()));
     let flag_materials = flags.clone().map(|texture| {
         materials.add(StandardMaterial {
             base_color_texture: Some(texture),
@@ -193,7 +183,7 @@ pub fn load_palette(
             ..default()
         })
     });
-    let atlas = images.add(textures::sprite_atlas());
+    let atlas = images.add(drafts.sprites.take().unwrap_or_default());
     let mut sprite = |alpha_mode| {
         materials.add(StandardMaterial {
             base_color_texture: Some(atlas.clone()),

@@ -1,13 +1,13 @@
 //! The look of every screen: type, paint, pictures and the few parts they are built from.
 //! `DESIGN.md` explains the choices.
 
-use super::glyphs::{self, Glyph};
-use super::portraits::{armory, cards};
-use super::vistas;
+use super::game::Setup;
+use super::glyphs::Glyph;
+use super::splash::Drafts;
 use super::world::{Palette, faction_index};
 use crate::sim::arms::{Belt, Cannon, Missile, Rail, Slug, Special};
 use crate::sim::field::Place;
-use crate::sim::spec::{Faction, ShipClass};
+use crate::sim::spec::{Faction, ShipClass, spec};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::text::FontFeatureTag;
@@ -94,18 +94,21 @@ pub fn load_style(
     mut fonts: ResMut<Assets<Font>>,
     mut images: ResMut<Assets<Image>>,
     palette: Res<Palette>,
+    setup: Res<Setup>,
+    mut drafts: ResMut<Drafts>,
 ) {
     let body = include_bytes!("../../assets/fonts/BarlowSemiCondensed-Medium.ttf");
     let label = include_bytes!("../../assets/fonts/BarlowCondensed-SemiBold.ttf");
     let display = include_bytes!("../../assets/fonts/BarlowCondensed-Bold.ttf");
-    let (gear, ships, views) = std::thread::scope(|scope| {
-        let (ships, views) = (scope.spawn(cards), scope.spawn(vistas::views));
-        (
-            armory(),
-            ships.join().unwrap_or_default(),
-            views.join().unwrap_or_default(),
-        )
-    });
+    let Drafts {
+        glyphs,
+        gear,
+        ships,
+        views,
+        ..
+    } = std::mem::take(&mut *drafts);
+    let gear = gear.unwrap_or_default();
+    commands.remove_resource::<Drafts>();
     let mut hang = |pictures: Vec<Image>| -> Vec<Handle<Image>> {
         pictures
             .into_iter()
@@ -116,12 +119,7 @@ pub fn load_style(
         body: fonts.add(Font::from_bytes(body.to_vec())),
         label: fonts.add(Font::from_bytes(label.to_vec())),
         display: fonts.add(Font::from_bytes(display.to_vec())),
-        glyphs: hang(
-            Glyph::ALL
-                .iter()
-                .map(|glyph| glyphs::draw(*glyph))
-                .collect(),
-        ),
+        glyphs: hang(glyphs),
         flags: palette.flags.clone(),
         places: hang(views),
         crops: super::portraits::crops(&ships),
@@ -132,7 +130,7 @@ pub fn load_style(
         specials: hang(gear.specials),
         slugs: hang(gear.slugs),
         belts: hang(gear.belts),
-        livery: Livery::of(Faction::Earth),
+        livery: Livery::of(spec(setup.player).faction),
     });
 }
 

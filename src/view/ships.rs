@@ -521,7 +521,7 @@ fn forget_wrecks(mut wrecks: ResMut<Wrecks>, mut scars: ResMut<Scars>) {
 }
 
 /// Time waits while a ship of this battle has no hull to show.
-fn wait_for_hulls(yard: Res<Shipyard>, mut game: ResMut<Game>) {
+pub fn wait_for_hulls(yard: Res<Shipyard>, mut game: ResMut<Game>) {
     let loading = game
         .battle
         .ships

@@ -15,6 +15,7 @@ mod hitcam;
 mod hud;
 mod hulls;
 mod lessons;
+mod loading;
 mod menu;
 mod meshes;
 mod munitions;
@@ -31,6 +32,7 @@ mod settings;
 mod sheet;
 mod ships;
 mod sky;
+mod splash;
 mod textures;
 mod tour;
 mod tree;
@@ -40,7 +42,7 @@ mod vistas;
 mod world;
 mod wrecks;
 
-use crate::sim::spec::ShipClass;
+use crate::sim::spec::{ShipClass, spec};
 use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
@@ -145,6 +147,7 @@ pub fn run(options: Options) -> AppExit {
     }
     let places = crate::sim::field::Place::ALL;
     setup.place = places[options.place % places.len()];
+    let faction = spec(setup.player).faction;
     let mut app = App::new();
     if options.tour {
         app.add_plugins(tour::TourPlugin);
@@ -181,7 +184,7 @@ pub fn run(options: Options) -> AppExit {
         (world::WorldPlugin, sky::SkyPlugin),
         settings::SettingsPlugin,
         session::SessionPlugin,
-        radar::RadarPlugin,
+        (radar::RadarPlugin, loading::LoadingPlugin),
         records::RecordsPlugin,
         lessons::LessonsPlugin,
         campaign::CampaignPlugin,
@@ -209,8 +212,10 @@ pub fn run(options: Options) -> AppExit {
             (turn_album, fill_album).chain(),
             ui::paint_buttons,
         ),
-    )
-    .run()
+    );
+
+    splash::install(&mut app, faction);
+    app.run()
 }
 
 fn pause_when_unfocused(

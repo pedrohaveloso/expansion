@@ -302,6 +302,7 @@ fn gear(model: &Section, scale: Scale) -> Image {
 
 /// Pictures of the whole arsenal, in the order of `ALL` of each kind. Missiles share one
 /// scale, so a small one looks small; guns are sized by their calibre.
+#[derive(Default)]
 pub struct Armory {
     pub missiles: Vec<Image>,
     pub rails: Vec<Image>,
