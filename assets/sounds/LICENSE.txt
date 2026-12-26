@@ -1,0 +1,15 @@
+The sounds in this folder are mixes made by scripts/sounds.py from the recordings below, with
+tones and noise computed by the script. The mixes are dedicated to the public domain under CC0 1.0
+(https://creativecommons.org/publicdomain/zero/1.0/), like the recordings.
+
+"100 CC0 SFX", by rubberduck, CC0 1.0
+https://opengameart.org/content/100-cc0-sfx                          (folder sfx)
+
+"100 CC0 metal and wood SFX", by rubberduck, CC0 1.0
+https://opengameart.org/content/100-cc0-metal-and-wood-sfx           (folder metal)
+
+"25 CC0 bang / firework SFX", by rubberduck, CC0 1.0
+https://opengameart.org/content/25-cc0-bang-firework-sfx             (folder bang)
+
+Explosions-LS100150.ogg, Explosions-LS100152.ogg and Explosion-LS100155.ogg, by Fg2, public domain
+https://commons.wikimedia.org/wiki/Category:Audio_files_by_User:Fg2  (folder commons)

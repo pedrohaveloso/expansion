@@ -1,11 +1,13 @@
-//! Synthesized sound. Vacuum carries none, so the player hears only what shakes their own
-//! hull: guns, launches, impacts, the drive, alarms.
+//! Vacuum carries no sound, so the player hears only what shakes their own hull: guns,
+//! launches, impacts, the drive, alarms. The effects are recordings mixed by
+//! `scripts/sounds.py`; the music and the warnings are computed here.
 
 use super::camera::concerns_player;
 use super::game::{Game, Screen, step_battle};
 use super::noise::hash;
 use super::settings::Settings;
 use crate::sim::Event;
+use crate::sim::arms::Method;
 use crate::sim::damage::Weapon;
 use crate::sim::ship::Core;
 use bevy::audio::{AudioSource, PlaybackMode, Volume};
@@ -15,22 +17,55 @@ use std::f32::consts::TAU;
 
 const RATE: u32 = 32_000;
 
+/// Several takes of the same thing, so no two sound alike.
+struct Takes(Vec<Handle<AudioSource>>);
+
+macro_rules! effects {
+    ($($name:ident: [$($file:literal),+],)+) => {
+        /// Recordings, by what they are the sound of.
+        struct Effects { $($name: Takes,)+ }
+
+        impl Effects {
+            fn load(sounds: &mut Assets<AudioSource>) -> Self {
+                let mut add = |bytes: &'static [u8]| {
+                    sounds.add(AudioSource { bytes: bytes.into() })
+                };
+                Self {
+                    $($name: Takes(vec![
+                        $(add(include_bytes!(concat!("../../assets/sounds/", $file, ".ogg"))),)+
+                    ]),)+
+                }
+            }
+        }
+    };
+}
+
+effects! {
+    pdc: ["pdc"],
+    rail: ["rail0", "rail1", "rail2"],
+    launch: ["launch0", "launch1"],
+    ping: ["ping0", "ping1", "ping2", "ping3", "ping4"],
+    slam: ["slam0", "slam1", "slam2"],
+    boom: ["boom0", "boom1"],
+    howitzer: ["howitzer0", "howitzer1"],
+    rocket: ["rocket0", "rocket1", "rocket2"],
+    mine: ["mine"],
+    laser: ["laser"],
+    catapult: ["catapult"],
+    clamps: ["clamps"],
+    drive: ["drive"],
+    thruster: ["thruster"],
+    click: ["click"],
+}
+
 #[derive(Resource)]
 struct Sounds {
-    pdc: Handle<AudioSource>,
-    rail: Handle<AudioSource>,
-    launch: Handle<AudioSource>,
-    ping: Handle<AudioSource>,
-    slam: Handle<AudioSource>,
-    boom: Handle<AudioSource>,
+    effects: Effects,
     warning: Handle<AudioSource>,
     alarm: Handle<AudioSource>,
-    rumble: Handle<AudioSource>,
-    thruster: Handle<AudioSource>,
     drone: Handle<AudioSource>,
     pulse: Handle<AudioSource>,
     drums: Handle<AudioSource>,
-    click: Handle<AudioSource>,
 }
 
 /// Parts of the score, brought in as the fight heats up.
@@ -45,6 +80,7 @@ enum Layer {
 enum Loop {
     Drive,
     Pdc,
+    Laser,
     Thruster,
 }
 
@@ -54,6 +90,8 @@ struct Cues {
     ping: f32,
     warning: f32,
     alarm: f32,
+    /// Advances with every sound, to pick another take.
+    dice: i32,
 }
 
 pub struct SoundPlugin;
@@ -61,7 +99,7 @@ pub struct SoundPlugin;
 impl Plugin for SoundPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Cues>()
-            .add_systems(PreStartup, synthesize)
+            .add_systems(PreStartup, load)
             .add_systems(Startup, start_music)
             .add_systems(Update, mix_music)
             .add_observer(click)
@@ -167,70 +205,6 @@ fn drop(t: f32, high: f32, low: f32, rate: f32) -> f32 {
     (TAU * phase).sin()
 }
 
-/// Twelve blows of the cannon mounts felt through the deck; no two hit equally hard.
-fn pdc_sound() -> AudioSource {
-    hull_borne(1.0, 620.0, true, |t, i| {
-        let blow = (t * 24.0).floor();
-        let beat = t - blow / 24.0;
-        let force = 0.72 + 0.28 * hash(blow as i32, 1, 21);
-        let pitch = 74.0 + 14.0 * hash(blow as i32, 2, 21);
-        let thud = drop(beat, pitch * 2.2, pitch, 90.0) * (-beat * 46.0).exp();
-        let rattle = noise(i, 9, 3) * (-beat * 95.0).exp() * 0.55;
-        // The frame keeps humming between blows.
-        let frame = tone(t, 52.0) * 0.22 + looped_noise(i, 40, 800, 4) * 0.10;
-        (thud + rattle) * force + frame
-    })
-}
-
-/// Capacitors let go: a crack, a falling shove, and the spine of the ship ringing after.
-fn rail_sound() -> AudioSource {
-    hull_borne(2.6, 700.0, false, |t, i| {
-        let crack = noise(i, 3, 4) * (-t * 38.0).exp() * 1.3;
-        let shove = drop(t, 210.0, 31.0, 13.0) * (-t * 2.7).exp() * 1.25;
-        let ring = (tone(t, 96.0) + 0.6 * tone(t, 147.0)) * (-t * 3.4).exp() * 0.28;
-        let settle = noise(i, 110, 14) * (-t * 2.0).exp() * 0.35;
-        crack + shove + ring + settle
-    })
-}
-
-fn launch_sound() -> AudioSource {
-    hull_borne(1.9, 540.0, false, |t, i| {
-        let clamp = drop(t, 130.0, 48.0, 30.0) * (-t * 11.0).exp();
-        let later = (t - 0.16).max(0.0);
-        let door = drop(later, 100.0, 60.0, 20.0)
-            * (-later * 15.0).exp()
-            * if t > 0.16 { 0.6 } else { 0.0 };
-        let gas = noise(i, 11, 5) * (t * 9.0).min(1.0) * (-t * 2.4).exp() * 0.75;
-        clamp + door + gas
-    })
-}
-
-fn slam_sound() -> AudioSource {
-    hull_borne(3.0, 640.0, false, |t, i| {
-        let blow = drop(t, 160.0, 34.0, 18.0) * (-t * 2.6).exp() * 1.3;
-        let tear = noise(i, 7, 7) * (-t * 7.0).exp() * 0.9;
-        // Plates groan as they settle.
-        let bend = 1.0 + 0.03 * tone(t, 3.1);
-        let groan = (tone(t, 118.0 * bend) + 0.7 * tone(t, 163.0 * bend)) * (-t * 1.7).exp() * 0.22;
-        blow + tear + groan
-    })
-}
-
-fn boom_sound() -> AudioSource {
-    hull_borne(3.4, 330.0, false, |t, i| {
-        let low = drop(t, 92.0, 26.0, 7.0) * (-t * 1.4).exp() * 1.2;
-        low + noise(i, 70, 8) * (-t * 2.1).exp() * 0.9
-    })
-}
-
-fn rumble_sound() -> AudioSource {
-    hull_borne(4.0, 260.0, true, |t, i| {
-        let gas = looped_noise(i, 160, 800, 9) * 0.8 + looped_noise(i, 50, 2560, 10) * 0.35;
-        // Every partial completes whole cycles in 4 s.
-        gas + tone(t, 36.0) * 0.30 + tone(t, 54.25) * 0.16
-    })
-}
-
 /// Seconds per beat; the 24 s loop holds exactly 48 of them.
 const BEAT: f32 = 0.5;
 
@@ -268,36 +242,9 @@ fn drum_music() -> AudioSource {
     })
 }
 
-/// Cold gas rushing through the thruster pods.
-fn thruster_sound() -> AudioSource {
-    hull_borne(2.0, 1100.0, true, |_, i| {
-        looped_noise(i, 6, 10_000, 15) * 0.8 + looped_noise(i, 60, 1000, 16) * 0.7
-    })
-}
-
-/// Every sound of the game, rendered on as many cores as there are.
-pub fn render_all() -> Vec<AudioSource> {
-    let recipes: [fn() -> AudioSource; 14] = [
-        // pdc
-        || pdc_sound(),
-        // rail
-        || rail_sound(),
-        // launch
-        || launch_sound(),
-        // ping
-        || {
-            hull_borne(0.4, 1500.0, false, |t, i| {
-                let plate = tone(t, 310.0) + 0.5 * tone(t, 487.0);
-                plate * (-t * 26.0).exp() * 0.5 + noise(i, 5, 6) * (-t * 60.0).exp()
-            })
-        },
-        // slam
-        || slam_sound(),
-        // boom
-        || boom_sound(),
-        // thruster
-        || thruster_sound(),
-        // warning
+/// Everything computed, on as many cores as there are: warning, alarm, drone, pulse, drums.
+pub fn render_all() -> [AudioSource; 5] {
+    let recipes: [fn() -> AudioSource; 5] = [
         || {
             render(0.42, move |t, _| {
                 let gate = if t < 0.16 || (0.22..0.38).contains(&t) {
@@ -308,22 +255,12 @@ pub fn render_all() -> Vec<AudioSource> {
                 (tone(t, 830.0) + 0.3 * tone(t, 1660.0)) * gate * 0.28
             })
         },
-        // alarm
         || {
             render(1.0, move |t, _| {
                 let pitch = if t < 0.5 { 540.0 } else { 405.0 };
                 (tone(t, pitch) + 0.35 * tone(t, pitch * 3.0)) * 0.25
             })
         },
-        // rumble
-        || rumble_sound(),
-        // pulse
-        || pulse_music(),
-        // drums
-        || drum_music(),
-        // click
-        || render(0.05, |t, _| tone(t, 1250.0) * (-t * 110.0).exp() * 0.5),
-        // drone
         || {
             render(24.0, move |t, i| {
                 // Every partial completes whole cycles in 24 s.
@@ -337,32 +274,24 @@ pub fn render_all() -> Vec<AudioSource> {
                 (low + fifth + third + high + air) * 0.8
             })
         },
+        || pulse_music(),
+        || drum_music(),
     ];
     std::thread::scope(|scope| {
         let jobs = recipes.map(|recipe| scope.spawn(recipe));
-        jobs.into_iter().filter_map(|job| job.join().ok()).collect()
+        jobs.map(|job| job.join().unwrap_or_else(|_| encode(&[])))
     })
 }
 
-fn synthesize(mut commands: Commands, mut sounds: ResMut<Assets<AudioSource>>) {
-    let mut ready = render_all().into_iter().map(|source| sounds.add(source));
-    // Same order as the recipes in `render_all`.
-    let mut next = || ready.next().unwrap_or_default();
+fn load(mut commands: Commands, mut sounds: ResMut<Assets<AudioSource>>) {
+    let [warning, alarm, drone, pulse, drums] = render_all().map(|source| sounds.add(source));
     commands.insert_resource(Sounds {
-        pdc: next(),
-        rail: next(),
-        launch: next(),
-        ping: next(),
-        slam: next(),
-        boom: next(),
-        thruster: next(),
-        warning: next(),
-        alarm: next(),
-        rumble: next(),
-        pulse: next(),
-        drums: next(),
-        click: next(),
-        drone: next(),
+        effects: Effects::load(&mut sounds),
+        warning,
+        alarm,
+        drone,
+        pulse,
+        drums,
     });
 }
 
@@ -427,7 +356,7 @@ fn mix_music(
 
 fn click(_: On<Activate>, mut commands: Commands, sounds: Res<Sounds>, settings: Res<Settings>) {
     commands.spawn((
-        AudioPlayer(sounds.click.clone()),
+        AudioPlayer(sounds.effects.click.0[0].clone()),
         PlaybackSettings {
             mode: PlaybackMode::Despawn,
             volume: Volume::Linear(0.35 * settings.effects_volume()),
@@ -438,13 +367,14 @@ fn click(_: On<Activate>, mut commands: Commands, sounds: Res<Sounds>, settings:
 
 fn start_loops(mut commands: Commands, sounds: Res<Sounds>) {
     for (kind, source) in [
-        (Loop::Drive, &sounds.rumble),
-        (Loop::Pdc, &sounds.pdc),
-        (Loop::Thruster, &sounds.thruster),
+        (Loop::Drive, &sounds.effects.drive),
+        (Loop::Pdc, &sounds.effects.pdc),
+        (Loop::Laser, &sounds.effects.laser),
+        (Loop::Thruster, &sounds.effects.thruster),
     ] {
         commands.spawn((
             kind,
-            AudioPlayer(source.clone()),
+            AudioPlayer(source.0[0].clone()),
             PlaybackSettings {
                 mode: PlaybackMode::Loop,
                 volume: Volume::Linear(0.0),
@@ -470,47 +400,70 @@ fn play_events(
     if game.paused {
         return;
     }
-    let mut play = |source: &Handle<AudioSource>, volume: f32| {
+    let level = settings.effects_volume();
+    let cues = &mut *cues;
+    let mut start = |source: &Handle<AudioSource>, volume: f32, speed: f32| {
         commands.spawn((
             AudioPlayer(source.clone()),
             PlaybackSettings {
                 mode: PlaybackMode::Despawn,
-                volume: Volume::Linear(volume * settings.effects_volume()),
+                volume: Volume::Linear(volume * level),
+                speed,
                 ..default()
             },
         ));
     };
+    let mut play = |takes: &Takes, volume: f32| {
+        cues.dice = cues.dice.wrapping_add(1);
+        let pick = (hash(cues.dice, 1, 31) * takes.0.len() as f32) as usize;
+        if let Some(take) = takes.0.get(pick.min(takes.0.len() - 1)) {
+            // A little faster or slower: nothing on a ship sounds the same twice.
+            start(take, volume, 0.94 + 0.12 * hash(cues.dice, 2, 31));
+        }
+    };
+    let effects = &sounds.effects;
+    let mut news = false;
     for event in game
         .events
         .iter()
         .filter(|event| concerns_player(&game, event))
     {
         match event {
-            Event::RailFired { .. } => play(&sounds.rail, 0.7),
-            Event::TorpedoLaunched { .. } => play(&sounds.launch, 0.6),
-            Event::DecoyDropped { .. } => play(&sounds.launch, 0.35),
+            Event::RailFired { .. } => play(&effects.rail, 0.8),
+            Event::TorpedoLaunched { .. } => play(&effects.launch, 0.6),
+            Event::DecoyDropped { .. } => play(&effects.launch, 0.3),
+            Event::SpecialFired { ship, .. } => {
+                let special = game.battle.ship(*ship).spec.arms.special;
+                match special.map(|special| special.spec().method) {
+                    Some(Method::Howitzer) => play(&effects.howitzer, 0.7),
+                    Some(Method::Rockets) => play(&effects.rocket, 0.45),
+                    Some(Method::Mines(_)) => play(&effects.mine, 0.6),
+                    // Heard for as long as it shines, in `mix_loops`.
+                    Some(Method::Laser) | None => {}
+                }
+            }
+            Event::CraftLaunched { .. } => play(&effects.catapult, 0.55),
+            Event::CraftLanded { .. } => play(&effects.clamps, 0.5),
             Event::Impact { impact, .. } => match impact.weapon {
-                Weapon::Slug => play(&sounds.slam, 0.8),
-                Weapon::Torpedo => play(&sounds.slam, 1.0),
-                Weapon::Shell => play(&sounds.slam, 0.6),
+                Weapon::Slug => play(&effects.slam, 0.85),
+                Weapon::Torpedo => play(&effects.slam, 1.0),
+                Weapon::Shell => play(&effects.slam, 0.55),
                 Weapon::Laser => {}
                 Weapon::Pdc | Weapon::Fragment | Weapon::Rocket => {
                     if cues.ping <= 0.0 {
-                        play(&sounds.ping, 0.4);
+                        play(&effects.ping, 0.4);
                         cues.ping = 0.05;
                     }
                 }
             },
             Event::Detonation { pos, .. } if pos.distance(game.me().pos) < 400.0 => {
-                play(&sounds.boom, 0.7);
+                play(&effects.boom, 0.7);
             }
-            Event::ShipDestroyed { .. } => play(&sounds.boom, 1.0),
+            Event::ShipDestroyed { .. } => play(&effects.boom, 1.0),
             Event::Collision { speed, .. } => {
-                play(&sounds.slam, (*speed as f32 / 60.0).clamp(0.3, 1.0));
+                play(&effects.slam, (*speed as f32 / 60.0).clamp(0.3, 1.0));
             }
-            Event::Reinforcements { .. } | Event::Wave { .. } => play(&sounds.warning, 0.5),
-            Event::SpecialFired { .. } => play(&sounds.launch, 0.4),
-            Event::CraftLaunched { .. } | Event::CraftLanded { .. } => play(&sounds.launch, 0.5),
+            Event::Reinforcements { .. } | Event::Wave { .. } => news = true,
             Event::RockHit { .. }
             | Event::Defeated { .. }
             | Event::Detonation { .. }
@@ -524,18 +477,21 @@ fn play_events(
             | Event::CoreEjected { .. } => {}
         }
     }
+    if news {
+        start(&sounds.warning, 0.5, 1.0);
+    }
     let me = game.me();
     if me.destroyed {
         return;
     }
     if matches!(me.core, Core::Breaching(_)) && cues.alarm <= 0.0 {
-        play(&sounds.alarm, 0.6);
+        start(&sounds.alarm, 0.6, 1.0);
         cues.alarm = 1.0;
     }
     if let Some((_, impact)) = game.battle.inbound(game.player).first()
         && cues.warning <= 0.0
     {
-        play(&sounds.warning, 0.45);
+        start(&sounds.warning, 0.45, 1.0);
         // Beeps close up as the torpedo does.
         cues.warning = (*impact as f32 * 0.16).clamp(0.45, 2.4);
     }
@@ -553,6 +509,10 @@ fn mix_loops(
         let wanted = match kind {
             _ if quiet => 0.0,
             Loop::Drive => (me.burn as f32).sqrt() * 0.75,
+            Loop::Laser => {
+                let lit = game.battle.beams.iter().any(|beam| beam.ship == me.id);
+                if lit { 0.4 } else { 0.0 }
+            }
             Loop::Thruster => {
                 let slide = me.controls.strafe.length() + me.torque.length();
                 (slide as f32).min(1.0) * 0.26
@@ -576,6 +536,7 @@ fn mix_loops(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::audio::Decodable;
 
     #[test]
     fn wav_header_matches_its_payload() {
@@ -585,47 +546,58 @@ mod tests {
         assert_eq!(length as usize, source.bytes.len() - 44);
     }
 
-    /// Share of a sound's energy left after a gentle 200 Hz low-pass.
-    fn low_share(source: &AudioSource) -> f32 {
-        let samples = source.bytes[44..]
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|pair| f32::from(i16::from_le_bytes(*pair)));
-        let keep = 1.0 - (-TAU * 200.0 / RATE as f32).exp();
-        let (mut low, mut all, mut state) = (0.0f64, 0.0f64, 0.0);
-        for sample in samples {
-            state += (sample - state) * keep;
-            low += f64::from(state * state);
-            all += f64::from(sample * sample);
-        }
-        (low / all) as f32
+    fn heard(sounds: &Assets<AudioSource>, handle: &Handle<AudioSource>) -> Vec<f32> {
+        let source = sounds.get(handle).expect("loaded");
+        source.decoder().collect()
     }
 
     #[test]
-    fn weapons_sound_muffled_by_the_hull() {
-        for (name, source) in [
-            ("pdc", pdc_sound()),
-            ("rail", rail_sound()),
-            ("slam", slam_sound()),
-            ("boom", boom_sound()),
-            ("rumble", rumble_sound()),
+    fn every_recording_plays_and_none_is_clipped_or_silent() {
+        let mut sounds = Assets::default();
+        let effects = Effects::load(&mut sounds);
+        for (name, takes) in [
+            ("rail", &effects.rail),
+            ("launch", &effects.launch),
+            ("ping", &effects.ping),
+            ("slam", &effects.slam),
+            ("boom", &effects.boom),
+            ("howitzer", &effects.howitzer),
+            ("rocket", &effects.rocket),
+            ("mine", &effects.mine),
+            ("catapult", &effects.catapult),
+            ("clamps", &effects.clamps),
+            ("click", &effects.click),
         ] {
-            let share = low_share(&source);
-            assert!(share > 0.55, "{name}: only {share:.2} of the energy is low");
+            for take in &takes.0 {
+                let wave = heard(&sounds, take);
+                let peak = wave
+                    .iter()
+                    .fold(0.0f32, |peak, sample| peak.max(sample.abs()));
+                assert!((0.6..1.1).contains(&peak), "{name} peaks at {peak}");
+                let end = wave.last().copied().unwrap_or_default().abs();
+                assert!(end < 0.05, "{name} is cut off at {end}");
+            }
         }
     }
 
     #[test]
     fn loops_do_not_click() {
-        for source in [pdc_sound(), rumble_sound(), thruster_sound()] {
-            let sample = |at: usize| {
-                let at = 44 + at * 2;
-                f32::from(i16::from_le_bytes([source.bytes[at], source.bytes[at + 1]])) / 32_768.0
-            };
-            let last = (source.bytes.len() - 44) / 2 - 1;
-            let jump = (sample(last) - sample(0)).abs();
-            assert!(jump < 0.12, "loop jumps by {jump}");
+        let mut sounds = Assets::default();
+        let effects = Effects::load(&mut sounds);
+        for (name, takes) in [
+            ("pdc", &effects.pdc),
+            ("laser", &effects.laser),
+            ("drive", &effects.drive),
+            ("thruster", &effects.thruster),
+        ] {
+            let wave = heard(&sounds, &takes.0[0]);
+            let steps = wave.windows(2).map(|pair| (pair[1] - pair[0]).abs());
+            let usual = steps.fold(0.0f32, f32::max);
+            let jump = (wave[wave.len() - 1] - wave[0]).abs();
+            assert!(
+                jump <= usual * 1.5,
+                "{name} jumps by {jump}, usually {usual}"
+            );
         }
     }
 
