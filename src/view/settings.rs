@@ -45,7 +45,6 @@ pub struct Settings {
     pub quality: Quality,
     /// Interface size, percent.
     pub interface: u8,
-    pub show_keys: bool,
     pub flight: Flight,
 }
 
@@ -59,7 +58,6 @@ impl Default for Settings {
             fullscreen: true,
             quality: Quality::High,
             interface: 100,
-            show_keys: true,
             flight: Flight::Steady,
         }
     }
@@ -84,7 +82,7 @@ impl Settings {
             Entry::Music => self.music = shift(self.music, 1, 0, 10),
             Entry::Sensitivity => self.sensitivity = shift(self.sensitivity, 1, 2, 30),
             Entry::Interface => self.interface = shift(self.interface, 10, 70, 160),
-            Entry::InvertY | Entry::Fullscreen | Entry::Keys | Entry::Flight | Entry::Quality => {}
+            Entry::InvertY | Entry::Fullscreen | Entry::Flight | Entry::Quality => {}
         }
     }
 
@@ -99,7 +97,7 @@ impl Settings {
             Entry::Music => level(self.music, 0, 10, u32::from(self.music) * 10),
             Entry::Sensitivity => level(self.sensitivity, 2, 30, u32::from(self.sensitivity) * 10),
             Entry::Interface => level(self.interface, 70, 160, u32::from(self.interface)),
-            Entry::InvertY | Entry::Fullscreen | Entry::Keys | Entry::Flight | Entry::Quality => {
+            Entry::InvertY | Entry::Fullscreen | Entry::Flight | Entry::Quality => {
                 (0.0, String::new())
             }
         }
@@ -110,7 +108,6 @@ impl Settings {
         match entry {
             Entry::InvertY => usize::from(self.invert_y),
             Entry::Fullscreen => usize::from(self.fullscreen),
-            Entry::Keys => usize::from(self.show_keys),
             Entry::Flight => self.flight as usize,
             Entry::Quality => self.quality as usize,
             Entry::Effects | Entry::Music | Entry::Sensitivity | Entry::Interface => 0,
@@ -121,7 +118,6 @@ impl Settings {
         match entry {
             Entry::InvertY => self.invert_y = option == 1,
             Entry::Fullscreen => self.fullscreen = option == 1,
-            Entry::Keys => self.show_keys = option == 1,
             Entry::Flight => self.flight = [Flight::Steady, Flight::Assisted, Flight::Raw][option],
             Entry::Quality => {
                 self.quality = [Quality::Low, Quality::Medium, Quality::High][option];
@@ -140,7 +136,6 @@ enum Entry {
     Fullscreen,
     Quality,
     Interface,
-    Keys,
     Flight,
 }
 
@@ -153,7 +148,6 @@ impl Entry {
                 (Self::Flight, "Pilotagem"),
                 (Self::Sensitivity, "Velocidade do mouse"),
                 (Self::InvertY, "Inverter eixo vertical"),
-                (Self::Keys, "Teclas na batalha"),
             ],
         ),
         (
@@ -176,7 +170,7 @@ impl Entry {
     /// Names of the options; empty for what is set along a scale.
     fn options(self) -> &'static [&'static str] {
         match self {
-            Self::InvertY | Self::Fullscreen | Self::Keys => &["Não", "Sim"],
+            Self::InvertY | Self::Fullscreen => &["Não", "Sim"],
             Self::Flight => &["Estabilizada", "Assistida", "Inércia pura"],
             Self::Quality => &["Baixa", "Média", "Alta"],
             Self::Effects | Self::Music | Self::Sensitivity | Self::Interface => &[],
@@ -263,7 +257,7 @@ fn apply(
 
 /// Space the screens are laid out for: the menus use all of it, the battle a little less.
 const MENU: Vec2 = Vec2::new(1900.0, 1010.0);
-const BATTLE: Vec2 = Vec2::new(1640.0, 960.0);
+const BATTLE: Vec2 = Vec2::new(1860.0, 1000.0);
 
 /// Interface size that was asked for, or the largest at which nothing overlaps.
 fn fitted(interface: u8, window: Vec2, layout: Vec2) -> f32 {
@@ -483,7 +477,7 @@ mod tests {
     #[test]
     fn published_saves_still_load() {
         for (version, text) in published::saves(FILE) {
-            published::read::<Settings>(&version, &text, &["flight_assist"]);
+            published::read::<Settings>(&version, &text, &["flight_assist", "show_keys"]);
         }
     }
 
@@ -500,7 +494,6 @@ mod tests {
             fullscreen: false,
             quality: Quality::Low,
             interface: 130,
-            show_keys: false,
             flight: Flight::Raw,
         };
         published::write(FILE, &sample);

@@ -60,13 +60,12 @@ impl Plan {
     pub fn battle(&self) -> (Battle, Vec<ShipId>) {
         let (mut battle, seats) = self.assemble();
         if self.mode != Mode::Campaign && !matches!(self.mode, Mode::Lesson(_)) {
-            let flagship = &mut battle.ships[0];
-            let class = flagship.spec.class;
-            flagship.load(&self.setup.loadout.clone().or_standard(class));
-            for (seat, guest) in seats.iter().zip(&self.setup.guests) {
-                let ship = &mut battle.ships[seat.0];
-                let class = ship.spec.class;
-                ship.load(&guest.loadout.clone().or_standard(class));
+            let guests = self.setup.guests.iter().map(|guest| &guest.loadout);
+            let captains = std::iter::once(ShipId(0)).chain(seats.iter().copied());
+            for (seat, loadout) in captains.zip(std::iter::once(&self.setup.loadout).chain(guests))
+            {
+                let class = battle.ship(seat).spec.class;
+                battle.equip(seat, &loadout.clone().or_standard(class));
             }
         }
         // Guests may have brought carriers of their own.
@@ -469,6 +468,16 @@ impl Game {
         self.battle.ship(self.focus)
     }
 
+    /// The camera is with one of our craft while our own ship fights on.
+    pub fn is_aside(&self) -> bool {
+        self.focus != self.player && !self.is_out()
+    }
+
+    /// Puts the camera on a ship, or back on our own.
+    pub fn watch(&mut self, ship: ShipId) {
+        self.focus = ship;
+    }
+
     /// Moves the camera to the next friendly ship still in the fight.
     pub fn watch_next(&mut self) {
         let team = self.me().team;
@@ -765,6 +774,32 @@ mod tests {
             for seat in [ShipId(0), seats[0]] {
                 assert_eq!(battle.ship(seat).torpedoes, expected);
             }
+        }
+    }
+
+    #[test]
+    fn guests_only_bring_craft_their_hangars_take() {
+        let class = ShipClass::Labrador;
+        for (craft, kept) in [(ShipClass::Albatross, true), (ShipClass::Erinys, false)] {
+            let mut plan = shared(Mode::Custom, None);
+            let mut loadout = Loadout::standard(class);
+            loadout.flights = Some([craft; 2]);
+            plan.setup.guests[0].class = class;
+            plan.setup.guests[0].loadout = loadout;
+            let (battle, seats) = plan.battle();
+            let aboard: Vec<ShipClass> = battle
+                .ships
+                .iter()
+                .filter(|ship| ship.berth.is_some_and(|berth| berth.carrier == seats[0]))
+                .map(|ship| ship.spec.class)
+                .collect();
+            assert_eq!(aboard.len(), 6);
+            assert_eq!(aboard.iter().all(|other| *other == craft), kept);
+            assert!(
+                aboard
+                    .iter()
+                    .all(|other| other.faction() == class.faction())
+            );
         }
     }
 

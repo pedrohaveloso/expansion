@@ -7,8 +7,9 @@ mod venus;
 
 use super::arms::{Arsenal, Cannon, Method, Missile, Rail, Special};
 use super::math::Box3;
+use super::passages::Passages;
 use super::spec::{
-    CrewSpec, Faction, HullVolume, ModuleKind, ModuleSpec, Mount, Role, ShipClass, ShipSpec, Wing,
+    CrewSpec, Faction, HullVolume, ModuleKind, ModuleSpec, Mount, Role, ShipClass, ShipSpec,
 };
 use Role::{Engineer, Gunner, Pilot, Sensors};
 use bevy::math::DVec3;
@@ -38,6 +39,7 @@ pub(super) fn draw(class: ShipClass) -> ShipSpec {
         None => decks::pods(&mut ship),
     }
     // Big hulls are easier to see and need more to hide behind.
+    ship.passages = Passages::of(&ship.hull);
     if !class.is_craft() {
         let share = match class.branch() {
             super::spec::Branch::Escort | super::spec::Branch::Carrier => 1.25,
@@ -142,19 +144,19 @@ fn special(class: ShipClass) -> Option<(Special, &'static [usize])> {
         C::Aino => (Prisma, &[2, 3]),
         C::Atalanta => (Prisma, &[8, 9]),
         C::Sekhmet => (Prisma, &[8, 9]),
-        C::Aphrodite => (Prisma, &[8, 9]),
-        C::Fortuna => (Prisma, &[8, 9]),
+        C::Aphrodite => (Prisma, &[10, 11]),
+        C::Fortuna => (Prisma, &[6, 7]),
         C::Lada => (Prisma, &[10, 11]),
         C::Guinevere => (Prisma, &[4, 5]),
         C::Danu => (Prisma, &[2, 3]),
         C::Ishtar => (Prisma, &[6, 7]),
         C::Juno => (Prisma, &[6, 7]),
-        C::Vesta => (Prisma, &[10, 11]),
+        C::Vesta => (Prisma, &[8, 9]),
         C::Leda => (Caravela, &[6, 7]),
         C::Sedna => (Caravela, &[6, 7]),
         C::Lakshmi => (Clava, &[1, 3]),
         C::Ovda => (Clava, &[12, 13]),
-        C::Hathor => (Clava, &[3, 4]),
+        C::Hathor => (Clava, &[0, 1]),
         C::Ozza => (Clava, &[8, 9]),
         C::Nike => (Clava, &[4, 5]),
         C::Atla => (Clava, &[8, 9]),
@@ -165,21 +167,21 @@ fn special(class: ShipClass) -> Option<(Special, &'static [usize])> {
         C::Theia => (Enxame, &[8, 9]),
         // The Front points its tools at people.
         C::Siarnaq => (Macarico, &[6, 7]),
-        C::Ijiraq => (Macarico, &[12, 13]),
+        C::Ijiraq => (Macarico, &[4, 7]),
         C::Hati => (Macarico, &[2, 3]),
         C::Skoll => (Macarico, &[0]),
-        C::Bergelmir => (Macarico, &[6, 7]),
+        C::Bergelmir => (Macarico, &[0, 3]),
         C::Polydeuces => (Macarico, &[3, 7]),
-        C::Janus => (Macarico, &[14, 15]),
+        C::Janus => (Macarico, &[12, 13]),
         C::Epimetheus => (Macarico, &[14]),
-        C::Hyrrokkin => (Macarico, &[12, 13]),
+        C::Hyrrokkin => (Macarico, &[4, 7]),
         C::Telesto => (Abrolho, &[7]),
         C::Calypso => (Abrolho, &[6, 9]),
         C::Paaliaq => (Abrolho, &[4, 5]),
         C::Iapetus => (Abrolho, &[6, 7]),
         C::Ymir => (Abrolho, &[10, 11]),
         C::Narvi => (Pilao, &[3, 4]),
-        C::Fornjot => (Pilao, &[9, 10]),
+        C::Fornjot => (Macarico, &[9, 10]),
         C::Titan => (Pilao, &[2, 3]),
         C::Surtur => (Pilao, &[12, 13]),
         C::Mimas => (Pilao, &[3, 7]),
@@ -187,10 +189,10 @@ fn special(class: ShipClass) -> Option<(Special, &'static [usize])> {
         C::Thrymr => (Pilao, &[11, 12]),
         C::Aegir => (Pilao, &[12, 13]),
         C::Depot => (Pilao, &[0, 1]),
-        C::Farbauti => (Chuvisco, &[10]),
-        C::Hyperion => (Chuvisco, &[5]),
-        C::Erriapus => (Chuvisco, &[7]),
-        C::Fenrir => (Chuvisco, &[11, 12]),
+        C::Farbauti => (Macarico, &[10]),
+        C::Hyperion => (Abrolho, &[5]),
+        C::Erriapus => (Macarico, &[4, 5]),
+        C::Fenrir => (Macarico, &[11, 12]),
         C::Loge => (Chuvisco, &[2]),
         _ => return None,
     };
@@ -247,7 +249,12 @@ impl ShipSpec {
                     ..*mount
                 };
                 let level = raised.axis.angle_between(DVec3::NEG_Z) <= raised.arc;
-                level && !self.is_in_the_way(&raised, DVec3::NEG_Z)
+                // Guns apart from the keel converge: closer targets are a little off the bow.
+                let near = (DVec3::NEG_Z * 2_200.0 - raised.position).normalize();
+                level
+                    && [DVec3::NEG_Z, near]
+                        .iter()
+                        .all(|way| !self.is_in_the_way(&raised, *way))
             })
             .unwrap_or(2.0 * STEP)
     }
@@ -269,8 +276,8 @@ impl ShipSpec {
     }
 
     /// Fills the hangars.
-    fn carrying(mut self, class: ShipClass, count: usize) -> Self {
-        self.wing = Some(Wing { class, count });
+    fn carrying(mut self, count: usize) -> Self {
+        self.wing = count;
         self
     }
 }
@@ -408,6 +415,12 @@ fn drawing(class: ShipClass) -> ShipSpec {
         ShipClass::Petrel => decks::petrel(),
         ShipClass::Harpy => decks::harpy(),
         ShipClass::Tick => decks::tick(),
+        ShipClass::Swallow => decks::swallow(),
+        ShipClass::Sylph => decks::sylph(),
+        ShipClass::Hornet => decks::hornet(),
+        ShipClass::Albatross => decks::albatross(),
+        ShipClass::Erinys => decks::erinys(),
+        ShipClass::Beetle => decks::beetle(),
     }
 }
 
@@ -716,7 +729,8 @@ impl Layout {
             tubes: self.tubes,
             specials: Vec::new(),
             bays: self.bays,
-            wing: None,
+            wing: 0,
+            passages: Passages::default(),
         }
     }
 }

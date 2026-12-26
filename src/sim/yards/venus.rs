@@ -2,6 +2,7 @@
 //! edge should be.
 
 use super::super::arms::{Cannon, Missile, Rail};
+use super::super::passages::Passages;
 use super::super::spec::{Faction, ModuleKind as K, Role, ShipClass, ShipSpec};
 use super::{Layout, arms, turn_acceleration, turn_rate};
 use Role::{Engineer, Gunner, Pilot, Sensors};
@@ -76,7 +77,8 @@ pub(super) fn artemis() -> ShipSpec {
         tubes: l.tubes,
         specials: Vec::new(),
         bays: l.bays,
-        wing: None,
+        wing: 0,
+        passages: Passages::default(),
     }
 }
 
@@ -152,7 +154,8 @@ pub(super) fn danu() -> ShipSpec {
         tubes: l.tubes,
         specials: Vec::new(),
         bays: l.bays,
-        wing: None,
+        wing: 0,
+        passages: Passages::default(),
     }
 }
 
@@ -217,7 +220,8 @@ pub(super) fn akna() -> ShipSpec {
         tubes: l.tubes,
         specials: Vec::new(),
         bays: l.bays,
-        wing: None,
+        wing: 0,
+        passages: Passages::default(),
     }
 }
 
@@ -307,7 +311,8 @@ pub(super) fn ishtar() -> ShipSpec {
         tubes: l.tubes,
         specials: Vec::new(),
         bays: l.bays,
-        wing: None,
+        wing: 0,
+        passages: Passages::default(),
     }
 }
 
@@ -365,7 +370,8 @@ pub(super) fn sif() -> ShipSpec {
         tubes: l.tubes,
         specials: Vec::new(),
         bays: l.bays,
-        wing: None,
+        wing: 0,
+        passages: Passages::default(),
     }
 }
 
@@ -445,7 +451,8 @@ pub(super) fn freyja() -> ShipSpec {
         tubes: l.tubes,
         specials: Vec::new(),
         bays: l.bays,
-        wing: None,
+        wing: 0,
+        passages: Passages::default(),
     }
 }
 
@@ -508,7 +515,8 @@ pub(super) fn themis() -> ShipSpec {
         tubes: l.tubes,
         specials: Vec::new(),
         bays: l.bays,
-        wing: None,
+        wing: 0,
+        passages: Passages::default(),
     }
 }
 
@@ -596,7 +604,8 @@ pub(super) fn lakshmi() -> ShipSpec {
         tubes: l.tubes,
         specials: Vec::new(),
         bays: l.bays,
-        wing: None,
+        wing: 0,
+        passages: Passages::default(),
     }
 }
 

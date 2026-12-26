@@ -1174,7 +1174,7 @@ static SPECIALS: [SpecialSpec; 12] = [
         fragments: 28,
         fuse: 26.0,
         rounds: 28,
-        range: 8_500.0,
+        range: 9_600.0,
         ..howitzer(
             "Pilão 280 mm",
             Faction::Saturn,

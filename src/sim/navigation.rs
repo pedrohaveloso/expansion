@@ -5,7 +5,6 @@
 use super::Battle;
 use super::math::G;
 use super::ship::Ship;
-use super::spec::ModuleKind;
 use bevy::math::DVec3;
 
 /// What the helm should do right now.
@@ -41,7 +40,7 @@ const MARGIN: f64 = 0.62;
 
 /// Acceleration of the main drive at 100% power, m/s².
 pub fn thrust(ship: &Ship) -> f64 {
-    ship.spec.cruise_g * G * ship.output(ModuleKind::Drive) * ship.main_power()
+    ship.spec.cruise_g * G * ship.thrust() * ship.main_power()
 }
 
 /// Seconds to swing the ship end for end.
@@ -135,19 +134,10 @@ fn trim(ship: &Ship, course: DVec3) -> DVec3 {
     (-drift / (ship.spec.strafe_g * G).max(0.1)).clamp_length_max(1.0)
 }
 
-/// Dorsal direction that lets the most turrets see along `sight`: guns on one side are
-/// turned to it, and guns on both sides share it from the beam.
-pub fn bank(ship: &Ship, heading: DVec3, sight: DVec3) -> Option<DVec3> {
-    let decks: f64 = ship
-        .spec
-        .railguns
-        .iter()
-        .filter(|mount| mount.is_turret())
-        .map(|mount| mount.position.y.signum())
-        .sum();
-    if !ship.spec.has_turrets() {
-        return None;
-    }
+/// Dorsal direction that lets the most mounts see along `sight`: guns on one side are turned
+/// to it, and guns on both sides share it from the beam. `decks` tells how many more there are
+/// on top than below.
+pub fn bank(ship: &Ship, heading: DVec3, sight: DVec3, decks: f64) -> Option<DVec3> {
     let across = (sight - heading * sight.dot(heading)).try_normalize()?;
     // Dead ahead every deck sees the target; there is nothing to gain from rolling.
     if sight.angle_between(heading) < 0.12 {

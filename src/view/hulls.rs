@@ -11,6 +11,7 @@ mod yards;
 
 use super::meshes::{Builder, Bvh, Paint, Ring, regular};
 use super::noise::hash;
+use crate::sim::math::Box3;
 use crate::sim::spec::{Faction, HullVolume, ModuleKind, ShipClass, ShipSpec, spec};
 use bevy::prelude::*;
 use kit::Kit;
@@ -257,6 +258,12 @@ pub fn assemble(class: ShipClass) -> ShipModel {
         ShipClass::Petrel => decks::petrel(&mut kit),
         ShipClass::Harpy => decks::harpy(&mut kit),
         ShipClass::Tick => decks::tick(&mut kit),
+        ShipClass::Swallow => decks::swallow(&mut kit),
+        ShipClass::Sylph => decks::sylph(&mut kit),
+        ShipClass::Hornet => decks::hornet(&mut kit),
+        ShipClass::Albatross => decks::albatross(&mut kit),
+        ShipClass::Erinys => decks::erinys(&mut kit),
+        ShipClass::Beetle => decks::beetle(&mut kit),
         _ => return finish(ship, &paint, classic(class, ship, &paint)),
     }
     let mut sections = [Section::new(), Section::new(), Section::new()];
@@ -334,6 +341,7 @@ fn finish(ship: &ShipSpec, paint: &Colors, hull: ([Section; 3], Vec<Flag>)) -> S
                 );
             });
     }
+    gangways(ship, paint, &mut sections[1]);
     barbettes(ship, paint, &mut sections[1]);
     fittings(ship, paint, &mut sections);
     let [bow, middle, stern] = &sections;
@@ -344,6 +352,37 @@ fn finish(ship: &ShipSpec, paint: &Colors, hull: ([Section; 3], Vec<Flag>)) -> S
         flags,
         nozzles,
         surface,
+    }
+}
+
+/// Pressurised tubes between the parts of a hull that stand apart, with a collar on each end.
+fn gangways(ship: &ShipSpec, paint: &Colors, section: &mut Section) {
+    for tube in ship.passages.tubes() {
+        // Where a missile has to come out, the way through is behind the launcher, unseen.
+        let bulk = Box3::new(tube.center, tube.half + 1.0);
+        if ship
+            .tubes
+            .iter()
+            .any(|mount| bulk.intersect(mount.position, mount.axis).is_some())
+        {
+            continue;
+        }
+        let (center, half) = (tube.center.as_vec3(), tube.half.as_vec3());
+        let along = if half.x >= half.y && half.x >= half.z {
+            Vec3::X
+        } else if half.y >= half.z {
+            Vec3::Y
+        } else {
+            Vec3::Z
+        };
+        section
+            .hull
+            .block(center, half, 0.3, scaled(paint.main, 0.82));
+        let collar = half * (Vec3::ONE - along) * 1.16 + along * 0.3;
+        for end in [-0.72f32, 0.0, 0.72] {
+            let at = center + along * half * end;
+            section.machinery.block(at, collar, 0.1, paint.dark);
+        }
     }
 }
 
@@ -771,7 +810,7 @@ fn side_flags(x: f32, y: f32, z: f32, width: f32) -> [Flag; 2] {
 fn earth(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 3]) -> Vec<Flag> {
     let hull: Vec<_> = ship.hull.iter().map(|volume| volume.shape).collect();
     let (shield, neck, cluster, drum) = (hull[0], hull[1], hull[2], hull[3]);
-    let ends = |shape: crate::sim::math::Box3| {
+    let ends = |shape: Box3| {
         let (c, h) = (shape.center.z as f32, shape.half.z as f32);
         (c - h, c + h)
     };

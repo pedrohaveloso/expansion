@@ -2,14 +2,16 @@
 //! which a hit is certain, the farthest one possible, and where the target is right now.
 
 use super::game::{Game, Screen, step_battle};
-use super::ui::{BAD, DIM, GOOD, Style, TEXT, TRACK, WARN, column, distance, row, set_text};
+use super::ui::{
+    BAD, DIM, GOOD, SIDE_INNER, Style, TEXT, TRACK, WARN, column, distance, row, set_text,
+};
 use crate::sim::arms::{Envelope, Missile};
 use crate::sim::ordnance::{Reach, missile_reach};
 use crate::sim::spec::ModuleKind;
 use bevy::prelude::*;
 
 /// As wide as the picture of the target.
-const WIDTH: f32 = 340.0;
+const WIDTH: f32 = SIDE_INNER;
 
 #[derive(Component)]
 struct Band;
@@ -98,13 +100,13 @@ pub fn spawn_band(panel: &mut ChildSpawnerCommands, f: &Style, missile: Missile)
                 ..row(10.0)
             })
             .with_children(|line| {
-                line.spawn((Picture, f.missile(missile, 120.0)));
-                line.spawn((f.bold("", 17.0, GOOD), Line::Advice));
+                line.spawn((Picture, f.missile(missile, 92.0)));
+                line.spawn((f.bold("", 15.0, GOOD), Line::Advice));
             });
             band.spawn((
                 Node {
                     width: percent(100),
-                    height: px(9),
+                    height: px(7),
                     overflow: Overflow::clip(),
                     ..default()
                 },
@@ -115,7 +117,7 @@ pub fn spawn_band(panel: &mut ChildSpawnerCommands, f: &Style, missile: Missile)
                     block(Part::Target, TEXT, 3.0),
                 ],
             ));
-            band.spawn((f.text("", 15.0, DIM), Line::Scale));
+            band.spawn((f.text("", 14.0, DIM), Line::Scale));
         });
 }
 

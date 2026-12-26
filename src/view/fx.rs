@@ -8,7 +8,7 @@ use super::ships::{Scars, ShipView, Shipyard, add_scar};
 use super::world::{BEACON_LAYER, Palette, SpriteBatch};
 use crate::sim::arms::{Method, Missile};
 use crate::sim::damage::{Impact, Outcome, Weapon};
-use crate::sim::ship::{Core, Ship};
+use crate::sim::ship::{Core, ModuleState, Ship};
 use crate::sim::spec::{Faction, ModuleKind};
 use crate::sim::{Event, Loss, ShipId};
 use bevy::asset::RenderAssetUsages;
@@ -121,6 +121,28 @@ impl Fx {
             color,
             look,
         });
+    }
+
+    /// A part being torn off a hull.
+    pub fn burst(&mut self, pos: DVec3, vel: DVec3, size: f32) {
+        self.explosion(pos, vel, size);
+    }
+
+    /// Smoke from where a part used to be, for a while.
+    pub fn smoulder(&mut self, ship: ShipId, point: DVec3, normal: DVec3) {
+        self.leaks.push(Leak {
+            ship,
+            point,
+            normal,
+            left: 14.0,
+        });
+        self.trim_leaks();
+    }
+
+    fn trim_leaks(&mut self) {
+        if self.leaks.len() > 40 {
+            self.leaks.remove(0);
+        }
     }
 
     fn explosion(&mut self, pos: DVec3, vel: DVec3, size: f32) {
@@ -614,9 +636,7 @@ fn show_impact(
             left: 7.0,
         });
     }
-    if fx.leaks.len() > 40 {
-        fx.leaks.remove(0);
-    }
+    fx.trim_leaks();
 }
 
 fn simulate(game: Res<Game>, mut fx: ResMut<Fx>) {
@@ -696,6 +716,18 @@ fn simulate(game: Res<Game>, mut fx: ResMut<Fx>) {
                 60.0,
                 Vec3::new(0.5, 0.8, 1.0) * 9.0,
             );
+        }
+        // What is about to give out sparks now and then.
+        if !ship.destroyed && fx.roll() < dt * 5.0 {
+            let pick = (fx.roll() * ship.modules.len() as f32) as usize;
+            let part = ship.modules.get(pick);
+            if part.is_some_and(|m| m.kind.is_external() && m.state() == ModuleState::Critical) {
+                let place = ship.spec.modules[pick].shape.center;
+                let out = place.with_z(0.0).normalize_or(DVec3::Y);
+                let pos = ship.to_world(place + out * 1.5);
+                let hot = Vec3::new(1.0, 0.72, 0.35) * 8.0;
+                fx.sparks(pos, ship.vel, ship.rot * out, 7, 30.0, hot);
+            }
         }
         let burning = ship.modules.iter().any(|m| m.fire > 0.05);
         if ship.destroyed && fx.roll() < dt * 6.0 {
@@ -1001,10 +1033,10 @@ fn draw(
         }
         for ship in game.battle.ships.iter().filter(|ship| ship.is_present()) {
             let transform = game.ship_transform(ship);
-            let burn = ship.burn as f32;
             for drive in ship.spec.modules_of(ModuleKind::Drive) {
+                let burn = (ship.burn * ship.modules[drive].output()) as f32;
                 if burn <= 0.004 {
-                    break;
+                    continue;
                 }
                 let shape = ship.spec.modules[drive].shape;
                 let exit = shape.center + DVec3::Z * shape.half.z * 1.15;

@@ -9,6 +9,7 @@ pub mod math;
 pub mod mission;
 pub mod navigation;
 pub mod ordnance;
+pub mod passages;
 mod repair;
 pub mod replica;
 pub mod scenario;
@@ -351,7 +352,7 @@ impl Battle {
     /// Every ship of a side that can still fly leaves at once.
     pub fn concede(&mut self, team: u8) {
         for ship in self.ships.iter_mut().filter(|ship| ship.team == team) {
-            let drive = ship.main_power() * ship.output(ModuleKind::Drive);
+            let drive = ship.main_power() * ship.thrust();
             if ship.is_effective() && drive > 0.0 {
                 ship.withdrawn = true;
             }
@@ -668,6 +669,7 @@ pub fn first_contact(ship: &Ship, origin: DVec3, dir: DVec3) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
+    use super::ship::PdcMode;
     use super::*;
 
     fn run(battle: &mut Battle, seconds: f64) -> Verdict {
@@ -678,6 +680,102 @@ mod tests {
             }
         }
         battle.verdict()
+    }
+
+    /// Barents with everything of one kind in ruins, told to do all it can.
+    fn without(kind: Option<ModuleKind>) -> Battle {
+        let mut battle = Battle::new(5);
+        let me = battle.add_ship(ShipClass::Barents, "Nós".into(), 0, DVec3::ZERO, None);
+        let at = DVec3::NEG_Z * 1_500.0;
+        let foe = battle.add_ship(ShipClass::Atlantic, "Eles".into(), 1, at, None);
+        battle.ships[foe.0].controls.pdc_mode = PdcMode::Hold;
+        let ship = &mut battle.ships[me.0];
+        for module in &mut ship.modules {
+            if Some(module.kind) == kind {
+                module.integrity = 0.0;
+            }
+        }
+        ship.controls.target = Some(foe);
+        ship.controls.heading = DVec3::NEG_Z;
+        ship.controls.throttle = 1.0;
+        ship.controls.vented = false;
+        (ship.controls.fire_rail, ship.controls.rail_aim) = (true, Some(DVec3::NEG_Z));
+        (ship.controls.fire_torpedo, ship.controls.fire_special) = (true, true);
+        // Nobody aboard to put it back together.
+        ship.workshop = 0.0;
+        for _ in 0..(6.0 / DT) as usize {
+            battle.step();
+        }
+        battle
+    }
+
+    #[test]
+    fn whatever_is_destroyed_stops_working() {
+        let did = |kind: Option<ModuleKind>| {
+            let battle = without(kind);
+            let me = &battle.ships[0];
+            let mine = |event: &Event| match event {
+                Event::RailFired { ship, .. } => (1, *ship),
+                Event::TorpedoLaunched { ship, .. } => (2, *ship),
+                Event::SpecialFired { ship, .. } => (3, *ship),
+                _ => (0, ShipId(9)),
+            };
+            let fired = |what: i32| {
+                battle
+                    .events
+                    .iter()
+                    .any(|event| mine(event) == (what, me.id))
+            };
+            let rounds = me.spec.pdc_rounds;
+            [
+                (ModuleKind::Drive, me.vel.length() > 20.0),
+                (ModuleKind::Railgun, fired(1)),
+                (ModuleKind::Tube, fired(2)),
+                (ModuleKind::Special, fired(3)),
+                (ModuleKind::Pdc, me.pdcs.iter().any(|pdc| pdc.ammo < rounds)),
+                (ModuleKind::Quarters, me.atmosphere > 0.05),
+            ]
+        };
+        for (kind, works) in did(None) {
+            assert!(works, "{kind:?} does nothing even when it is whole");
+        }
+        for (kind, _) in did(None) {
+            let after = did(Some(kind));
+            let works = after.iter().any(|(other, works)| *other == kind && *works);
+            assert!(!works, "{kind:?} still works in ruins");
+        }
+    }
+
+    #[test]
+    fn each_lost_drive_takes_its_share_of_the_thrust() {
+        let mut battle = Battle::new(5);
+        let me = battle.add_ship(ShipClass::Barents, "Nós".into(), 0, DVec3::ZERO, None);
+        let ship = &mut battle.ships[me.0];
+        let drives: Vec<usize> = ship.spec.modules_of(ModuleKind::Drive).collect();
+        assert_eq!(drives.len(), 3);
+        let mut left = ship.thrust();
+        assert!((left - 1.0).abs() < 1e-9);
+        for drive in drives {
+            let share = ship.spec.thrust_share(drive);
+            ship.modules[drive].integrity = 0.0;
+            assert!((left - share - ship.thrust()).abs() < 1e-9);
+            left = ship.thrust();
+        }
+        assert!(left.abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_turret_knows_where_it_cannot_shoot() {
+        let mut battle = Battle::new(5);
+        let me = battle.add_ship(ShipClass::Barents, "Nós".into(), 0, DVec3::ZERO, None);
+        let ship = &mut battle.ships[me.0];
+        ship.face(DVec3::NEG_Z);
+        assert!(ship.rail_bears(DVec3::NEG_Z));
+        assert!(!ship.rail_bears(DVec3::Z), "through its own engines");
+        for mount in ship.spec.railguns.clone() {
+            ship.modules[mount.module].integrity = 0.0;
+        }
+        assert!(!ship.rail_bears(DVec3::NEG_Z));
     }
 
     #[test]

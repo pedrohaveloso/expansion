@@ -27,7 +27,7 @@ pub struct ClassMeshes {
 }
 
 /// Meshes of one section, by skin.
-type Parts = [Option<Handle<Mesh>>; 3];
+pub type Parts = [Option<Handle<Mesh>>; 3];
 
 #[derive(Resource)]
 pub struct Shipyard {
@@ -43,6 +43,23 @@ pub struct Shipyard {
     plume: Handle<Mesh>,
     flag: Handle<Mesh>,
     scar: Handle<Mesh>,
+}
+
+impl Shipyard {
+    pub fn cannon(&self, model: Cannon) -> Parts {
+        self.cannons[model as usize].clone()
+    }
+
+    pub fn special(&self, model: Special) -> Parts {
+        self.specials[model as usize].clone()
+    }
+
+    /// Panel of one radiator of a class.
+    pub fn radiator(&self, class: ShipClass, module: usize) -> Option<Handle<Mesh>> {
+        let panels = &self.classes.get(&class)?.radiators;
+        let panel = panels.iter().find(|(index, _)| *index == module);
+        panel.map(|(_, mesh)| mesh.clone())
+    }
 }
 
 #[derive(Component)]
@@ -61,9 +78,9 @@ struct SpecialView {
 }
 
 #[derive(Component)]
-struct RailView {
-    ship: ShipId,
-    gun: usize,
+pub struct RailView {
+    pub ship: ShipId,
+    pub gun: usize,
 }
 
 #[derive(Component)]
@@ -98,7 +115,7 @@ impl Wrecks {
 
 /// Anything that disappears when the hull it sits on breaks up.
 #[derive(Component)]
-struct Whole(ShipId);
+pub struct Whole(pub ShipId);
 
 /// Windows and lamps, dark on a dead ship.
 #[derive(Component)]
@@ -430,7 +447,7 @@ pub fn spawn_display(
 }
 
 /// Head whose barrel (-Z) follows `aim` while its base (+Y) stays near the mount axis.
-fn turret_transform(position: Vec3, axis: Vec3, aim: Vec3) -> Transform {
+pub fn turret_transform(position: Vec3, axis: Vec3, aim: Vec3) -> Transform {
     let up = if aim.dot(axis).abs() > 0.995 {
         axis.any_orthonormal_vector()
     } else {
@@ -683,8 +700,14 @@ fn aim_turrets(
         let mount = ship.spec.railguns[view.gun];
         let side = Vec3::Y * mount.position.y.signum() as f32;
         let aim = ship.railguns[view.gun].aim.as_vec3();
-        *transform = turret_transform(mount.position.as_vec3(), side, aim)
+        let mut seat = turret_transform(mount.position.as_vec3(), side, aim)
             .with_scale(Vec3::splat(mount.scale as f32));
+        if ship.modules[mount.module].integrity <= 0.0 {
+            // Off its bearings: down at the muzzle and leaning to one side.
+            seat.rotate_local_x(-0.16);
+            seat.rotate_local_z(if view.gun % 2 == 0 { 0.2 } else { -0.2 });
+        }
+        *transform = seat;
         visibility.set_if_neq(shown(!ship.destroyed));
     }
 }
@@ -737,7 +760,10 @@ fn update_plumes(
     let flicker = 1.0 + 0.04 * (time.elapsed_secs() * 47.0).sin();
     for (view, mut transform, mut visibility) in &mut plumes {
         let ship = game.battle.ship(view.ship);
-        let burn = ship.burn as f32;
+        // A drive that no longer works gives no flame, whatever the others are doing.
+        let drive = ship.spec.modules_of(ModuleKind::Drive).nth(view.nozzle);
+        let output = drive.map_or(0.0, |drive| ship.modules[drive].output());
+        let burn = (ship.burn * output) as f32;
         let wanted = if burn > 0.004 {
             Visibility::Inherited
         } else {

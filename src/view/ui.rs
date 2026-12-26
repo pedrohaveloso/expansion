@@ -18,7 +18,7 @@ use bevy::ui_widgets::Button;
 pub const TEXT: Color = Color::srgb(0.93, 0.95, 0.97);
 pub const DIM: Color = Color::srgb(0.66, 0.71, 0.76);
 /// Plate behind the readings of the battle.
-pub const PLATE: Color = Color::srgba(0.022, 0.030, 0.042, 0.88);
+pub const PLATE: Color = Color::srgba(0.022, 0.030, 0.042, 0.86);
 /// Hollow of a gauge, and thin marks on a plate.
 pub const TRACK: Color = Color::srgba(1.0, 1.0, 1.0, 0.13);
 pub const GOOD: Color = Color::srgb(0.42, 0.84, 0.60);
@@ -79,6 +79,7 @@ pub struct Style {
     flags: [Handle<Image>; 3],
     places: Vec<Handle<Image>>,
     ships: Vec<Handle<Image>>,
+    crops: Vec<Rect>,
     missiles: Vec<Handle<Image>>,
     rails: Vec<Handle<Image>>,
     cannons: Vec<Handle<Image>>,
@@ -123,6 +124,7 @@ pub fn load_style(
         ),
         flags: palette.flags.clone(),
         places: hang(views),
+        crops: super::portraits::crops(&ships),
         ships: hang(ships),
         missiles: hang(gear.missiles),
         rails: hang(gear.rails),
@@ -192,6 +194,11 @@ impl Style {
     /// Card of a class, over nothing.
     pub fn ship(&self, class: ShipClass) -> Handle<Image> {
         self.ships[class as usize].clone()
+    }
+
+    /// Part of the card of a class that its ship takes up.
+    pub fn crop(&self, class: ShipClass) -> Rect {
+        self.crops[class as usize]
     }
 
     pub fn missile(&self, model: Missile, width: f32) -> (ImageNode, Node) {
@@ -287,6 +294,12 @@ impl Style {
 }
 
 /// Picture of a given size.
+/// Panels of the battle stand in two columns of one width, this far from the edges.
+pub const SIDE: f32 = 320.0;
+pub const SIDE_PAD: f32 = 12.0;
+pub const SIDE_INNER: f32 = SIDE - 2.0 * SIDE_PAD;
+pub const RIM: f32 = 20.0;
+
 pub fn photo(image: Handle<Image>, width: f32, height: f32) -> (ImageNode, Node) {
     (
         ImageNode::new(image),

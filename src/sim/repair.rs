@@ -137,7 +137,7 @@ impl Ship {
         }
     }
 
-    /// Moves everyone who has somewhere to be, along the spine and then across.
+    /// Moves everyone who has somewhere to be, through the passages of the ship.
     pub(super) fn walk(&mut self, dt: f64) {
         let load = self.acc.length() / G;
         // Above a few g nobody walks: they climb, and then they hold on.
@@ -153,16 +153,7 @@ impl Ship {
                 None => self.spec.crew[index].position,
             };
             let from = member.position;
-            let along = goal.z - from.z;
-            let aside = DVec3::new(from.x, from.y, 0.0).length();
-            let next = if along.abs() > 2.5 && aside > 2.0 {
-                // To the passage in the middle of the ship first.
-                DVec3::new(0.0, 0.0, from.z)
-            } else if along.abs() > 0.5 {
-                DVec3::new(from.x, from.y, goal.z)
-            } else {
-                goal
-            };
+            let next = self.spec.passages.waypoint(from, goal);
             let hurt = if member.health == Health::Wounded {
                 0.5
             } else {

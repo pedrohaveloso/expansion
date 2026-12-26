@@ -3,7 +3,7 @@
 
 use super::arms::{Belt, Method, Missile, Slug};
 use super::damage::Weapon;
-use super::hangar::{Berth, Sortie};
+use super::hangar::{Berth, MOST_CRAFT, Sortie};
 use super::math::{G, Rng, look_rotation};
 use super::mission::Fate;
 use super::spec::{ModuleKind, Role, ShipSpec};
@@ -209,6 +209,8 @@ pub struct Controls {
     pub special_aim: Option<DVec3>,
     /// Orders for the two flights of a carrier.
     pub flights: [Sortie; 2],
+    /// Craft with orders of their own, by their place aboard.
+    pub solo: [Option<Sortie>; MOST_CRAFT],
 }
 
 impl Default for Controls {
@@ -223,7 +225,7 @@ impl Default for Controls {
             rail_aim: None,
             fire_rail: false,
             fire_torpedo: false,
-            pdc_mode: PdcMode::Defend,
+            pdc_mode: PdcMode::Free,
             pdc_aim: None,
             drop_decoy: false,
             radiators_out: true,
@@ -237,6 +239,7 @@ impl Default for Controls {
             fire_special: false,
             special_aim: None,
             flights: [Sortie::Hold; 2],
+            solo: [None; MOST_CRAFT],
         }
     }
 }
@@ -480,6 +483,18 @@ impl Ship {
         self.gadgets.iter().map(|gadget| gadget.rounds).sum()
     }
 
+    /// Whether some working railgun can point that way without the hull turning. A gun fixed
+    /// to the keel always can: the ship turns with it.
+    pub fn rail_bears(&self, dir: DVec3) -> bool {
+        let local = self.rot.inverse() * dir;
+        !self.spec.has_turrets()
+            || self.spec.railguns.iter().any(|mount| {
+                self.modules[mount.module].output() > 0.0
+                    && super::ordnance::within_arc(mount, local)
+                    && !self.spec.is_in_the_way(mount, local)
+            })
+    }
+
     /// Whether the special weapon could do something.
     pub fn has_special(&self) -> bool {
         let Some(weapon) = self.spec.arms.special else {
@@ -536,6 +551,24 @@ impl Ship {
             count += 1.0;
         }
         if count > 0.0 { sum / count } else { 0.0 }
+    }
+
+    /// How well the air is kept breathable. Whoever flies a small craft lives in a suit.
+    fn life_support(&self) -> f64 {
+        let mut plants = self.spec.modules_of(ModuleKind::Quarters);
+        if plants.next().is_some() {
+            self.output(ModuleKind::Quarters)
+        } else {
+            1.0
+        }
+    }
+
+    /// Share of the drives still pushing. A lost one takes its own part of the thrust away.
+    pub fn thrust(&self) -> f64 {
+        self.spec
+            .modules_of(ModuleKind::Drive)
+            .map(|index| self.spec.thrust_share(index) * self.modules[index].output())
+            .sum()
     }
 
     /// Electrical power available to weapons and thrusters.
@@ -620,7 +653,7 @@ impl Ship {
         let tubes = self.output(ModuleKind::Tube) > 0.0
             && self.output(ModuleKind::Magazine) > 0.0
             && self.torpedoes.total() > 0;
-        let wing = self.spec.wing.is_some() && self.output(ModuleKind::Hangar) > 0.0;
+        let wing = self.spec.wing > 0 && self.output(ModuleKind::Hangar) > 0.0;
         let toothless = !(guns || tubes || wing || self.spec.is_civilian());
         toothless || self.alive_crew() * 3 < self.crew.len()
     }
@@ -729,7 +762,9 @@ impl Ship {
         if load > BEARABLE {
             self.strain += (load - BEARABLE) * 0.0068 * dt;
         } else {
-            self.strain -= (BEARABLE - load) * 0.008 * dt;
+            // Suits keep people alive; it takes working life support to get their breath back.
+            let relief = 0.25 + 0.75 * self.life_support();
+            self.strain -= (BEARABLE - load) * 0.008 * relief * dt;
         }
         self.strain = self.strain.clamp(0.0, 1.3);
         if self.strain > 1.0 && rng.chance((self.strain - 1.0) * 0.5 * dt) {
@@ -813,7 +848,7 @@ impl Ship {
     fn step_thrust(&mut self, dt: f64) {
         let steer = self.can_steer();
         let limit = self.spec.thrust_g(self.controls.throttle);
-        let drive = self.output(ModuleKind::Drive) * self.main_power();
+        let drive = self.thrust() * self.main_power();
         let mut main = if steer && self.delta_v > 0.0 {
             limit * G * drive
         } else {
@@ -864,7 +899,11 @@ impl Ship {
     }
 
     fn step_atmosphere(&mut self, dt: f64) {
-        let goal = if self.controls.vented { 0.0 } else { 1.0 };
+        let goal = if self.controls.vented {
+            0.0
+        } else {
+            self.life_support()
+        };
         let rate = if self.controls.vented { 0.2 } else { 0.05 };
         self.atmosphere += (goal - self.atmosphere).clamp(-rate * dt, rate * dt);
     }

@@ -358,6 +358,8 @@ mod tests {
             controls.repair_first = Some(60_000);
             (controls.slug, controls.missile) = (250, 250);
             controls.flights = [Sortie::Strike(ShipId(900)), Sortie::Escort(ShipId(0))];
+            controls.solo[0] = Some(Sortie::Strike(ShipId(900)));
+            controls.solo[1] = Some(Sortie::Escort(ShipId(0)));
         });
         let ship = &table.original.ships[1];
         assert!(ship.pos.is_finite() && ship.rot.is_finite());
@@ -366,6 +368,7 @@ mod tests {
         // An order about a ship that exists goes through.
         let flights = [Sortie::Hold, Sortie::Escort(ShipId(0))];
         assert_eq!(ship.controls.flights, flights);
+        assert_eq!(ship.controls.solo[..2], flights.map(Some));
     }
 
     /// A battle, its copy and somebody following it from the second ship.
@@ -496,6 +499,7 @@ mod tests {
                 berth: Some(Berth {
                     carrier,
                     flight: 0,
+                    place: 0,
                     docked: true,
                     turnaround: 0.0,
                 }),

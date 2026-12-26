@@ -28,7 +28,55 @@ pub struct Beam {
     pub drift: [DVec3; 2],
 }
 
+/// Where a special weapon has to point to hit its target, and whether it could.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Firing {
+    pub dir: DVec3,
+    /// Seconds the round takes to arrive; light takes none.
+    pub flight: f64,
+    pub within: bool,
+    pub reach: f64,
+    /// Some working mount can turn that way.
+    pub bears: bool,
+}
+
 impl Battle {
+    /// Aim of the special weapon at the target of a ship. Mines are not aimed.
+    pub fn special_solution(&self, id: ShipId) -> Option<Firing> {
+        let ship = self.ship(id);
+        let weapon = ship.spec.arms.special?.spec();
+        let prey = self.ships.get(ship.controls.target?.0)?;
+        if prey.team == ship.team || prey.destroyed || !prey.is_present() {
+            return None;
+        }
+        let offset = prey.part_position(ship.controls.aim_part) - ship.pos;
+        let (dir, flight) = match weapon.method {
+            Method::Mines(_) => return None,
+            Method::Laser => (offset.try_normalize()?, 0.0),
+            Method::Howitzer | Method::Rockets => {
+                lead_direction(offset, prey.vel - ship.vel, prey.acc, weapon.speed)?
+            }
+        };
+        // Each mount looks from where it stands, so part of the hull may hide the target from
+        // one and not from the other.
+        let point = ship.pos + dir * offset.length();
+        let bears = ship.spec.specials.iter().any(|mount| {
+            let way = ship.to_local(point) - mount.position;
+            let local = way.normalize_or(DVec3::NEG_Z);
+            ship.modules[mount.module].output() > 0.0
+                && within_arc(mount, local)
+                && !ship.spec.is_in_the_way(mount, local)
+        });
+        let reach = weapon.range + prey.spec.radius;
+        Some(Firing {
+            dir,
+            flight,
+            within: offset.length() <= reach,
+            reach: weapon.range,
+            bears,
+        })
+    }
+
     pub(super) fn step_special(&mut self, index: usize) {
         let ship = &self.ships[index];
         let Some(weapon) = ship.spec.arms.special else {
@@ -362,6 +410,8 @@ impl Battle {
 
 #[cfg(test)]
 mod tests {
+    use super::super::math::look_rotation;
+    use super::super::navigation::bank;
     use super::super::spec::ShipClass;
     use super::*;
 
@@ -415,6 +465,62 @@ mod tests {
         run(&mut battle, 4.0);
         assert!(battle.tallies[me.0].torpedoes_stopped >= 2);
         assert!(battle.ships[me.0].heat > cold + 0.03);
+    }
+
+    #[test]
+    fn rolling_is_enough_to_point_any_special_weapon_ahead() {
+        let mut blind = Vec::new();
+        for class in ShipClass::EVERY {
+            let (mut battle, me, foe) = armed(class, ShipClass::Adriatic, 2_500.0);
+            if class.is_craft() || battle.special_solution(me).is_none() {
+                continue;
+            }
+            for off in [0.0f64, 15.0, 30.0, 45.0, 60.0] {
+                for around in 0..8 {
+                    let around = f64::from(around) * std::f64::consts::FRAC_PI_4;
+                    let (out, ahead) = off.to_radians().sin_cos();
+                    let sight = DVec3::new(out * around.cos(), out * around.sin(), -ahead);
+                    battle.ships[foe.0].pos = sight * 2_500.0;
+                    let ship = &mut battle.ships[me.0];
+                    ship.face(DVec3::NEG_Z);
+                    let heading = DVec3::NEG_Z;
+                    let decks = ship.spec.special_decks();
+                    if let Some(up) = bank(ship, heading, sight, decks) {
+                        ship.rot = look_rotation(heading, up);
+                    }
+                    if !battle
+                        .special_solution(me)
+                        .is_some_and(|firing| firing.bears)
+                    {
+                        blind.push(format!("{class:?} {off}°"));
+                    }
+                }
+            }
+        }
+        blind.dedup();
+        assert!(blind.is_empty(), "cannot fire: {blind:?}");
+    }
+
+    #[test]
+    fn the_aim_of_a_howitzer_leads_the_target_and_knows_its_limits() {
+        let (mut battle, me, foe) = armed(ShipClass::Austral, ShipClass::Adriatic, 5_000.0);
+        battle.ships[foe.0].vel = DVec3::X * 300.0;
+        let firing = battle.special_solution(me).expect("a target in front");
+        assert!(firing.within && firing.bears && firing.flight > 1.0);
+        assert!(firing.dir.x > 0.05, "no lead: {}", firing.dir);
+        // The same line, given by hand, is where the gun would point by itself.
+        let weapon = battle.ship(me).spec.arms.special.expect("armed").spec();
+        let met = firing.dir * weapon.speed * firing.flight;
+        let there = battle.ship(foe).pos + battle.ship(foe).vel * firing.flight;
+        assert!(met.distance(there) < 30.0);
+        battle.ships[foe.0].pos = DVec3::NEG_Z * 40_000.0;
+        assert!(!battle.special_solution(me).expect("still aimed").within);
+        for mount in battle.ship(me).spec.specials.clone() {
+            battle.ships[me.0].modules[mount.module].integrity = 0.0;
+        }
+        assert!(!battle.special_solution(me).expect("still aimed").bears);
+        battle.ships[me.0].controls.target = None;
+        assert_eq!(battle.special_solution(me), None);
     }
 
     #[test]

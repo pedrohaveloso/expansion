@@ -10,9 +10,11 @@ use super::meshes::Builder;
 use super::textures::unpack;
 use super::ui::Style;
 use crate::sim::arms::{Belt, Cannon, Missile, Rail, Slug, Special};
+use crate::sim::spec::ShipClass;
+#[cfg(test)]
+use crate::sim::spec::spec;
 #[cfg(test)]
 use crate::sim::spec::{ModuleKind, Mount, ShipSpec};
-use crate::sim::spec::{ShipClass, spec};
 use bevy::asset::RenderAssetUsages;
 use bevy::math::Affine3A;
 #[cfg(test)]
@@ -25,6 +27,7 @@ pub const CARD: UVec2 = UVec2::new(300, 120);
 
 /// Share of a card a ship fills from end to end. Large ships look larger, but a corvette
 /// ten times shorter than a battleship still has to be recognised.
+#[cfg(test)]
 fn share(class: ShipClass) -> f32 {
     static LONGEST: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
     let longest = LONGEST.get_or_init(|| {
@@ -367,15 +370,41 @@ pub fn cards() -> Vec<Image> {
     cards
 }
 
-/// Picture of a ship on its own, closer the smaller the ship is: away from the tree there is
-/// nothing to compare its size with.
-pub fn close_up(f: &Style, class: ShipClass, width: f32) -> impl Bundle + use<> {
+/// Part of each card its ship takes up, in the proportions of a card. Away from the tree
+/// there is nothing to compare its size with, so a ship may fill the whole picture.
+pub fn crops(cards: &[Image]) -> Vec<Rect> {
+    let mut crops = Vec::new();
+    for card in cards {
+        let (mut low, mut high) = (CARD, UVec2::ZERO);
+        let texels = card.data.as_deref().unwrap_or_default().as_chunks::<4>().0;
+        for (at, texel) in texels.iter().enumerate() {
+            if texel[3] > 0 {
+                let at = UVec2::new(at as u32 % CARD.x, at as u32 / CARD.x);
+                (low, high) = (low.min(at), high.max(at + 1));
+            }
+        }
+        let whole = CARD.as_vec2();
+        let (low, high) = if low.cmplt(high).all() {
+            (low.as_vec2(), high.as_vec2())
+        } else {
+            (Vec2::ZERO, whole)
+        };
+        // A little air around it, and never past the edge of the card.
+        let share = ((high - low) * 1.08 / whole).max_element().min(1.0);
+        let half = whole * share / 2.0;
+        let center = low.midpoint(high).clamp(half, whole - half);
+        crops.push(Rect::from_center_half_size(center, half));
+    }
+    crops
+}
+
+/// Picture of a ship on its own, as large as it goes.
+pub fn close_up(f: &Style, class: ShipClass, width: f32) -> (ImageNode, Node) {
     let size = CARD.as_vec2();
-    let zoom = (0.86 / share(class)).clamp(1.0, 4.0);
     (
         ImageNode {
             image: f.ship(class),
-            rect: Some(Rect::from_center_size(size / 2.0, size / zoom)),
+            rect: Some(f.crop(class)),
             ..default()
         },
         Node {
@@ -433,6 +462,23 @@ mod tests {
             .try_into_dynamic()
             .expect("picture");
         sheet.save("assets/portraits.png").expect("saved");
+    }
+
+    #[test]
+    fn a_close_up_never_cuts_the_ship() {
+        let cards = cards();
+        for ((card, crop), class) in cards.iter().zip(crops(&cards)).zip(ShipClass::EVERY) {
+            let shape = crop.size() / CARD.as_vec2();
+            assert!((shape.x - shape.y).abs() < 1e-3, "{class:?} is stretched");
+            let texels = card.data.as_deref().expect("texels").as_chunks::<4>().0;
+            for (at, texel) in texels.iter().enumerate() {
+                let at = UVec2::new(at as u32 % CARD.x, at as u32 / CARD.x).as_vec2() + 0.5;
+                assert!(
+                    texel[3] == 0 || crop.contains(at),
+                    "{class:?} is cut at {at}"
+                );
+            }
+        }
     }
 
     #[test]

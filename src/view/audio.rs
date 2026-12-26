@@ -90,6 +90,11 @@ struct Cues {
     ping: f32,
     warning: f32,
     alarm: f32,
+    /// Explosions and heavy blows, so that a salvo does not become a wall of noise.
+    boom: f32,
+    slam: f32,
+    /// Missiles were already on their way a moment ago.
+    hunted: bool,
     /// Advances with every sound, to pick another take.
     dice: i32,
 }
@@ -397,6 +402,8 @@ fn play_events(
     cues.ping -= dt;
     cues.warning -= dt;
     cues.alarm -= dt;
+    cues.boom -= dt;
+    cues.slam -= dt;
     if game.paused {
         return;
     }
@@ -423,6 +430,7 @@ fn play_events(
     };
     let effects = &sounds.effects;
     let mut news = false;
+    let (mut blow, mut blast) = (0.0f32, 0.0f32);
     for event in game
         .events
         .iter()
@@ -445,9 +453,9 @@ fn play_events(
             Event::CraftLaunched { .. } => play(&effects.catapult, 0.55),
             Event::CraftLanded { .. } => play(&effects.clamps, 0.5),
             Event::Impact { impact, .. } => match impact.weapon {
-                Weapon::Slug => play(&effects.slam, 0.85),
-                Weapon::Torpedo => play(&effects.slam, 1.0),
-                Weapon::Shell => play(&effects.slam, 0.55),
+                Weapon::Slug => blow = blow.max(0.85),
+                Weapon::Torpedo => blow = blow.max(1.0),
+                Weapon::Shell => blow = blow.max(0.55),
                 Weapon::Laser => {}
                 Weapon::Pdc | Weapon::Fragment | Weapon::Rocket => {
                     if cues.ping <= 0.0 {
@@ -457,11 +465,11 @@ fn play_events(
                 }
             },
             Event::Detonation { pos, .. } if pos.distance(game.me().pos) < 400.0 => {
-                play(&effects.boom, 0.7);
+                blast = blast.max(0.6);
             }
-            Event::ShipDestroyed { .. } => play(&effects.boom, 1.0),
+            Event::ShipDestroyed { .. } => blast = 1.0,
             Event::Collision { speed, .. } => {
-                play(&effects.slam, (*speed as f32 / 60.0).clamp(0.3, 1.0));
+                blow = blow.max((*speed as f32 / 60.0).clamp(0.3, 1.0));
             }
             Event::Reinforcements { .. } | Event::Wave { .. } => news = true,
             Event::RockHit { .. }
@@ -477,6 +485,14 @@ fn play_events(
             | Event::CoreEjected { .. } => {}
         }
     }
+    if blow > 0.0 && cues.slam <= 0.0 {
+        play(&effects.slam, blow);
+        cues.slam = 0.16;
+    }
+    if blast > 0.0 && cues.boom <= 0.0 {
+        play(&effects.boom, blast);
+        cues.boom = 0.4;
+    }
     if news {
         start(&sounds.warning, 0.5, 1.0);
     }
@@ -488,12 +504,27 @@ fn play_events(
         start(&sounds.alarm, 0.6, 1.0);
         cues.alarm = 1.0;
     }
-    if let Some((_, impact)) = game.battle.inbound(game.player).first()
-        && cues.warning <= 0.0
-    {
-        start(&sounds.warning, 0.45, 1.0);
-        // Beeps close up as the torpedo does.
-        cues.warning = (*impact as f32 * 0.16).clamp(0.45, 2.4);
+    let threats = game.battle.inbound(game.player);
+    let first = threats.first().map(|(_, impact)| *impact as f32);
+    if let Some(volume) = cues.warn(first) {
+        start(&sounds.warning, volume, 1.0);
+    }
+}
+
+impl Cues {
+    /// Whether to warn about missiles now, and how loud: once when a salvo appears, however
+    /// many are in it, and then now and again until it is over. The screen has the count.
+    fn warn(&mut self, impact: Option<f32>) -> Option<f32> {
+        let Some(impact) = impact else {
+            self.hunted = false;
+            return None;
+        };
+        let fresh = !std::mem::replace(&mut self.hunted, true);
+        if self.warning > 0.0 {
+            return None;
+        }
+        self.warning = (impact * 0.3).clamp(2.0, 6.0);
+        Some(if fresh { 0.4 } else { 0.22 })
     }
 }
 
@@ -515,7 +546,7 @@ fn mix_loops(
             }
             Loop::Thruster => {
                 let slide = me.controls.strafe.length() + me.torque.length();
-                (slide as f32).min(1.0) * 0.26
+                (slide as f32).min(1.0) * 0.08
             }
             Loop::Pdc => {
                 let firing = me.pdcs.iter().filter(|pdc| pdc.firing).count();
@@ -537,6 +568,22 @@ fn mix_loops(
 mod tests {
     use super::*;
     use bevy::audio::Decodable;
+
+    #[test]
+    fn a_swarm_of_missiles_does_not_become_a_swarm_of_beeps() {
+        let mut cues = Cues::default();
+        let mut beeps = 0;
+        // For fifteen seconds there is always one more about to hit.
+        for _ in 0..150 {
+            cues.warning -= 0.1;
+            beeps += usize::from(cues.warn(Some(1.5)).is_some());
+        }
+        assert!((3..=8).contains(&beeps), "{beeps}");
+        // Quiet once they are gone, and loud again for the next salvo.
+        assert_eq!(cues.warn(None), None);
+        cues.warning = 0.0;
+        assert_eq!(cues.warn(Some(9.0)), Some(0.4));
+    }
 
     #[test]
     fn wav_header_matches_its_payload() {

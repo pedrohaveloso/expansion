@@ -699,3 +699,316 @@ pub(super) fn tick(y: &mut Kit) {
     y.flag(1.9, 0.0, -2.2, 0.8);
     y.outfit(1.0);
 }
+
+pub(super) fn swallow(y: &mut Kit) {
+    let p = y.p;
+    y.skin(
+        O,
+        OCT,
+        &[
+            [-6.4, 0.5, 0.45],
+            [-5.4, 1.0, 0.9],
+            [-3.0, 1.3, 1.2],
+            [2.0, 1.3, 1.2],
+            [4.8, 1.0, 0.95],
+        ],
+    );
+    y.band(O, OCT, [-2.6, 1.32, 1.22], p.accent);
+    y.visor(v(0.0, 1.0, -4.3), v(0.5, 0.16, 0.7));
+    // Bent wings: up from the root, then level, then back.
+    y.plates(
+        &[
+            v(1.0, 0.1, -2.4),
+            v(2.9, 0.9, -1.2),
+            v(2.9, 0.9, 1.0),
+            v(1.0, 0.1, 2.2),
+        ],
+        0.24,
+        p.main,
+    );
+    y.plates(
+        &[
+            v(2.9, 0.9, -1.2),
+            v(5.9, 0.5, 2.0),
+            v(5.7, 0.5, 2.9),
+            v(2.9, 0.9, 1.0),
+        ],
+        0.18,
+        p.second,
+    );
+    for side in SIDES {
+        // Forked tail, one long feather on each side of the engine.
+        y.plate(
+            &[
+                v(side * 0.7, 0.5, 3.4),
+                v(side * 1.2, 0.9, 3.4),
+                v(side * 2.6, 1.8, 8.0),
+                v(side * 2.2, 1.7, 8.2),
+            ],
+            0.16,
+            p.accent,
+        );
+        y.beam(
+            v(side * 1.0, -0.4, -1.4),
+            v(side * 2.0, -0.6, -1.4),
+            Vec2::new(0.14, 0.7),
+            p.dark,
+        );
+    }
+    y.lamps(5.8, 0.5, 2.4);
+    y.flag(1.32, 0.2, 0.4, 0.8);
+    y.outfit(1.0);
+}
+
+pub(super) fn sylph(y: &mut Kit) {
+    let p = y.p;
+    y.skin(
+        O,
+        EDGE,
+        &[
+            [-7.6, 0.08, 0.08],
+            [-5.2, 0.7, 0.6],
+            [-2.0, 1.2, 1.05],
+            [2.4, 1.2, 1.05],
+            [5.0, 0.9, 0.85],
+        ],
+    );
+    y.visor(v(0.0, 0.78, -4.2), v(0.3, 0.12, 0.9));
+    // The wing is a ring; the hull hangs in the middle of it by four blades.
+    y.hoop(O, [0.4, 2.6], [3.0, 3.24], 28, p.main);
+    y.hoop(O, [0.1, 0.4], [3.02, 3.2], 28, p.accent);
+    for (x, u) in CORNERS {
+        y.plate(
+            &[
+                v(x * 0.7, u * 0.6, -0.4),
+                v(x * 0.7, u * 0.6, 2.8),
+                v(x * 2.2, u * 2.1, 2.4),
+                v(x * 2.2, u * 2.1, 0.8),
+            ],
+            0.14,
+            p.second,
+        );
+    }
+    for side in SIDES {
+        y.beam(
+            v(side * 1.0, 0.0, -1.5),
+            v(side * 2.2, 0.0, -1.5),
+            Vec2::new(0.1, 0.8),
+            p.dark,
+        );
+    }
+    y.lamps(3.3, 0.0, 1.4);
+    y.flag(1.12, 0.3, -0.8, 0.6);
+    y.outfit(1.0);
+}
+
+pub(super) fn hornet(y: &mut Kit) {
+    let p = y.p;
+    // Two pressure tanks nobody missed, joined at a waist.
+    y.skin(
+        O,
+        Form::Round(12),
+        &[
+            [-6.2, 0.6, 0.6],
+            [-5.4, 1.5, 1.4],
+            [-3.6, 1.9, 1.8],
+            [-1.8, 1.5, 1.4],
+            [-1.2, 0.8, 0.8],
+        ],
+    );
+    for (ring, z) in [-0.6f32, 0.6, 1.8, 3.0].into_iter().enumerate() {
+        let wide = 1.5 - (ring as f32 - 0.8).abs() * 0.16;
+        let tone = if ring % 2 == 0 { p.accent } else { p.dark };
+        y.skin(
+            O,
+            Form::Round(12),
+            &[
+                [z - 0.6, wide * 0.9, wide * 0.9],
+                [z, wide, wide],
+                [z + 0.62, wide * 0.92, wide * 0.92],
+            ],
+        );
+        y.hoop(
+            O,
+            [z - 0.18, z + 0.22],
+            [wide * 0.96, wide + 0.05],
+            20,
+            tone,
+        );
+    }
+    y.visor(v(0.0, 1.0, -5.5), v(0.9, 0.3, 0.3));
+    for side in SIDES {
+        y.beam(
+            v(side * 1.6, -0.3, -3.6),
+            v(side * 2.4, -0.4, -3.8),
+            Vec2::new(0.24, 0.6),
+            p.metal,
+        );
+        // Short wings cut out of a tank lid.
+        let tone = y.patch();
+        y.plate(
+            &[
+                v(side * 0.9, 0.9, -0.8),
+                v(side * 3.4, 2.2, 0.8),
+                v(side * 3.0, 2.0, 2.4),
+                v(side * 0.9, 0.9, 1.0),
+            ],
+            0.16,
+            tone,
+        );
+    }
+    y.lamps(3.4, 2.2, 1.4);
+    y.flag(1.86, 0.0, -3.4, 0.7);
+    y.outfit(1.0);
+}
+
+pub(super) fn albatross(y: &mut Kit) {
+    let p = y.p;
+    shield(y, O, Form::Box(0.4), [-10.2, -9.0], 2.5, 2.1);
+    drum(y, O, [-9.0, -2.6], 1.8, 1.7);
+    drum(y, O, [-2.6, 6.6], 2.0, 1.8);
+    y.visor(v(0.0, 1.8, -7.4), v(0.9, 0.18, 0.7));
+    // One long plank from tip to tip, with a brace under each half.
+    y.plates(
+        &[
+            v(1.6, 0.9, -2.6),
+            v(7.4, 1.2, -1.0),
+            v(7.4, 1.2, 0.9),
+            v(1.6, 0.9, 2.4),
+        ],
+        0.34,
+        p.main,
+    );
+    y.plates(
+        &[
+            v(6.2, 1.42, -1.1),
+            v(7.4, 1.46, -0.9),
+            v(7.4, 1.46, 0.8),
+            v(6.2, 1.42, 1.0),
+        ],
+        0.1,
+        p.accent,
+    );
+    for side in SIDES {
+        y.beam(
+            v(side * 1.6, -1.0, 0.0),
+            v(side * 4.8, 0.95, 0.0),
+            Vec2::new(0.22, 0.7),
+            p.metal,
+        );
+        for z in [-5.6f32, -2.6] {
+            y.beam(
+                v(side * 1.4, -0.6, z),
+                v(side * 3.2, -0.9, z),
+                Vec2::new(0.24, 0.5),
+                p.second,
+            );
+        }
+    }
+    y.block(v(0.0, 2.2, 5.0), v(0.3, 1.0, 1.6), p.second);
+    y.lamps(7.5, 1.2, 0.0);
+    y.flag(2.02, 0.3, 0.6, 1.3);
+    y.outfit(1.4);
+}
+
+pub(super) fn erinys(y: &mut Kit) {
+    let p = y.p;
+    y.skin(
+        O,
+        EDGE,
+        &[
+            [-12.0, 0.1, 0.1],
+            [-8.6, 1.0, 0.8],
+            [-3.0, 1.8, 1.35],
+            [4.0, 1.9, 1.45],
+            [8.0, 1.5, 1.2],
+        ],
+    );
+    chines(
+        y,
+        &[(-5.0, 1.6), (0.0, 2.0), (4.0, 2.1), (7.4, 1.8)],
+        1.0,
+        0.9,
+    );
+    y.visor(v(0.0, 1.06, -6.0), v(0.36, 0.14, 1.3));
+    // Cradle on the back: the two lances ride in the open.
+    for z in [-7.0f32, -4.2, -1.4] {
+        y.beam(
+            v(-1.8, 1.35, z),
+            v(1.8, 1.35, z),
+            Vec2::new(0.16, 0.4),
+            p.accent,
+        );
+    }
+    y.plates(
+        &[
+            v(1.4, -0.3, 2.0),
+            v(5.2, -1.4, 7.4),
+            v(5.0, -1.4, 8.6),
+            v(1.4, -0.3, 6.6),
+        ],
+        0.22,
+        p.main,
+    );
+    fin(y, 0.0, [3.0, 7.4], 1.3, [6.8, 8.6], 3.8, p.second);
+    y.lamps(5.2, -1.4, 8.0);
+    y.flag(1.7, 0.4, 2.4, 0.9);
+    y.outfit(1.4);
+}
+
+pub(super) fn beetle(y: &mut Kit) {
+    let p = y.p;
+    // Head with two lamps, and a back of old plate split down the middle.
+    y.skin(
+        O,
+        Form::Box(0.4),
+        &[[-8.9, 1.1, 0.9], [-8.2, 1.7, 1.4], [-5.8, 1.8, 1.5]],
+    );
+    y.visor(v(0.0, 0.8, -8.8), v(1.0, 0.24, 0.3));
+    y.block(v(0.0, 0.1, 0.6), v(1.7, 1.1, 6.2), p.dark);
+    for side in SIDES {
+        for (index, z) in [-4.6f32, -1.6, 1.4, 4.2].into_iter().enumerate() {
+            let tone = y.patch();
+            let grown = [0.82f32, 1.0, 1.0, 0.84][index];
+            y.plate(
+                &[
+                    v(side * 0.12, 2.3 * grown, z - 1.5),
+                    v(side * 2.0 * grown, 1.9 * grown, z - 1.5),
+                    v(side * 2.0 * grown, 1.9 * grown, z + 1.6),
+                    v(side * 0.12, 2.3 * grown, z + 1.6),
+                ],
+                0.4,
+                tone,
+            );
+            y.plate(
+                &[
+                    v(side * 2.0 * grown, 1.9 * grown, z - 1.5),
+                    v(side * 3.1 * grown, 0.2, z - 1.5),
+                    v(side * 3.1 * grown, 0.2, z + 1.6),
+                    v(side * 2.0 * grown, 1.9 * grown, z + 1.6),
+                ],
+                0.4,
+                scaled(tone, 0.88),
+            );
+        }
+        // Mandibles that used to hold a drill, and legs that hold the missiles.
+        y.beam(
+            v(side * 1.4, -0.7, -8.4),
+            v(side * 0.7, -0.9, -10.6),
+            Vec2::new(0.3, 0.34),
+            p.accent,
+        );
+        for z in [-5.8f32, -3.4] {
+            y.beam(
+                v(side * 1.4, -0.8, z),
+                v(side * 1.6, -1.6, z),
+                Vec2::new(0.3, 0.3),
+                p.metal,
+            );
+        }
+    }
+    y.pipe(v(0.0, 2.6, -5.8), v(0.0, 2.6, 5.4), 0.16, p.accent);
+    y.lamps(3.2, 0.2, -5.6);
+    y.flag(3.12, 0.6, 1.2, 1.0);
+    y.outfit(1.4);
+}

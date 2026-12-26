@@ -77,6 +77,9 @@ pub struct Loadout {
     pub missiles: Store<Missile>,
     pub slugs: Store<Slug>,
     pub belt: Belt,
+    /// Craft each flight of a carrier is made of.
+    #[serde(default)]
+    pub flights: Option<[ShipClass; 2]>,
 }
 
 /// What a class can be given.
@@ -120,7 +123,14 @@ impl Loadout {
             missiles: Store { lots: missiles },
             slugs: Store { lots: slugs },
             belt: options.belt,
+            flights: Self::usual_flights(class),
         }
+    }
+
+    /// One flight to strike and one to keep others away; only carriers have any.
+    fn usual_flights(class: ShipClass) -> Option<[ShipClass; 2]> {
+        let [strike, interceptor, _] = ShipClass::craft(class.faction());
+        (spec(class).wing > 0).then_some([strike, interceptor])
     }
 
     /// Room for missiles, in units of `MissileSpec::bulk`.
@@ -153,12 +163,17 @@ impl Loadout {
                 .all(|(kind, count)| options.slugs.contains(kind) && *count <= 10_000)
             && self.bulk() <= Self::room(class) + 1e-6
             && self.slugs.total() <= ship.rail_slugs
+            && self.flights.is_none_or(|flights| {
+                let hangar = ShipClass::craft(class.faction());
+                ship.wing > 0 && flights.iter().all(|craft| hangar.contains(craft))
+            })
     }
 
     /// The same, or the standard one when this class cannot carry it.
     #[must_use]
-    pub fn or_standard(self, class: ShipClass) -> Self {
+    pub fn or_standard(mut self, class: ShipClass) -> Self {
         if self.fits(class) {
+            self.flights = self.flights.or(Self::usual_flights(class));
             self
         } else {
             Self::standard(class)
@@ -335,9 +350,12 @@ pub fn options(class: ShipClass) -> Options {
         C::Vesta => (&[Basilisco, Serpe], &[D, L], Prox),
         C::Farbauti => (&[Arpao, Cascalho], &[D, F], Prox),
         C::Hyrrokkin => (&[Cascalho, Picareta, Rebite], &[D, F], Prox),
-        C::Petrel => (&[Brisa], &[D], Mixed),
-        C::Harpy => (&[Naja], &[D], Mixed),
-        C::Tick => (&[Rebite], &[D], Mixed),
+        C::Petrel | C::Swallow => (&[Brisa], &[D], Mixed),
+        C::Albatross => (&[Siroco], &[D], Mixed),
+        C::Harpy | C::Sylph => (&[Naja], &[D], Mixed),
+        C::Erinys => (&[Surucucu], &[D], Mixed),
+        C::Tick | C::Hornet => (&[Rebite], &[D], Mixed),
+        C::Beetle => (&[Marreta], &[D], Mixed),
         C::Hauler => (&[Rebite], &[D], Mixed),
         C::Depot => (&[Arpao, Broca, Marreta], &[D, F], Prox),
     };

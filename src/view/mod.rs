@@ -7,6 +7,7 @@ mod camera;
 mod campaign;
 mod chart;
 mod damage;
+mod flights;
 mod fx;
 pub(crate) mod game;
 mod glyphs;
@@ -24,6 +25,7 @@ mod radar;
 mod reach;
 mod records;
 mod rocks;
+mod ruins;
 mod session;
 mod settings;
 mod sheet;
@@ -181,11 +183,16 @@ pub fn run(options: Options) -> AppExit {
         records::RecordsPlugin,
         lessons::LessonsPlugin,
         campaign::CampaignPlugin,
-        (ships::ShipsPlugin, wrecks::WrecksPlugin),
+        (ships::ShipsPlugin, wrecks::WrecksPlugin, ruins::RuinsPlugin),
         rocks::RocksPlugin,
         fx::FxPlugin,
         (camera::CameraPlugin, chart::ChartPlugin),
-        (hud::HudPlugin, reach::ReachPlugin, damage::DamagePlugin),
+        (
+            hud::HudPlugin,
+            flights::FlightsPlugin,
+            reach::ReachPlugin,
+            damage::DamagePlugin,
+        ),
         hitcam::HitCamPlugin,
         (menu::MenuPlugin, online::OnlinePlugin, tree::TreePlugin),
         (audio::SoundPlugin, update::UpdatePlugin),
@@ -236,7 +243,7 @@ fn stage(
         board.open = true;
     }
     if options.keys {
-        helm.show_every_key();
+        helm.help = true;
     }
     if options.pause && !game.hold.loading {
         game.hold.menu = true;

@@ -2,21 +2,27 @@
 //! come back to load, refuel and be patched up.
 
 use super::ai::Pilot;
+use super::math::look_rotation;
 use super::ship::{Core, Health, Ship};
-use super::spec::ModuleKind;
+use super::spec::{ModuleKind, Mount, spec};
+use super::stores::Loadout;
 use super::{Battle, DT, Event, ShipId};
+use bevy::math::DVec3;
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 /// Seconds between two craft leaving the same ship.
 const LAUNCH_GAP: f64 = 0.9;
 /// Seconds a craft spends being served, and how many more for everything that broke.
-const TURNAROUND: f64 = 14.0;
+pub const TURNAROUND: f64 = 14.0;
 const PATCHING: f64 = 40.0;
 /// Speed the catapult adds, m/s.
 const CATAPULT: f64 = 55.0;
-/// Distance from the hull and speed at which the clamps can catch a craft.
-const CATCH_RANGE: f64 = 70.0;
-const CATCH_SPEED: f64 = 75.0;
+/// Distance from a door and speed past it at which the arm of the hangar can catch a craft.
+const CATCH_RANGE: f64 = 60.0;
+const CATCH_SPEED: f64 = 70.0;
+/// Speed at which the arm brings it in, m/s.
+const REEL: f64 = 32.0;
 /// Skill of the people who fly them.
 const NERVE: f64 = 0.6;
 
@@ -26,6 +32,8 @@ pub struct Berth {
     pub carrier: ShipId,
     /// 0 or 1.
     pub flight: u8,
+    /// Number of the craft aboard, from 0: where its own orders are kept.
+    pub place: u8,
     pub docked: bool,
     /// Seconds until it can fly again.
     pub turnaround: f64,
@@ -62,6 +70,9 @@ pub struct Muster {
     pub lost: usize,
 }
 
+/// Craft of the largest wing there is.
+pub const MOST_CRAFT: usize = 12;
+
 pub const FLIGHTS: [&str; 2] = ["Alfa", "Bravo"];
 
 impl Ship {
@@ -70,14 +81,37 @@ impl Ship {
         self.berth.is_none() && self.is_effective()
     }
 
+    /// Craft that live off their cannons.
+    pub fn is_interceptor(&self) -> bool {
+        self.spec.class.is_craft() && self.spec.pdcs.len() > 1
+    }
+
     /// Whether a craft should go home: out of weapons, out of propellant or hurt.
     pub fn is_spent(&self) -> bool {
-        let armed = self.torpedoes.total() > 0 || self.special_rounds() > 0;
+        let armed = self.torpedoes.total() > 0
+            || self.special_rounds() > 0
+            || self.is_interceptor() && self.pdcs.iter().any(|pdc| pdc.ammo > 300);
         let fuel = self.delta_v > self.spec.delta_v * 0.28;
         let sound = self.output(ModuleKind::Drive) > 0.7
             && self.core == Core::Online
             && self.crew.iter().all(|c| c.health == Health::Fit);
         !(armed && fuel && sound)
+    }
+
+    /// Place and velocity of a hangar door, with the way out of it.
+    pub fn doorway(&self, door: &Mount) -> (DVec3, DVec3, DVec3) {
+        let arm = self.rot * door.position;
+        let turning = (self.rot * self.spin).cross(arm);
+        (self.pos + arm, self.vel + turning, self.rot * door.axis)
+    }
+
+    /// Open door closest to a point.
+    pub fn door_near(&self, point: DVec3) -> Option<&Mount> {
+        let open = |door: &&Mount| self.modules[door.module].output() > 0.0;
+        self.spec.bays.iter().filter(open).min_by(|a, b| {
+            let gap = |door: &Mount| self.to_world(door.position).distance_squared(point);
+            gap(a).total_cmp(&gap(b))
+        })
     }
 
     /// Everything a hangar crew can put back.
@@ -101,7 +135,8 @@ impl Battle {
     pub fn man_hangars(&mut self) {
         for index in 0..self.ships.len() {
             let carrier = &self.ships[index];
-            let Some(wing) = carrier.spec.wing else {
+            let wing = carrier.spec.wing;
+            let Some(flights) = carrier.loadout.flights else {
                 continue;
             };
             let id = carrier.id;
@@ -113,22 +148,52 @@ impl Battle {
                 continue;
             }
             let (team, pos, vel, safety) = (carrier.team, carrier.pos, carrier.vel, carrier.safety);
-            for place in 0..wing.count {
-                let flight = place * 2 / wing.count;
-                let number = place - flight * wing.count.div_ceil(2) + 1;
-                let name = format!("{} {} {number}", wing.class.name(), FLIGHTS[flight]);
+            for place in 0..wing {
+                let flight = place * 2 / wing;
+                let number = place - flight * wing.div_ceil(2) + 1;
+                let class = flights[flight];
+                let name = format!("{} {} {number}", class.name(), FLIGHTS[flight]);
                 let pilot = Pilot::new(NERVE, self.rng.next_u64());
-                let craft = self.add_ship(wing.class, name, team, pos, Some(pilot));
+                let craft = self.add_ship(class, name, team, pos, Some(pilot));
                 let ship = &mut self.ships[craft.0];
                 ship.vel = vel;
                 ship.safety = safety;
                 ship.berth = Some(Berth {
                     carrier: id,
                     flight: flight as u8,
+                    place: place as u8,
                     docked: true,
                     turnaround: 0.0,
                 });
             }
+        }
+    }
+
+    /// Loads a ship the way its captain wants, craft in the hangars included.
+    pub fn equip(&mut self, id: ShipId, loadout: &Loadout) {
+        self.ships[id.0].load(loadout);
+        let Some(flights) = loadout.flights else {
+            return;
+        };
+        for index in 0..self.ships.len() {
+            let ship = &self.ships[index];
+            let Some(berth) = ship.berth.filter(|berth| berth.carrier == id) else {
+                continue;
+            };
+            let class = flights[usize::from(berth.flight % 2)];
+            if ship.spec.class == class {
+                continue;
+            }
+            let name = ship.name.replacen(ship.spec.name, class.name(), 1);
+            let mut craft = Ship::new(
+                ship.id,
+                Arc::new(spec(class).clone()),
+                name,
+                ship.team,
+                ship.pos,
+            );
+            (craft.vel, craft.safety, craft.berth) = (ship.vel, ship.safety, ship.berth);
+            self.ships[index] = craft;
         }
     }
 
@@ -141,9 +206,24 @@ impl Battle {
     /// What a flight is really after: the order it was given, or the next enemy once the one
     /// it was sent against is out, or home when nothing is left to do.
     pub fn errand(&self, carrier: ShipId, flight: u8) -> Sortie {
+        let order = self.ship(carrier).controls.flights[usize::from(flight % 2)];
+        self.settled(carrier, order)
+    }
+
+    /// The same for one craft, which may have orders of its own.
+    pub fn duty(&self, berth: Berth) -> Sortie {
+        let controls = &self.ship(berth.carrier).controls;
+        let own = controls.solo.get(usize::from(berth.place));
+        match own.copied().flatten() {
+            Some(order) => self.settled(berth.carrier, order),
+            None => self.errand(berth.carrier, berth.flight),
+        }
+    }
+
+    fn settled(&self, carrier: ShipId, order: Sortie) -> Sortie {
         let ship = self.ship(carrier);
         let there = |id: ShipId| self.ships.get(id.0).is_some_and(Ship::is_effective);
-        match ship.controls.flights[usize::from(flight % 2)] {
+        match order {
             Sortie::Escort(ward) if there(ward) => Sortie::Escort(ward),
             Sortie::Escort(_) | Sortie::Hold => Sortie::Hold,
             Sortie::Strike(mark) if there(mark) => Sortie::Strike(mark),
@@ -209,7 +289,7 @@ impl Battle {
         }
         if self.replica.is_none() {
             for index in 0..self.ships.len() {
-                if self.ships[index].spec.wing.is_some() {
+                if self.ships[index].spec.wing > 0 {
                     self.launch_craft(index);
                 }
             }
@@ -220,11 +300,30 @@ impl Battle {
         let (ship, carrier) = (&self.ships[index], &self.ships[berth.carrier.0]);
         let open =
             !carrier.destroyed && carrier.is_present() && carrier.output(ModuleKind::Hangar) > 0.0;
-        let recalled = self.errand(berth.carrier, berth.flight) == Sortie::Hold;
-        let close = ship.pos.distance(carrier.pos) < carrier.spec.radius + CATCH_RANGE;
-        let slow = ship.vel.distance(carrier.vel) < CATCH_SPEED;
+        let recalled = self.duty(berth) == Sortie::Hold;
         let alive = !ship.destroyed && ship.is_present() && ship.alive_crew() > 0;
-        if !(open && close && slow && alive && (recalled || ship.is_spent())) {
+        if !(open && alive && (recalled || ship.is_spent())) {
+            return;
+        }
+        let Some(door) = carrier.door_near(ship.pos) else {
+            return;
+        };
+        let (place, drift, out) = carrier.doorway(door);
+        let outside = (ship.pos - place).dot(out) > -ship.spec.length;
+        let close = ship.pos.distance(place) < CATCH_RANGE;
+        let slow = ship.vel.distance(drift) < CATCH_SPEED;
+        if !(outside && close && slow) {
+            return;
+        }
+        // The arm has it: nose to the door and in, until the hull hides it.
+        let inside = place - out * ship.spec.length * 0.6;
+        let left = inside - ship.pos;
+        if left.length() > REEL * DT * 2.0 {
+            let nose = look_rotation(-out, carrier.rot * DVec3::Y);
+            let ship = &mut self.ships[index];
+            ship.vel = drift + left.normalize() * REEL;
+            ship.rot = ship.rot.slerp(nose, 0.06);
+            ship.spin = DVec3::ZERO;
             return;
         }
         let broken: f64 = ship.modules.iter().map(|m| 1.0 - m.integrity).sum();
@@ -261,13 +360,12 @@ impl Battle {
             return;
         }
         let id = carrier.id;
-        let away = [0, 1].map(|flight| self.errand(id, flight) != Sortie::Hold);
         let next = self.ships.iter().position(|ship| {
             ship.berth.is_some_and(|berth| {
                 berth.carrier == id
                     && berth.docked
                     && berth.turnaround <= 0.0
-                    && away[usize::from(berth.flight % 2)]
+                    && self.duty(berth) != Sortie::Hold
             }) && !ship.destroyed
         });
         let Some(next) = next else { return };
@@ -278,14 +376,15 @@ impl Battle {
             .map(|shift| bays[(next + shift) % bays.len()])
             .find(|bay| carrier.modules[bay.module].output() > 0.0);
         let Some(door) = door else { return };
-        let (pos, out) = (carrier.to_world(door.position), carrier.rot * door.axis);
-        let (vel, rot, spin, safety) = (carrier.vel, carrier.rot, carrier.spin, carrier.safety);
+        let (pos, vel, out) = carrier.doorway(&door);
+        let rot = look_rotation(out, carrier.rot * DVec3::Y);
+        let safety = carrier.safety;
         self.ships[index].catapult = LAUNCH_GAP / output;
         let ship = &mut self.ships[next];
-        ship.pos = pos + out * ship.spec.length;
+        // It starts behind the door and slides out of it, nose first.
+        ship.pos = pos - out * ship.spec.length * 0.6;
         ship.vel = vel + out * CATAPULT;
         ship.rot = rot;
-        ship.spin = spin;
         (ship.prev_pos, ship.prev_rot) = (ship.pos, ship.rot);
         ship.safety = safety;
         if let Some(berth) = &mut ship.berth {
@@ -300,7 +399,6 @@ impl Battle {
 mod tests {
     use super::super::spec::ShipClass;
     use super::*;
-    use bevy::math::DVec3;
 
     fn field() -> (Battle, ShipId, ShipId) {
         let mut battle = Battle::new(3);
@@ -337,6 +435,71 @@ mod tests {
     }
 
     #[test]
+    fn one_craft_can_be_sent_and_called_back_alone() {
+        let (mut battle, deck, prey) = field();
+        let (first, second) = (2, 3);
+        battle.ships[deck.0].controls.solo[0] = Some(Sortie::Escort(deck));
+        run(&mut battle, 6.0);
+        assert_eq!(battle.muster(deck, 0).out, 1);
+        assert!(!battle.ships[first].is_docked());
+        // The rest of the flight leaves, and only this one comes home.
+        battle.ships[deck.0].controls.flights[0] = Sortie::Strike(prey);
+        battle.ships[deck.0].controls.solo[0] = Some(Sortie::Hold);
+        run(&mut battle, 12.0);
+        assert!(!battle.ships[second].is_docked());
+        for _ in 0..60 {
+            run(&mut battle, 1.0);
+            if battle.ships[first].is_docked() {
+                break;
+            }
+        }
+        assert!(battle.ships[first].is_docked(), "it never came home");
+        assert!(
+            ShipClass::EVERY
+                .iter()
+                .all(|class| spec(*class).wing <= MOST_CRAFT)
+        );
+    }
+
+    #[test]
+    fn each_flight_brings_the_craft_that_was_chosen() {
+        let (mut battle, deck, _) = field();
+        let class = ShipClass::Labrador;
+        let mut loadout = Loadout::standard(class);
+        loadout.flights = Some([ShipClass::Albatross, ShipClass::Petrel]);
+        assert!(loadout.fits(class));
+        battle.equip(deck, &loadout);
+        assert_eq!(battle.ships.len(), 8);
+        for craft in &battle.ships[2..] {
+            let flight = craft.berth.expect("aboard").flight;
+            let wanted = [ShipClass::Albatross, ShipClass::Petrel][usize::from(flight)];
+            assert_eq!(craft.spec.class, wanted);
+            assert!(craft.name.starts_with(wanted.name()), "{}", craft.name);
+            assert_eq!(craft.torpedoes.total(), craft.spec.torpedoes);
+        }
+        run(&mut battle, 1.0);
+        assert_eq!(battle.muster(deck, 0).ready, 3);
+    }
+
+    #[test]
+    fn hangars_only_take_craft_of_their_nation() {
+        let mut loadout = Loadout::standard(ShipClass::Labrador);
+        for stranger in [ShipClass::Harpy, ShipClass::Atlantic, ShipClass::Labrador] {
+            loadout.flights = Some([ShipClass::Petrel, stranger]);
+            assert!(!loadout.fits(ShipClass::Labrador), "{stranger:?}");
+        }
+        let mut loadout = Loadout::standard(ShipClass::Gibraltar);
+        assert_eq!(loadout.flights, None);
+        loadout.flights = Some([ShipClass::Petrel; 2]);
+        assert!(!loadout.fits(ShipClass::Gibraltar), "it has no hangar");
+        // Saved before there was a choice: the usual flights come aboard.
+        let mut old = Loadout::standard(ShipClass::Vesta);
+        old.flights = None;
+        let new = old.or_standard(ShipClass::Vesta);
+        assert_eq!(new.flights, Some([ShipClass::Harpy, ShipClass::Sylph]));
+    }
+
+    #[test]
     fn a_flight_strikes_comes_home_and_flies_again() {
         let (mut battle, deck, prey) = field();
         battle.ships[deck.0].controls.flights = [Sortie::Strike(prey); 2];
@@ -357,6 +520,58 @@ mod tests {
         assert_eq!(alfa.out + bravo.out, 0, "{alfa:?} {bravo:?}");
         assert_eq!(alfa.ready + bravo.ready + alfa.lost + bravo.lost, 6);
         assert!(alfa.ready + bravo.ready >= 4, "{alfa:?} {bravo:?}");
+    }
+
+    /// How far a point is from the closest door of a ship.
+    fn to_door(carrier: &Ship, point: DVec3) -> f64 {
+        let door = carrier.door_near(point).expect("a door");
+        carrier.to_world(door.position).distance(point)
+    }
+
+    #[test]
+    fn craft_come_and_go_through_the_doors_of_every_carrier() {
+        for class in ShipClass::EVERY
+            .into_iter()
+            .filter(|class| class.is_carrier())
+        {
+            let mut battle = Battle::new(7);
+            let deck = battle.add_ship(class, "Base".into(), 0, DVec3::ZERO, None);
+            let far = DVec3::NEG_Z * 30_000.0;
+            let prey = battle.add_ship(ShipClass::Hauler, "Alvo".into(), 1, far, None);
+            battle.man_hangars();
+            let wing = battle.ship(deck).spec.wing;
+            // Under way and turning: the doors do not wait in place for anybody.
+            battle.ships[deck.0].controls.heading = DVec3::new(0.4, 0.1, -1.0).normalize();
+            battle.ships[deck.0].controls.throttle = 0.4;
+            battle.ships[deck.0].controls.flights = [Sortie::Strike(prey); 2];
+            let (mut out, mut home) = (0, 0);
+            for step in 0..(150.0 / DT) as usize {
+                if step == (14.0 / DT) as usize {
+                    battle.ships[deck.0].controls.flights = [Sortie::Hold; 2];
+                    battle.ships[deck.0].controls.heading = DVec3::X;
+                }
+                let before: Vec<DVec3> = battle.ships.iter().map(|ship| ship.pos).collect();
+                battle.step();
+                for event in std::mem::take(&mut battle.events) {
+                    match event {
+                        Event::CraftLaunched { craft, .. } => {
+                            let craft = battle.ship(craft);
+                            let gap = to_door(battle.ship(deck), craft.pos);
+                            assert!(gap < craft.spec.length, "{class:?} launched {gap:.0} m off");
+                            out += 1;
+                        }
+                        Event::CraftLanded { craft, .. } => {
+                            let gap = to_door(battle.ship(deck), before[craft.0]);
+                            let length = battle.ship(craft).spec.length;
+                            assert!(gap < length, "{class:?} landed {gap:.0} m off");
+                            home += 1;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            assert_eq!((out, home), (wing, wing), "{class:?}");
+        }
     }
 
     #[test]

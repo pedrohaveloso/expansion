@@ -1,6 +1,7 @@
 //! A ship at a glance: name, hull and weapons, with pictures and bars before the figures.
 
 use super::glyphs::{Glyph, of_branch};
+use super::portraits::close_up;
 use super::ui::{DIM, Style, TEXT, TRACK, column, meter, row};
 use crate::sim::arms::Method;
 use crate::sim::spec::{ShipClass, ShipSpec, spec};
@@ -205,30 +206,16 @@ fn armament(f: &Style, ship: &ShipSpec, shares: &[f32; 6]) -> Vec<Armament> {
             facts,
         });
     }
-    if let Some(wing) = ship.wing {
-        let craft = spec(wing.class);
+    if ship.wing > 0 {
         lines.push(Armament {
-            picture: craft_picture(f, wing.class, PICTURE),
-            name: format!("{} × {}", wing.count, craft.name),
-            role: "Duas esquadrilhas, Alfa e Bravo".into(),
+            picture: close_up(f, ShipClass::craft(ship.faction)[0], PICTURE),
+            name: format!("{} caças", ship.wing),
+            role: "O tipo de cada esquadrilha se escolhe em Munição".into(),
             share: None,
-            facts: vec![
-                (Glyph::Strain, format!("{} g", figure(craft.max_g, 1))),
-                (Glyph::Tube, craft.torpedoes.to_string()),
-            ],
+            facts: Vec::new(),
         });
     }
     lines
-}
-
-/// Craft in the space of a weapon picture.
-pub fn craft_picture(f: &Style, class: ShipClass, width: f32) -> (ImageNode, Node) {
-    let card = super::portraits::CARD.as_vec2();
-    let zoom = 2.6;
-    let (mut image, node) = super::ui::photo(f.ship(class), width, width * 0.3);
-    let part = Vec2::new(card.x, card.x * 0.3) / zoom;
-    image.rect = Some(Rect::from_center_size(card / 2.0, part));
-    (image, node)
 }
 
 fn spawn_armament(parent: &mut ChildSpawnerCommands, f: &Style, arm: Armament) {

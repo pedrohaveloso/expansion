@@ -60,7 +60,7 @@ fn session_keys(
         // Time belongs to everybody.
         return;
     }
-    if keys.just_pressed(KeyCode::Enter) {
+    if keys.any_just_pressed([KeyCode::KeyQ, KeyCode::Enter]) {
         if game.is_out() {
             // Nothing left to command: skip to the outcome.
             game.conclude();
@@ -450,13 +450,13 @@ fn spawn_scoreboard(page: &mut ChildSpawnerCommands, f: &Style, battle: &Battle,
                     .with_children(|name| {
                         name.spawn(f.bold(&ship.name, 20.0, side));
                         name.spawn(f.text(ship.spec.name, 17.0, paint.soft));
-                        if let Some(wing) = ship.spec.wing {
+                        if ship.spec.wing > 0 {
                             let lost: usize = (0..FLIGHTS.len())
                                 .map(|flight| battle.muster(ship.id, flight).lost)
                                 .sum();
-                            let left = wing.count - lost.min(wing.count);
+                            let left = ship.spec.wing - lost.min(ship.spec.wing);
                             name.spawn(f.glyph(Glyph::Craft, 15.0, paint.soft));
-                            let words = format!("{left}/{}", wing.count);
+                            let words = format!("{left}/{}", ship.spec.wing);
                             name.spawn(f.bold(&words, 17.0, paint.soft));
                         }
                     });

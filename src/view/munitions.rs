@@ -5,10 +5,12 @@ use super::campaign::Journey;
 use super::game::Setup;
 use super::glyphs::Glyph;
 use super::menu::{CONTENT, Page, group_title, page_title_to};
+use super::portraits::close_up;
 use super::tree::{Browsing, Errand, Progress};
 use super::ui::{Style, Tone, clickable, column, meter, row};
 use crate::campaign::ShipRecord;
 use crate::sim::arms::{Belt, Missile, Slug};
+use crate::sim::hangar::FLIGHTS;
 use crate::sim::spec::{ShipClass, spec};
 use crate::sim::stores::{Loadout, options};
 use bevy::prelude::*;
@@ -163,6 +165,16 @@ pub fn spawn_page(
             .spawn(row(6.0))
             .with_children(|line| spawn_belts(line, f, bench, class, loadout.belt));
     });
+    if let Some(flights) = loadout.flights {
+        page.spawn(column(8.0)).with_children(|block| {
+            group_title(block, f, "Esquadrilhas");
+            for flight in 0..flights.len() {
+                block
+                    .spawn(row(6.0))
+                    .with_children(|line| spawn_hangar(line, f, bench, class, (flight, flights)));
+            }
+        });
+    }
     if *loadout != Loadout::standard(class) {
         page.spawn((
             f.action(Tone::Plain, Some(Glyph::Reload), "Voltar ao padrão", None),
@@ -314,6 +326,71 @@ fn spawn_belts(
             .with_children(|words| {
                 words.spawn(f.bold(belt.spec().name, 20.0, ink));
                 words.spawn(f.paragraph(belt.spec().role, 15.0, ink));
+            });
+        });
+    }
+}
+
+/// What one flight could be made of, with the craft it has now marked.
+fn spawn_hangar(
+    line: &mut ChildSpawnerCommands,
+    f: &Style,
+    bench: Bench,
+    class: ShipClass,
+    (flight, flights): (usize, [ShipClass; 2]),
+) {
+    line.spawn(Node {
+        width: px(76),
+        ..column(0.0)
+    })
+    .with_children(|words| {
+        words.spawn(f.bold(FLIGHTS[flight], 22.0, f.livery.pale));
+        // An odd wing leaves the extra craft with the first flight.
+        let count = (spec(class).wing + 1 - flight) / 2;
+        words.spawn(f.text(&format!("{count} naves"), 16.0, f.livery.soft));
+    });
+    for craft in ShipClass::craft(class.faction()) {
+        let tone = if craft == flights[flight] {
+            Tone::Chosen
+        } else {
+            Tone::Plain
+        };
+        let ink = f.ink(tone);
+        let ship = spec(craft);
+        let node = Node {
+            width: px((CONTENT - 76.0 - 18.0) / 3.0),
+            height: px(82),
+            padding: UiRect::horizontal(px(12)),
+            column_gap: px(12),
+            justify_content: JustifyContent::FlexStart,
+            ..default()
+        };
+        line.spawn((
+            clickable(tone, node),
+            restock(bench, class, move |loadout| {
+                let mut chosen = flights;
+                chosen[flight] = craft;
+                loadout.flights = Some(chosen);
+            }),
+        ))
+        .with_children(|card| {
+            card.spawn(close_up(f, craft, 136.0));
+            card.spawn(column(1.0)).with_children(|words| {
+                words.spawn(f.bold(ship.name, 20.0, ink));
+                words.spawn(f.text(ship.role, 15.0, ink));
+                words.spawn(row(5.0)).with_children(|facts| {
+                    for (glyph, value) in [
+                        (
+                            Glyph::Strain,
+                            format!("{:.1} g", ship.max_g).replace('.', ","),
+                        ),
+                        (Glyph::Turret, ship.pdcs.len().to_string()),
+                        (Glyph::Tube, ship.torpedoes.to_string()),
+                    ] {
+                        facts.spawn(f.glyph(glyph, 14.0, ink));
+                        facts.spawn(f.text(&value, 15.0, ink));
+                    }
+                });
             });
         });
     }

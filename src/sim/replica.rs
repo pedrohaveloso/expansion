@@ -6,7 +6,7 @@
 //! battles in step.
 
 use super::arms::{Missile, Slug};
-use super::hangar::{Berth, Sortie};
+use super::hangar::{Berth, MOST_CRAFT, Sortie};
 use super::ordnance::{Decoy, Round, Torpedo};
 use super::ship::{Controls, Core, Health, PdcMode, RepairFocus, Ship};
 use super::spec::{ModuleKind, Role, ShipClass};
@@ -46,6 +46,7 @@ pub struct Console {
     missile: u8,
     special_aim: Option<Vec3>,
     flights: [Sortie; 2],
+    solo: [Option<Sortie>; MOST_CRAFT],
     /// One bit per switch, in the order of `switches`.
     switches: u8,
 }
@@ -80,6 +81,7 @@ impl From<&Controls> for Console {
             missile: controls.missile,
             special_aim: controls.special_aim.map(DVec3::as_vec3),
             flights: controls.flights,
+            solo: controls.solo,
             switches: switches
                 .iter()
                 .enumerate()
@@ -138,6 +140,9 @@ impl Console {
             fire_special: has(Self::FIRE_SPECIAL),
             special_aim: self.special_aim.and_then(direction),
             flights: self.flights.map(|sortie| sortie.checked(ships)),
+            solo: self
+                .solo
+                .map(|order| order.map(|sortie| sortie.checked(ships))),
         }
     }
 

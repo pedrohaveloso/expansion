@@ -101,7 +101,7 @@ pub const LESSONS: [Lesson; 5] = [
                 done: |a| a.game.me().vel.length() < 6.0,
             },
             Step {
-                text: "Shift aumenta a potência e Ctrl diminui. Leve a 100%.",
+                text: "Shift aumenta a potência e Z diminui. Leve a 100%.",
                 done: |a| a.helm.throttle >= 1.0,
             },
             Step {
@@ -173,8 +173,8 @@ pub const LESSONS: [Lesson; 5] = [
                 done: |a| a.game.battle.tallies[0].torpedoes_fired >= a.start.launched + 2,
             },
             Step {
-                text: "Aperte R até os canhões ficarem em fogo livre. Assim eles também atiram em naves próximas.",
-                done: |a| a.game.me().controls.pdc_mode == PdcMode::Free,
+                text: "Seus canhões começam em fogo livre: atiram em mísseis e em naves próximas. Aperte R para deixá-los só na defesa e poupar munição.",
+                done: |a| a.game.me().controls.pdc_mode == PdcMode::Defend,
             },
         ],
     },
@@ -184,7 +184,7 @@ pub const LESSONS: [Lesson; 5] = [
         build: damage_control,
         steps: &[
             Step {
-                text: "Fomos atingidos. Aperte N para abrir o quadro de avarias e clique no motor principal: os engenheiros vão até ele primeiro.",
+                text: "Fomos atingidos. Aperte N para abrir o quadro de avarias e clique no motor: os engenheiros vão até ele primeiro.",
                 done: |a| {
                     let me = a.game.me();
                     let first = me.controls.repair_first;
@@ -215,7 +215,7 @@ pub const LESSONS: [Lesson; 5] = [
         build: command,
         steps: &[
             Step {
-                text: "Você tem duas aliadas. Aperte Enter para a pausa tática: o tempo para, mas você ainda olha e dá ordens.",
+                text: "Você tem duas aliadas. Aperte Q para a pausa tática. O tempo para, mas você ainda olha em volta e dá ordens.",
                 done: |a| a.game.hold.tactical,
             },
             Step {
@@ -223,7 +223,7 @@ pub const LESSONS: [Lesson; 5] = [
                 done: |a| matches!(a.helm.order, Order::Focus(_)),
             },
             Step {
-                text: "Aperte Enter para voltar o tempo e tire uma nave inimiga de ação.",
+                text: "Aperte Q para voltar o tempo e tire uma nave inimiga de ação.",
                 done: |a| {
                     a.game
                         .battle
@@ -392,19 +392,11 @@ impl Plugin for LessonsPlugin {
     }
 }
 
-fn open(
-    mut commands: Commands,
-    game: Res<Game>,
-    style: Res<Style>,
-    mut coach: ResMut<Coach>,
-    mut helm: ResMut<Helm>,
-) {
+fn open(mut commands: Commands, game: Res<Game>, style: Res<Style>, mut coach: ResMut<Coach>) {
     *coach = Coach::default();
     let Mode::Lesson(index) = game.mode else {
         return;
     };
-    // The coach replaces the key list.
-    helm.help = false;
     commands
         .spawn((
             DespawnOnExit(Screen::Battle),

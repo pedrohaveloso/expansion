@@ -6,18 +6,18 @@ use super::chart::Chart;
 use super::game::{Game, Screen, step_battle};
 use super::glyphs::{Glyph, of_module};
 use super::ui::{
-    BAD, DIM, FRIEND, GOOD, INK, PLATE, Style, TEXT, TRACK, Tone, WARN, clickable, column, row,
-    set_text,
+    BAD, DIM, FRIEND, GOOD, INK, PLATE, SIDE_INNER, Style, TEXT, TRACK, Tone, WARN, clickable,
+    column, row, set_text,
 };
 use crate::sim::ship::{Health, ModuleState, RepairFocus, Ship};
-use crate::sim::spec::Role;
+use crate::sim::spec::{HullVolume, Role};
 use bevy::math::DVec3;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui_widgets::{Activate, Button, observe};
 
 /// Plan on the side of the screen, and the one on the board.
-pub const SMALL: Vec2 = Vec2::new(316.0, 134.0);
+pub const SMALL: Vec2 = Vec2::new(SIDE_INNER, 126.0);
 const LARGE: Vec2 = Vec2::new(1130.0, 430.0);
 /// Broken parts listed under the plan, in two columns.
 const JOBS: usize = 10;
@@ -144,9 +144,12 @@ struct Plan {
     sheet: Vec2,
 }
 
+/// How much of the height shows as width.
+const LEAN: f32 = 0.55;
+
 /// Along the ship and across it. A little of the height keeps dorsal and ventral parts apart.
 fn flat(point: Vec3) -> Vec2 {
-    Vec2::new(-point.z, point.x - point.y * 0.55)
+    Vec2::new(-point.z, point.x - point.y * LEAN)
 }
 
 impl Plan {
@@ -211,6 +214,17 @@ pub fn spawn_plan(parent: &mut ChildSpawnerCommands, f: &Style, me: &Ship, sheet
                     )),
                 ));
             }
+            for tube in me.spec.passages.tubes() {
+                let half = tube.half.as_vec3() * scale;
+                let half = Vec2::new(half.z, half.x + half.y * LEAN).max(Vec2::splat(2.0));
+                page.spawn((
+                    block(plan.at(tube.center) - half, half * 2.0),
+                    BackgroundColor(Color::srgba(0.72, 0.80, 0.90, 0.22)),
+                ));
+            }
+            for index in 0..me.spec.modules.len() {
+                spawn_pylon(page, me, &plan, index);
+            }
             // Small parts sit on top of large ones, so they can be seen and clicked.
             let mut order: Vec<usize> = (0..me.spec.modules.len()).collect();
             let area = |index: usize| {
@@ -257,6 +271,45 @@ pub fn spawn_plan(parent: &mut ChildSpawnerCommands, f: &Style, me: &Ship, sheet
                 }
             }
         });
+}
+
+/// Arm between the hull and a part that hangs outside it, so nothing seems to float.
+fn spawn_pylon(page: &mut ChildSpawnerCommands, me: &Ship, plan: &Plan, index: usize) {
+    let shape = me.spec.modules[index].shape;
+    let (at, reach) = (
+        plan.at(shape.center),
+        shape.half.as_vec3().zx() * plan.scale,
+    );
+    let hold = |volume: &HullVolume| {
+        let half = volume.shape.half.as_vec3().zx() * plan.scale;
+        let middle = plan.at(volume.shape.center);
+        at.clamp(middle - half, middle + half)
+    };
+    let gap = |point: &Vec2| ((at - *point).abs() - reach).max(Vec2::ZERO);
+    // A part belongs to what is ahead or behind it before what is beside it.
+    let bond = |point: &Vec2| (gap(point) * Vec2::new(1.0, 2.5)).length();
+    let nearest = me
+        .spec
+        .hull
+        .iter()
+        .map(hold)
+        .min_by(|a, b| bond(a).total_cmp(&bond(b)));
+    let Some(root) = nearest.filter(|root| gap(root).max_element() > 0.5) else {
+        return;
+    };
+    let thick = (plan.scale * 1.2).clamp(2.0, 8.0);
+    let edge = root.clamp(at - reach, at + reach);
+    let corner = Vec2::new(root.x, edge.y);
+    for (from, to) in [(edge, corner), (corner, root)] {
+        if from.distance(to) < 0.5 {
+            continue;
+        }
+        let low = from.min(to) - thick / 2.0;
+        page.spawn((
+            block(low, (from - to).abs() + thick),
+            BackgroundColor(Color::srgba(0.72, 0.80, 0.90, 0.22)),
+        ));
+    }
 }
 
 fn spawn_module(page: &mut ChildSpawnerCommands, f: &Style, me: &Ship, plan: &Plan, index: usize) {
@@ -341,13 +394,13 @@ pub fn spawn_crew(column: &mut ChildSpawnerCommands, f: &Style, me: &Ship) {
         })
         .with_children(|people| {
             for index in 0..me.spec.crew.len() {
-                people.spawn((f.glyph(Glyph::Crew, 15.0, TEXT), CrewFigure(index)));
+                people.spawn((f.glyph(Glyph::Crew, 14.0, TEXT), CrewFigure(index)));
             }
         });
-    column.spawn(row(9.0)).with_children(|line| {
+    column.spawn(row(8.0)).with_children(|line| {
         line.spawn(f.key("N"));
-        line.spawn(f.glyph(Glyph::Wrench, 17.0, DIM));
-        line.spawn((f.text("", 16.0, TEXT), Words::Working));
+        line.spawn(f.glyph(Glyph::Wrench, 15.0, DIM));
+        line.spawn((f.text("", 15.0, TEXT), Words::Working));
     });
 }
 
@@ -661,7 +714,7 @@ fn move_crew(
         let plan = &plans[usize::from(mark.sheet == LARGE)];
         // People at the same job stand side by side.
         let aside = (mark.member % 3) as f32 - 1.0;
-        let at = plan.at(member.position) - mark.size / 2.0 + Vec2::X * aside * mark.size * 0.7;
+        let at = plan.at(member.position) - mark.size / 2.0 + Vec2::X * aside * mark.size * 0.35;
         if node.left != px(at.x) || node.top != px(at.y) {
             (node.left, node.top) = (px(at.x), px(at.y));
         }

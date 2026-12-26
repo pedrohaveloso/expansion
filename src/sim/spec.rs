@@ -5,6 +5,7 @@
 
 use super::arms::Arsenal;
 use super::math::Box3;
+use super::passages::Passages;
 use super::yards;
 use bevy::math::DVec3;
 use serde::{Deserialize, Serialize};
@@ -139,7 +140,7 @@ macro_rules! fleet {
                 [$($($(Self::$class,)+)+)+ $($(Self::$deck,)+)+];
 
             /// The trees plus the craft carriers launch and the ships only missions use.
-            pub const EVERY: [Self; CLASSES + 3 * DECKS + 5] =
+            pub const EVERY: [Self; CLASSES + 3 * DECKS + 11] =
                 [$($($(Self::$class,)+)+)+ $($(Self::$deck,)+)+ $(Self::$extra,)+];
 
             const TREES: [[[Self; RANKS]; 5]; 3] = [$([$([$(Self::$class,)+],)+],)+];
@@ -188,6 +189,12 @@ fleet! {
     Petrel "Petrel",
     Harpy "Harpia",
     Tick "Carrapato",
+    Swallow "Andorinha",
+    Sylph "Sílfide",
+    Hornet "Marimbondo",
+    Albatross "Albatroz",
+    Erinys "Erínia",
+    Beetle "Besouro",
     // An unarmed ore carrier, and an armed depot that turns but does not travel.
     Hauler "Reia",
     Depot "Febe",
@@ -196,9 +203,11 @@ fleet! {
 impl ShipClass {
     pub fn faction(self) -> Faction {
         match self {
-            Self::Hauler | Self::Depot | Self::Tick => Faction::Saturn,
-            Self::Petrel => Faction::Earth,
-            Self::Harpy => Faction::Venus,
+            Self::Hauler | Self::Depot | Self::Tick | Self::Hornet | Self::Beetle => {
+                Faction::Saturn
+            }
+            Self::Petrel | Self::Swallow | Self::Albatross => Faction::Earth,
+            Self::Harpy | Self::Sylph | Self::Erinys => Faction::Venus,
             _ if self.is_carrier() => Faction::ALL[(self as usize - CLASSES) / DECKS],
             _ => Faction::ALL[self as usize / (5 * RANKS)],
         }
@@ -208,7 +217,7 @@ impl ShipClass {
     pub fn branch(self) -> Branch {
         match self {
             Self::Hauler | Self::Depot => Branch::Line,
-            Self::Petrel | Self::Harpy | Self::Tick => Branch::Escort,
+            _ if self.is_craft() => Branch::Escort,
             _ if self.is_carrier() => Branch::Carrier,
             _ => Branch::LINES[self as usize / RANKS % 5],
         }
@@ -217,7 +226,7 @@ impl ShipClass {
     /// Place along its line, from 1.
     pub fn rank(self) -> usize {
         match self {
-            Self::Petrel | Self::Harpy | Self::Tick => 1,
+            _ if self.is_craft() => 1,
             Self::Hauler => 3,
             Self::Depot => RANKS,
             _ if self.is_carrier() => RANKS - DECKS + (self as usize - CLASSES) % DECKS + 1,
@@ -231,7 +240,18 @@ impl ShipClass {
 
     /// Small craft that live in the hangar of a carrier.
     pub fn is_craft(self) -> bool {
-        matches!(self, Self::Petrel | Self::Harpy | Self::Tick)
+        Faction::ALL
+            .iter()
+            .any(|faction| Self::craft(*faction).contains(&self))
+    }
+
+    /// What the hangars of a nation launch: strike craft, interceptors and bombers.
+    pub fn craft(faction: Faction) -> [Self; 3] {
+        match faction {
+            Faction::Earth => [Self::Petrel, Self::Swallow, Self::Albatross],
+            Faction::Venus => [Self::Harpy, Self::Sylph, Self::Erinys],
+            Faction::Saturn => [Self::Tick, Self::Hornet, Self::Beetle],
+        }
     }
 
     /// The five full lines of a nation.
@@ -300,7 +320,7 @@ impl ModuleKind {
             Self::Engineering => "Controle de avarias",
             Self::Quarters => "Suporte de vida",
             Self::Reactor => "Reator",
-            Self::Drive => "Motor principal",
+            Self::Drive => "Motor",
             Self::Tank => "Tanque de propelente",
             Self::Magazine => "Paiol de mísseis",
             Self::Sensors => "Sensores",
@@ -512,16 +532,11 @@ pub struct ShipSpec {
     pub tubes: Vec<Mount>,
     /// Mounts of `arms.special`.
     pub specials: Vec<Mount>,
-    /// Hangar doors, and what waits behind them.
+    /// Hangar doors.
     pub bays: Vec<Mount>,
-    pub wing: Option<Wing>,
-}
-
-/// Craft a carrier brings.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Wing {
-    pub class: ShipClass,
-    pub count: usize,
+    /// Craft that fit in the hangars.
+    pub wing: usize,
+    pub passages: Passages,
 }
 
 impl ShipSpec {
@@ -593,6 +608,30 @@ impl ShipSpec {
                 };
                 solid && index != mount.module && blocks(&shape)
             })
+    }
+
+    /// Railgun turrets on top of the hull, less the ones below it.
+    pub fn rail_decks(&self) -> f64 {
+        let turrets = self.railguns.iter().filter(|mount| mount.is_turret());
+        turrets.map(|mount| mount.position.y.signum()).sum()
+    }
+
+    /// The same for special weapons; the ones on the sides count for neither.
+    pub fn special_decks(&self) -> f64 {
+        let mut decks = 0.0;
+        for mount in &self.specials {
+            if mount.axis.y.abs() > 0.1 {
+                decks += mount.axis.y.signum();
+            }
+        }
+        decks
+    }
+
+    /// Share of the whole thrust that comes from one drive: a larger bell pushes more.
+    pub fn thrust_share(&self, drive: usize) -> f64 {
+        let mouth = |index: usize| self.modules[index].shape.half.x.powi(2);
+        let all: f64 = self.modules_of(ModuleKind::Drive).map(mouth).sum();
+        mouth(drive) / all
     }
 
     pub fn modules_of(&self, kind: ModuleKind) -> impl Iterator<Item = usize> + '_ {

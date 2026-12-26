@@ -99,7 +99,7 @@ impl Pilot {
             }
             let carrier = battle.ship(berth.carrier);
             let home = !carrier.destroyed && carrier.is_present();
-            let sortie = battle.errand(berth.carrier, berth.flight);
+            let sortie = battle.duty(berth);
             if home && (sortie == Sortie::Hold || me.is_spent()) {
                 return Self::go_home(battle, me, carrier, controls);
             }
@@ -172,7 +172,9 @@ impl Pilot {
             // The wing goes in its place.
             Branch::Carrier => 1.7,
         };
-        let preferred = if me.berth.is_some() {
+        let preferred = if me.is_interceptor() {
+            900.0
+        } else if me.berth.is_some() {
             1_700.0
         } else {
             (me.spec.length * 52.0).clamp(2_600.0, 9_000.0) * habit
@@ -243,7 +245,9 @@ impl Pilot {
             // The first shots of a battle are ranging shots.
             let settling = 1.0 + ((40.0 - battle.time) / 12.0).clamp(0.0, 2.0);
             controls.rail_aim = Some((dir + self.aim_error * settling).normalize());
-            if let Some(up) = navigation::bank(me, controls.heading, dir) {
+            if me.spec.has_turrets()
+                && let Some(up) = navigation::bank(me, controls.heading, dir, me.spec.rail_decks())
+            {
                 controls.up = up;
             }
             // Green crews hold fire until the shot is easy.
@@ -276,7 +280,7 @@ impl Pilot {
         }
         controls.fire_torpedo = self.salvo_left > 0.0;
         controls.fire_special = self.wants_special(me, enemy, distance, danger);
-        if me.spec.wing.is_some() {
+        if me.spec.wing > 0 {
             controls.flights = deploy(battle, me, target, danger);
         }
         controls.drop_decoy = danger < 3.0 + 3.0 * self.skill && threats.len() > 1;
@@ -323,9 +327,22 @@ impl Pilot {
 
     /// Brings a craft back alongside, slow enough for the clamps.
     fn go_home(battle: &Battle, me: &Ship, carrier: &Ship, mut controls: Controls) -> Controls {
-        let gap = carrier.pos - me.pos;
+        // In front of the closest open door, or around the hull to get there.
+        let radius = carrier.spec.radius;
+        let door = carrier.door_near(me.pos).map(|door| carrier.doorway(door));
+        let goal = door.map_or(carrier.pos, |(place, _, out)| {
+            let from = me.pos - place;
+            let ahead = from.dot(out);
+            let aside = from - out * ahead;
+            if ahead > 0.0 || aside.length() > radius {
+                place + out * (12.0 + aside.length() * 0.5).min(radius)
+            } else {
+                place + out * 60.0 + aside.normalize_or(carrier.rot * DVec3::Y) * radius * 1.1
+            }
+        });
+        let gap = goal - me.pos;
         let distance = gap.length();
-        let clear = (distance - carrier.spec.radius).max(0.0);
+        let clear = distance;
         // Never faster than what the drive can still take off on the way.
         let brake = me.spec.cruise_g * G * 0.45;
         let pace = (2.0 * brake * clear).sqrt().clamp(18.0, 520.0);

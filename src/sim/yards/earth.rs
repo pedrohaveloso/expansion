@@ -1,6 +1,7 @@
 //! Coalition classes: a plate across the bow, pressure drums behind it, tanks in a frame.
 
 use super::super::arms::{Cannon, Missile, Rail};
+use super::super::passages::Passages;
 use super::super::spec::{Faction, ModuleKind as K, Role, ShipClass, ShipSpec};
 use super::{Layout, arms, turn_acceleration, turn_rate};
 use Role::{Engineer, Gunner, Pilot, Sensors};
@@ -74,7 +75,8 @@ pub(super) fn gibraltar() -> ShipSpec {
         tubes: l.tubes,
         specials: Vec::new(),
         bays: l.bays,
-        wing: None,
+        wing: 0,
+        passages: Passages::default(),
     }
 }
 
@@ -159,7 +161,8 @@ pub(super) fn adriatic() -> ShipSpec {
         tubes: l.tubes,
         specials: Vec::new(),
         bays: l.bays,
-        wing: None,
+        wing: 0,
+        passages: Passages::default(),
     }
 }
 
@@ -226,7 +229,8 @@ pub(super) fn bosporus() -> ShipSpec {
         tubes: l.tubes,
         specials: Vec::new(),
         bays: l.bays,
-        wing: None,
+        wing: 0,
+        passages: Passages::default(),
     }
 }
 
@@ -323,7 +327,8 @@ pub(super) fn atlantic() -> ShipSpec {
         tubes: l.tubes,
         specials: Vec::new(),
         bays: l.bays,
-        wing: None,
+        wing: 0,
+        passages: Passages::default(),
     }
 }
 
@@ -392,7 +397,8 @@ pub(super) fn bering() -> ShipSpec {
         tubes: l.tubes,
         specials: Vec::new(),
         bays: l.bays,
-        wing: None,
+        wing: 0,
+        passages: Passages::default(),
     }
 }
 
@@ -466,7 +472,8 @@ pub(super) fn magellan() -> ShipSpec {
         tubes: l.tubes,
         specials: Vec::new(),
         bays: l.bays,
-        wing: None,
+        wing: 0,
+        passages: Passages::default(),
     }
 }
 
@@ -541,7 +548,8 @@ pub(super) fn hormuz() -> ShipSpec {
         tubes: l.tubes,
         specials: Vec::new(),
         bays: l.bays,
-        wing: None,
+        wing: 0,
+        passages: Passages::default(),
     }
 }
 
@@ -618,7 +626,8 @@ pub(super) fn indian() -> ShipSpec {
         tubes: l.tubes,
         specials: Vec::new(),
         bays: l.bays,
-        wing: None,
+        wing: 0,
+        passages: Passages::default(),
     }
 }
 
@@ -2177,7 +2186,7 @@ pub(super) fn barents() -> ShipSpec {
     }
     l.guns([24.0, -9.0, -24.0], [0.0, -1.0, 0.0]);
     l.guns([24.0, -9.0, 14.0], [0.0, -1.0, 0.0]);
-    l.guns([24.0, 9.0, 22.0], [0.0, 1.0, 0.0]);
+    l.guns([28.0, 9.0, 22.0], [0.0, 1.0, 0.0]);
     l.launch(
         ShipClass::Barents,
         "Couraçado de ruptura",

@@ -2,6 +2,7 @@
 //! tankers, refineries, a drilling rig, a hollow rock.
 
 use super::super::arms::{Cannon, Missile, Rail};
+use super::super::passages::Passages;
 use super::super::spec::{Faction, ModuleKind as K, Role, ShipClass, ShipSpec};
 use super::{Layout, arms, turn_acceleration, turn_rate};
 use Role::{Engineer, Gunner, Pilot, Sensors};
@@ -85,7 +86,8 @@ pub(super) fn prometheus() -> ShipSpec {
         tubes: l.tubes,
         specials: Vec::new(),
         bays: l.bays,
-        wing: None,
+        wing: 0,
+        passages: Passages::default(),
     }
 }
 
@@ -176,7 +178,8 @@ pub(super) fn iapetus() -> ShipSpec {
         tubes: l.tubes,
         specials: Vec::new(),
         bays: l.bays,
-        wing: None,
+        wing: 0,
+        passages: Passages::default(),
     }
 }
 
@@ -246,7 +249,8 @@ pub(super) fn daphnis() -> ShipSpec {
         tubes: l.tubes,
         specials: Vec::new(),
         bays: l.bays,
-        wing: None,
+        wing: 0,
+        passages: Passages::default(),
     }
 }
 
@@ -359,7 +363,8 @@ pub(super) fn titan() -> ShipSpec {
         tubes: l.tubes,
         specials: Vec::new(),
         bays: l.bays,
-        wing: None,
+        wing: 0,
+        passages: Passages::default(),
     }
 }
 
@@ -414,7 +419,8 @@ pub(super) fn hauler() -> ShipSpec {
         tubes: l.tubes,
         specials: Vec::new(),
         bays: l.bays,
-        wing: None,
+        wing: 0,
+        passages: Passages::default(),
     }
 }
 
@@ -522,7 +528,8 @@ pub(super) fn depot() -> ShipSpec {
         tubes: l.tubes,
         specials: Vec::new(),
         bays: l.bays,
-        wing: None,
+        wing: 0,
+        passages: Passages::default(),
     }
 }
 
@@ -589,7 +596,8 @@ pub(super) fn pan() -> ShipSpec {
         tubes: l.tubes,
         specials: Vec::new(),
         bays: l.bays,
-        wing: None,
+        wing: 0,
+        passages: Passages::default(),
     }
 }
 
@@ -674,7 +682,8 @@ pub(super) fn mimas() -> ShipSpec {
         tubes: l.tubes,
         specials: Vec::new(),
         bays: l.bays,
-        wing: None,
+        wing: 0,
+        passages: Passages::default(),
     }
 }
 
@@ -746,7 +755,8 @@ pub(super) fn hyperion() -> ShipSpec {
         tubes: l.tubes,
         specials: Vec::new(),
         bays: l.bays,
-        wing: None,
+        wing: 0,
+        passages: Passages::default(),
     }
 }
 
@@ -837,7 +847,8 @@ pub(super) fn enceladus() -> ShipSpec {
         tubes: l.tubes,
         specials: Vec::new(),
         bays: l.bays,
-        wing: None,
+        wing: 0,
+        passages: Passages::default(),
     }
 }
 

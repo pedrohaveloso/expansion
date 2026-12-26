@@ -2,7 +2,8 @@
 //! the doors where its own habits allow.
 
 use super::super::arms::{Cannon, Missile, Rail, Special};
-use super::super::spec::{ModuleKind as K, Role, ShipClass, ShipSpec};
+use super::super::passages::Passages;
+use super::super::spec::{Faction, ModuleKind as K, Role, ShipClass, ShipSpec};
 use super::{Layout, arms, turn_acceleration, turn_rate};
 use bevy::math::DVec3;
 
@@ -65,7 +66,7 @@ pub(super) fn labrador() -> ShipSpec {
     .guns(7.2, 60)
     .missiles(9.0, 16)
     .engines(0.94, 0.86)
-    .carrying(ShipClass::Petrel, 6)
+    .carrying(6)
 }
 
 /// Coalition fleet carrier: two flight decks around a spine, with catapults that open ahead.
@@ -121,7 +122,7 @@ pub(super) fn mediterranean() -> ShipSpec {
     .guns(8.0, 90)
     .missiles(9.0, 30)
     .engines(0.92, 0.82)
-    .carrying(ShipClass::Petrel, 8)
+    .carrying(8)
 }
 
 /// Directorate light carrier: craft sleep in two nacelles, under a fan of plates that shows
@@ -168,7 +169,7 @@ pub(super) fn juno() -> ShipSpec {
     .guns(5.0, 60)
     .missiles(8.0, 16)
     .engines(0.98, 0.92)
-    .carrying(ShipClass::Harpy, 6)
+    .carrying(6)
 }
 
 /// Directorate fleet carrier: a ring of eight doors around the hull, all facing the enemy.
@@ -230,7 +231,7 @@ pub(super) fn vesta() -> ShipSpec {
     .guns(6.4, 90)
     .missiles(9.0, 24)
     .engines(0.96, 0.88)
-    .carrying(ShipClass::Harpy, 8)
+    .carrying(8)
 }
 
 /// Free Front carrier: an ore train whose sheds learned to open sideways.
@@ -280,7 +281,7 @@ pub(super) fn farbauti() -> ShipSpec {
     .guns(7.0, 50)
     .missiles(9.0, 14)
     .engines(0.92, 0.86)
-    .carrying(ShipClass::Tick, 8)
+    .carrying(8)
 }
 
 /// Free Front mother ship: a drilled-out drum with its whole bow open, and a swarm inside.
@@ -351,16 +352,29 @@ pub(super) fn hyrrokkin() -> ShipSpec {
     .guns(6.4, 90)
     .missiles(10.0, 26)
     .engines(0.90, 0.84)
-    .carrying(ShipClass::Tick, 12)
+    .carrying(12)
 }
 
 /// Figures every small craft shares; there is no room aboard for anything else.
 fn craft(l: Layout, class: ShipClass, role: &'static str, length: f64, cruise: f64) -> ShipSpec {
+    use Cannon::{Guarda, Libelula, Prego, Sentinela, Vespa};
+    use Missile::{Brisa, Marreta, Naja, Rebite, Siroco, Surucucu};
     let faction = class.faction();
-    let (missile, rail, cannon) = match class {
-        ShipClass::Petrel => (Missile::Brisa, Rail::Aldeia, Cannon::Guarda),
-        ShipClass::Harpy => (Missile::Naja, Rail::Agulha, Cannon::Vespa),
-        _ => (Missile::Rebite, Rail::Pua, Cannon::Prego),
+    let (missile, cannon) = match class {
+        ShipClass::Petrel => (Brisa, Guarda),
+        ShipClass::Swallow => (Brisa, Sentinela),
+        ShipClass::Albatross => (Siroco, Guarda),
+        ShipClass::Harpy => (Naja, Vespa),
+        ShipClass::Sylph => (Naja, Libelula),
+        ShipClass::Erinys => (Surucucu, Vespa),
+        ShipClass::Beetle => (Marreta, Prego),
+        _ => (Rebite, Prego),
+    };
+    // Nothing aboard fires slugs; the lightest railgun of the nation fills the field.
+    let rail = match faction {
+        Faction::Earth => Rail::Aldeia,
+        Faction::Venus => Rail::Agulha,
+        Faction::Saturn => Rail::Pua,
     };
     ShipSpec {
         class,
@@ -390,15 +404,16 @@ fn craft(l: Layout, class: ShipClass, role: &'static str, length: f64, cruise: f
         tubes: l.tubes,
         specials: Vec::new(),
         bays: Vec::new(),
-        wing: None,
+        wing: 0,
+        passages: Passages::default(),
     }
 }
 
-/// Compartments of a craft, all in one pressure shell.
-fn cockpit(l: &mut Layout, wide: f64) {
-    let seat = l.module(K::Bridge, [0.0, 0.2, -3.6], [wide * 0.62, 0.8, 1.6]);
-    l.module(K::Magazine, [0.0, -0.5, -0.6], [wide * 0.6, 0.5, 1.0]);
-    l.module(K::Reactor, [0.0, 0.0, 2.2], [wide * 0.62, 0.9, 1.3]);
+/// Compartments of a craft, all in one pressure shell around `z`.
+fn cockpit(l: &mut Layout, wide: f64, z: f64) {
+    let seat = l.module(K::Bridge, [0.0, 0.2, z - 3.6], [wide * 0.62, 0.8, 1.6]);
+    l.module(K::Magazine, [0.0, -0.5, z - 0.6], [wide * 0.6, 0.5, 1.0]);
+    l.module(K::Reactor, [0.0, 0.0, z + 2.2], [wide * 0.62, 0.9, 1.3]);
     l.crew(seat, &[Role::Pilot, Role::Gunner]);
 }
 
@@ -407,7 +422,7 @@ pub(super) fn petrel() -> ShipSpec {
     let mut l = Layout::new();
     l.hull([0.0, 0.0, -6.6], [2.0, 1.7, 0.5], 46.0);
     l.hull([0.0, 0.0, -0.6], [1.5, 1.4, 5.6], 16.0);
-    cockpit(&mut l, 1.5);
+    cockpit(&mut l, 1.5, 0.0);
     l.module(K::Drive, [0.0, 0.0, 6.4], [1.5, 1.5, 1.9]);
     l.mirrored(K::Tank, [2.1, 0.0, 1.6], [0.7, 0.7, 2.6]);
     l.module(K::Sensors, [0.0, 1.7, -1.6], [0.3, 0.5, 0.4]);
@@ -424,7 +439,7 @@ pub(super) fn petrel() -> ShipSpec {
 pub(super) fn harpy() -> ShipSpec {
     let mut l = Layout::new();
     l.hull([0.0, 0.0, -1.0], [1.4, 1.1, 6.4], 14.0);
-    cockpit(&mut l, 1.4);
+    cockpit(&mut l, 1.4, 0.0);
     l.module(K::Drive, [0.0, 0.0, 6.4], [1.4, 1.4, 2.0]);
     l.mirrored(K::Tank, [1.5, 0.0, 2.4], [0.5, 0.6, 2.2]);
     l.module(K::Sensors, [0.0, 1.3, -4.0], [0.3, 0.4, 0.5]);
@@ -441,7 +456,7 @@ pub(super) fn harpy() -> ShipSpec {
         ],
     );
     l.pdc([0.0, -1.1, -1.0], [0.0, -1.0, 0.0]);
-    let mut ship = craft(l, ShipClass::Harpy, "Interceptadora", 15.0, 7.4);
+    let mut ship = craft(l, ShipClass::Harpy, "Nave de ataque", 15.0, 7.4);
     ship.torpedoes = 6;
     ship
 }
@@ -451,7 +466,7 @@ pub(super) fn tick() -> ShipSpec {
     let mut l = Layout::new();
     l.hull([0.0, 0.0, -3.2], [2.0, 2.0, 2.4], 30.0);
     l.hull([0.0, 0.0, 1.8], [1.3, 1.3, 3.4], 18.0);
-    cockpit(&mut l, 1.5);
+    cockpit(&mut l, 1.5, 0.0);
     l.module(K::Drive, [0.0, 0.0, 6.4], [1.6, 1.6, 1.9]);
     l.module(K::Tank, [0.0, 1.9, 2.4], [0.9, 0.9, 0.9]);
     l.module(K::Sensors, [0.0, 2.3, -2.6], [0.3, 0.6, 0.3]);
@@ -462,6 +477,120 @@ pub(super) fn tick() -> ShipSpec {
     let mut ship = craft(l, ShipClass::Tick, "Nave de ataque", 16.0, 5.6);
     ship.arms.special = Some(Special::Chuvisco);
     ship
+}
+
+/// Two cannons and little else: fast enough to get between a carrier and what is coming.
+fn interceptor(l: Layout, class: ShipClass, length: f64, cruise: f64) -> ShipSpec {
+    ShipSpec {
+        torpedoes: 2,
+        pdc_rounds: 2_200,
+        ..craft(l, class, "Interceptadora", length, cruise)
+    }
+}
+
+/// Two missiles meant for capital ships and the patience to deliver them.
+fn bomber(l: Layout, class: ShipClass, length: f64, cruise: f64) -> ShipSpec {
+    ShipSpec {
+        torpedoes: 2,
+        decoys: 10,
+        ..craft(l, class, "Bombardeira", length, cruise)
+    }
+}
+
+/// Coalition interceptor: bent wings and a forked tail.
+pub(super) fn swallow() -> ShipSpec {
+    let mut l = Layout::new();
+    l.hull([0.0, 0.0, -0.8], [1.2, 1.1, 5.4], 13.0);
+    cockpit(&mut l, 1.2, -0.4);
+    l.module(K::Drive, [0.0, 0.0, 5.8], [1.3, 1.3, 1.8]);
+    l.mirrored(K::Tank, [1.6, 0.0, 1.8], [0.5, 0.5, 1.9]);
+    l.module(K::Sensors, [0.0, 1.4, -4.4], [0.25, 0.4, 0.3]);
+    l.mirrored(K::Thrusters, [1.4, 0.0, -4.4], [0.25, 0.25, 0.4]);
+    l.mirrored(K::Radiator, [3.4, 0.0, 2.2], [1.0, 0.08, 1.2]);
+    l.launchers(2.6, AHEAD, &[[2.0, -0.6, -1.6], [-2.0, -0.6, -1.6]]);
+    l.pdc([0.0, 1.1, -1.2], [0.0, 1.0, 0.0]);
+    l.pdc([0.0, -1.1, -1.2], [0.0, -1.0, 0.0]);
+    interceptor(l, ShipClass::Swallow, 14.0, 8.4)
+}
+
+/// Directorate interceptor: a needle through a ring of armour.
+pub(super) fn sylph() -> ShipSpec {
+    let mut l = Layout::new();
+    l.hull([0.0, 0.0, -0.8], [1.1, 1.0, 5.8], 11.0);
+    cockpit(&mut l, 1.1, -0.4);
+    l.module(K::Drive, [0.0, 0.0, 5.9], [1.2, 1.2, 1.7]);
+    l.mirrored(K::Tank, [1.3, 0.0, 1.6], [0.4, 0.5, 1.8]);
+    l.module(K::Sensors, [0.0, 1.2, -4.6], [0.25, 0.35, 0.4]);
+    l.mirrored(K::Thrusters, [1.2, 0.0, -5.0], [0.22, 0.22, 0.4]);
+    l.module(K::Radiator, [0.0, 2.0, 4.0], [0.08, 0.9, 1.1]);
+    l.launchers(2.6, AHEAD, &[[2.2, 0.0, -1.6], [-2.2, 0.0, -1.6]]);
+    l.pdc([0.0, 1.0, -1.4], [0.0, 1.0, 0.0]);
+    l.pdc([0.0, -1.0, -1.4], [0.0, -1.0, 0.0]);
+    interceptor(l, ShipClass::Sylph, 14.0, 9.4)
+}
+
+/// Free Front interceptor: two tanks with a waist between them.
+pub(super) fn hornet() -> ShipSpec {
+    let mut l = Layout::new();
+    l.hull([0.0, 0.0, -3.4], [1.7, 1.6, 2.2], 22.0);
+    l.hull([0.0, 0.0, 1.6], [1.2, 1.2, 3.2], 14.0);
+    cockpit(&mut l, 1.4, -0.2);
+    l.module(K::Drive, [0.0, 0.0, 5.8], [1.4, 1.4, 1.8]);
+    l.mirrored(K::Tank, [1.9, 0.0, 2.2], [0.8, 0.8, 0.8]);
+    l.module(K::Sensors, [0.6, 1.9, -3.6], [0.25, 0.5, 0.25]);
+    l.mirrored(K::Thrusters, [1.9, 0.0, -3.8], [0.3, 0.3, 0.4]);
+    l.module(K::Radiator, [0.0, 2.1, 3.4], [0.08, 0.9, 1.1]);
+    l.launchers(2.6, AHEAD, &[[2.3, -0.4, -4.4], [-2.3, -0.4, -4.4]]);
+    l.pdc([0.0, 1.6, -2.0], [0.0, 1.0, 0.0]);
+    l.pdc([0.0, -1.6, -2.6], [0.0, -1.0, 0.0]);
+    interceptor(l, ShipClass::Hornet, 14.0, 7.6)
+}
+
+/// Coalition bomber: long level wings with a missile under each.
+pub(super) fn albatross() -> ShipSpec {
+    let mut l = Layout::new();
+    l.hull([0.0, 0.0, -9.0], [2.3, 1.9, 0.6], 56.0);
+    l.hull([0.0, 0.0, -1.0], [1.8, 1.6, 7.6], 20.0);
+    cockpit(&mut l, 1.8, -2.0);
+    l.module(K::Drive, [0.0, 0.0, 8.8], [1.8, 1.8, 2.2]);
+    l.mirrored(K::Tank, [2.5, 0.0, 3.6], [0.9, 0.9, 3.2]);
+    l.module(K::Sensors, [0.0, 2.0, -4.0], [0.35, 0.6, 0.4]);
+    l.mirrored(K::Thrusters, [2.1, 0.0, -7.2], [0.35, 0.35, 0.5]);
+    l.mirrored(K::Radiator, [4.9, 0.0, 1.0], [1.9, 0.08, 1.8]);
+    l.launchers(5.0, AHEAD, &[[3.4, -1.2, -4.0], [-3.4, -1.2, -4.0]]);
+    l.pdc([0.0, 1.6, 2.0], [0.0, 1.0, 0.0]);
+    bomber(l, ShipClass::Albatross, 22.0, 4.6)
+}
+
+/// Directorate bomber: one long blade with its two lances along the back.
+pub(super) fn erinys() -> ShipSpec {
+    let mut l = Layout::new();
+    l.hull([0.0, 0.0, -1.0], [1.7, 1.3, 9.0], 18.0);
+    cockpit(&mut l, 1.6, -2.4);
+    l.module(K::Drive, [0.0, 0.0, 9.0], [1.7, 1.7, 2.2]);
+    l.mirrored(K::Tank, [1.9, 0.0, 4.0], [0.6, 0.8, 2.8]);
+    l.module(K::Sensors, [0.0, 1.6, -7.2], [0.3, 0.5, 0.5]);
+    l.mirrored(K::Thrusters, [1.7, 0.0, -7.6], [0.3, 0.3, 0.5]);
+    l.module(K::Radiator, [0.0, -2.7, 5.0], [0.08, 1.2, 2.0]);
+    l.launchers(5.4, AHEAD, &[[1.1, 1.7, -4.6], [-1.1, 1.7, -4.6]]);
+    l.pdc([0.0, -1.3, -1.0], [0.0, -1.0, 0.0]);
+    bomber(l, ShipClass::Erinys, 22.0, 5.4)
+}
+
+/// Free Front bomber: whatever plate was left over, folded into a shell.
+pub(super) fn beetle() -> ShipSpec {
+    let mut l = Layout::new();
+    l.hull([0.0, 0.6, -0.4], [2.8, 1.6, 6.4], 62.0);
+    l.hull([0.0, 0.0, -7.2], [1.7, 1.4, 1.6], 34.0);
+    cockpit(&mut l, 1.9, -1.6);
+    l.module(K::Drive, [0.0, 0.0, 8.6], [1.9, 1.9, 2.2]);
+    l.mirrored(K::Tank, [2.3, -1.4, 3.4], [1.1, 1.1, 1.1]);
+    l.module(K::Sensors, [-1.0, 1.9, -7.0], [0.3, 0.6, 0.3]);
+    l.mirrored(K::Thrusters, [3.1, 0.4, -4.4], [0.35, 0.35, 0.5]);
+    l.mirrored(K::Radiator, [4.4, 0.6, 3.4], [1.3, 0.08, 1.8]);
+    l.launchers(5.0, AHEAD, &[[1.6, -1.9, -4.6], [-1.6, -1.9, -4.6]]);
+    l.pdc([0.0, 2.2, 0.6], [0.0, 1.0, 0.0]);
+    bomber(l, ShipClass::Beetle, 21.0, 4.2)
 }
 
 /// Pods a craft carries for its rockets, one on each side.
