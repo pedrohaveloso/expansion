@@ -153,3 +153,43 @@ Quem conseguisse trocar os arquivos publicados poderia rodar qualquer coisa no c
 ## 2026-12-25: dois repositórios públicos
 
 O código fica em `expansion` e o jogo compilado em `expansion-releases`, para que baixar o jogo não dependa de clonar nada e o histórico do código não carregue arquivos grandes. Um repositório privado exigiria uma senha dentro do executável.
+
+## 2026-12-25: árvores de tecnologia com 40 naves por nação
+
+Pedido do usuário, com War Thunder como referência de estrutura: a árvore desce por postos, em colunas por tipo de nave, e o jogador começa com uma nave básica. São cinco linhas porque cinco papéis se distinguem de verdade nesta simulação: velocidade e defesa, mísseis, equilíbrio, railgun e blindagem. Algumas naves abrem dois ou três caminhos, para a escolha importar.
+
+Substitui as oito classes por nação. A batalha personalizada aceita qualquer nave, para não travar quem só quer experimentar. Os outros modos exigem pesquisa, porque sem isso a árvore não teria função.
+
+## 2026-12-25: um modelo para cada nave
+
+Pedido do usuário: nada de casco genérico. Cada classe parte de uma ideia (um canhão com cabine, um tambor revólver, uma harpa de mísseis, uma refinaria armada) e tem função própria em `view/hulls/`. As ferramentas comuns ficam em `kit.rs` e carregam só os hábitos de cada nação, não formas prontas.
+
+## 2026-12-25: armas não atravessam a própria nave
+
+O usuário pediu para conferir se os tiros passavam por dentro da nave. Passavam, inclusive em classes antigas: as torres do Adriático e do Atlântico atiravam através do escudo de proa, e os mísseis da Dafne, do Jápeto e do Mimas saíam pela cabine. As torres subiram para barbetas, os tubos mudaram de lugar e, em batalha, uma arma com o casco na frente segura o tiro. A nave também rola sozinha para dar linha de tiro às torres.
+
+## 2026-12-25: cada nação com suas armas, e alcance de míssil
+
+Antes todas as naves tinham o mesmo míssil, a mesma railgun e o mesmo canhão. Agora são 18 mísseis, 12 railguns e 9 canhões. O alcance vem do motor e da bateria do míssil e depende do movimento do alvo, então a interface calcula dois limites, com o alvo parado e com o alvo fugindo, em vez de mostrar um número fixo.
+
+## 2026-12-25: pilotagem estabilizada por padrão
+
+O usuário achou o voo difícil ao jogar com amigos e pediu um meio-termo que não deixasse de ser realista. Motor, giro e propulsores ficaram mais fortes, e os propulsores passaram a gastar a deriva lateral sozinhos. A velocidade para a frente continua intacta e virar ainda exige planejar. Substitui a decisão "assistência de voo desligada por padrão"; a inércia pura continua em Configurações. Um limite de velocidade foi descartado, porque tiraria a manobra de virar e frear.
+
+## 2026-12-25: texturas com o dobro da resolução e menos memória
+
+O usuário queria mais detalhe sem o jogo pesar mais. Comprimidas em BC1 e BC5, as texturas de 2048 ocupam menos que as de 1024 sem compressão. A compressão é feita na abertura, e não guardada em arquivo: as texturas continuam geradas por código e o executável não cresce.
+
+## 2026-12-25: imagens da árvore na mesma escala
+
+O usuário notou que naves de 28 m e de 218 m pareciam iguais. Todas usam agora os mesmos metros por pixel. Como as menores ficam pequenas, clicar abre a nave em 3D ao lado, para girar e aproximar. As imagens são desenhadas pelo processador a partir dos modelos, para nunca ficarem desatualizadas nem ocuparem espaço no executável.
+
+## 2026-12-25: dez lugares
+
+Um cenário novo só com outro planeta ao fundo não mudaria a batalha. Por isso alguns mudam os obstáculos: anéis em disco, tanques em órbita, destroços, um cometa.
+
+## 2026-12-25: equilíbrio medido em 3.360 duelos
+
+Com 120 classes, conferir uma por uma na mão não funciona. O relatório de duelos põe cada classe contra todas as outras do mesmo posto, e um script ajustou cadência e blindagem das que ficavam fora da faixa. O ajuste mostrou que o assalto vencia demais por causa dos canhões contra naves, e não da chapa, então foram eles que perderam força.
+
+Um duelo não mede tudo. Naves de artilharia e de mísseis pesados rendem mais com escolta, por isso algumas ficaram abaixo da média de propósito.

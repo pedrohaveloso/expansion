@@ -19,11 +19,20 @@ Precisa de uma placa de vídeo com Vulkan. Foi feito para rodar bem em uma GTX 1
 
 ## Modos
 
+- **Carreira:** batalhas entre esquadras do mesmo posto. O que você faz rende pesquisa, e a pesquisa abre as próximas naves da árvore.
 - **Instrução:** cinco lições curtas, de voar a comandar uma esquadra. Comece por aqui.
 - **Campanha:** duas naves longe de casa, quatro setores hostis. Dano, munição e gente perdida continuam de uma batalha para outra. Portos vendem reparos, reformas e naves. O progresso é salvo sozinho.
 - **Operações:** oito missões com objetivos próprios, como escoltar um comboio, fugir de uma emboscada ou tomar um entreposto.
 - **Sobrevivência:** ondas cada vez maiores, com recorde salvo.
-- **Batalha personalizada:** 24 classes, oito por nação, até 16 naves, três nações em até três lados, distância, asteroides e local à escolha.
+- **Batalha personalizada:** qualquer nave das três árvores, até 16 de uma vez, em até três lados, com dez lugares, distância e obstáculos à escolha.
+
+## Árvore de tecnologia
+
+São 120 naves, 40 por nação, cada uma com modelo próprio. A árvore desce em cinco linhas de oito postos: escolta, mísseis, linha, artilharia e assalto. Algumas naves abrem caminho para mais de um tipo.
+
+![Árvore de tecnologia da Coalizão Terrestre](docs/images/tree.jpg)
+
+As imagens usam a mesma escala: a menor nave tem 28 m e a maior, 218 m. Clicar em uma a abre em 3D, com a ficha ao lado. Cada nação tem seus próprios mísseis, railguns e canhões, e nenhum é igual ao de outra.
 
 ## Jogar com amigos
 
@@ -33,7 +42,7 @@ Até quatro pessoas na mesma batalha, no Linux ou no Windows, sem instalar mais 
 2. Os outros copiam o código e clicam em **Entrar com o código copiado**.
 3. Quem criou escolhe o modo e inicia. A batalha abre para todos.
 
-Na batalha personalizada, cada um escolhe a nave e o lado: dá para lutar uns contra os outros ou juntos. Em operações e sobrevivência todos ficam do mesmo lado. Na campanha, os convidados comandam naves da esquadra de quem criou a sala, e o progresso fica com essa pessoa.
+Na batalha personalizada, cada um escolhe a nave e o lado: dá para lutar uns contra os outros ou juntos. Em carreira, operações e sobrevivência todos ficam do mesmo lado. Na campanha, os convidados comandam naves da esquadra de quem criou a sala, e o progresso fica com essa pessoa.
 
 Todos precisam da mesma versão do jogo, e a atualização automática cuida disso. Online não há pausa nem mudança na velocidade do tempo. Se alguém cair, o piloto automático assume a nave até a pessoa voltar. Se quem criou a sala sair, a partida acaba.
 
@@ -56,8 +65,8 @@ A conexão é direta entre os computadores sempre que os roteadores permitem. Qu
 | `A` `D` `Espaço` `Z` | propulsores laterais |
 | `Y` | igualar a velocidade com a do alvo |
 | `F` | manter o nariz na solução de tiro |
-| `1` `2` `3` e clique | railgun, canhões de defesa no manual, torpedos |
-| `G` (segurar) | lançar torpedos sem trocar de arma |
+| `1` `2` `3` e clique | railgun, canhões de defesa no manual, mísseis |
+| `G` (segurar) | lançar mísseis sem trocar de arma |
 | `H` | escolher o sistema do alvo a atingir |
 | `R` | canhões automáticos: defesa, fogo livre, cessar fogo |
 | `V` | soltar iscas |
@@ -75,7 +84,9 @@ A conexão é direta entre os computadores sempre que os roteadores permitem. Qu
 
 No mapa, clicar em um inimigo o seleciona, o botão direito gira a vista e a roda aproxima. O tempo para ao abrir; `Enter` solta.
 
-A deriva fica por sua conta: a velocidade que a nave já tinha continua valendo. Em Configurações dá para ligar a assistência de voo, que faz o `W` corrigir a deriva sozinho.
+A nave tem inércia, mas os propulsores gastam sozinhos a deriva lateral: ao soltar o `W`, ela segue para a frente e para de escorregar em alguns segundos. Em Configurações, "Pilotagem" muda isso para assistida, em que o motor também corrige o rumo, ou para inércia pura.
+
+Com um alvo selecionado, a faixa acima das armas mostra se o míssil chega até ele: no verde acerta mesmo que o alvo fuja, no amarelo só se ele não fugir.
 
 Volume, velocidade do mouse, qualidade gráfica e tamanho da interface ficam em Configurações, também disponível na pausa.
 

@@ -20,6 +20,7 @@ Li avaliações e discussões de jogadores sobre jogos de combate espacial reali
 | Campanha | dano, munição e tripulação que continuam; decisões entre batalhas |
 | Operações | missões avulsas com objetivos diferentes |
 | Sobrevivência | ondas cada vez mais fortes, para medir até onde se chega |
+| Carreira | batalhas equilibradas que abrem a árvore de tecnologia, uma nave por vez |
 | Batalha personalizada | liberdade total, sem nada para desbloquear |
 
 ## Princípios

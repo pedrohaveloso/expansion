@@ -3,6 +3,7 @@
 ```text
 src/
   main.rs        opções de linha de comando
+  career.rs      pesquisa, árvores e escalação da carreira
   campaign.rs    regras da campanha e formato do salvamento
   store.rs       leitura e gravação de arquivos JSON
   update.rs      consulta, confere e instala versões novas
@@ -15,14 +16,16 @@ src/
     mod.rs       Battle: passo fixo, colisões de tiros, eventos
     mission.rs   objetivos, reforços, ondas e registro de feitos
     scenario.rs  operações e modo sobrevivência
-    field.rs     asteroides, linha de visão e colisões entre naves
-    spec.rs      facções, classes e posição de cada módulo
+    field.rs     lugares, obstáculos, linha de visão e colisões entre naves
+    spec.rs      nações, árvores de classes e tipos que descrevem uma nave
+    arms.rs      mísseis, railguns e canhões de cada nação
+    yards/       desenho de cada classe: módulos, blindagem, armas, um arquivo por nação
     ship.rs      voo, energia, calor, tripulação, reparos
     damage.rs    trajeto de um projétil dentro da nave
-    ordnance.rs  canhões, railguns, torpedos, iscas
+    ordnance.rs  disparo e voo de tiros, mísseis e iscas
     ai.rs        comandante automático e ordens
     replica.rs   cópia de uma batalha decidida em outro computador
-    navigation.rs  assistência de voo: rumo, parada e viagem até um ponto
+    navigation.rs  estabilização, rumo, parada, viagem até um ponto e rolagem das torres
     math.rs      interceptação, geometria, números aleatórios
   view/          tudo que aparece ou faz som
     game.rs      ponte entre a simulação e a tela, modos, início de batalha
@@ -30,6 +33,8 @@ src/
     update.rs    tela que cobre o menu durante uma atualização
     online.rs    sala, convites e ligação entre a rede e a batalha
     menu.rs      páginas do menu
+    tree.rs      árvore de tecnologia, carreira e nave em exibição
+    portraits.rs imagens das naves para a árvore, desenhadas na CPU
     campaign.rs  mapa, porto e sinais
     lessons.rs   lições e o instrutor
     settings.rs  preferências
@@ -37,18 +42,23 @@ src/
     camera.rs    câmeras, teclado e mouse
     hud.rs       interface de batalha
     chart.rs     mapa tático em 3D
+    reach.rs     faixa de alcance do míssil
     radar.rs     radar
     hitcam.rs    câmera de impacto em raio-X
-    ships.rs     entidades das naves e torpedos
+    ships.rs     entidades das naves e mísseis, modelos sob demanda
     wrecks.rs    cortes do casco e destroços
-    rocks.rs     asteroides
+    rocks.rs     asteroides, gelo, destroços e tanques
+    sky.rs       planeta, anéis, cor do sol e cauda do cometa
     fx.rs        traçantes, faíscas, gás, explosões
     audio.rs     sons e música sintetizados
-    world.rs     materiais, sol, estrelas, planetas
+    world.rs     materiais, sol e estrelas
     hulls.rs     modelos das naves e peças comuns
-    hulls/yards.rs  classes com casco próprio
+    hulls/kit.rs    ferramentas de modelagem com o estilo de cada nação
+    hulls/earth.rs, venus.rs, saturn.rs  um modelo por classe
+    hulls/yards.rs  cascos próprios das primeiras classes
     meshes.rs    construtor de malhas, oclusão, traçado de raios
     textures.rs  texturas, bandeiras, ícones
+    blocks.rs    compressão BC1 e BC5
     ui.rs        fontes, cores e botões
     tour.rs      passeio automático por todas as telas
     glow.wesl    shader de pluma, atmosfera e holograma
@@ -69,7 +79,7 @@ Um computador cria a sala e roda a batalha de verdade. Os outros constroem a mes
 
 - **Relógio adiantado.** O convidado roda alguns passos à frente do anfitrião, o bastante para os comandos dele chegarem três passos antes de serem usados. O anfitrião informa essa folga em cada boletim, e o convidado acelera ou desacelera até 6% para mantê-la. Assim a própria nave responde na hora.
 - **Previsão.** A cópia usa a mesma física de voo (`Ship::coast`), sem sorteios e sem dano. Como as naves têm muita inércia, a posição prevista erra por pouco.
-- **Correção.** Vinte vezes por segundo chega um boletim (`Report`) com posição, giro e comandos de todas as naves, torpedos e iscas, mais a condição interna de um quinto das naves. `Battle::correct` refaz o voo desde aquele instante e puxa a cópia 30% em direção ao resultado; acima de 60 m, ela salta.
+- **Correção.** Vinte vezes por segundo chega um boletim (`Report`) com posição, giro e comandos de todas as naves, mísseis e iscas, mais a condição interna de um quinto das naves. `Battle::correct` refaz o voo desde aquele instante e puxa a cópia 30% em direção ao resultado; acima de 60 m, ela salta.
 - **Notícias.** O que não pode se perder (acertos, avarias, tiros de railgun, reforços, resultado) vai em ordem e com garantia (`News`).
 - **Tiros.** O disparo do convidado aparece na tela dele na hora. Quem decide se acertou é o anfitrião.
 - **Desconfiança.** Tudo que chega é validado: direções normalizadas, índices conferidos, tamanhos limitados.
@@ -94,16 +104,23 @@ No espaço da nave, a proa aponta para -Z, a popa para +Z e o dorso para +Y, em 
 - Os destroços são cortados em outra thread quando uma classe aparece na batalha, e as malhas são compartilhadas entre naves da mesma classe. `scatter` divide só os triângulos que o rasgo atravessa. O brilho da borda é uma textura estreita aplicada pela distância até o corte.
 - O planeta e os anéis têm a luz do Sol gravada nas cores dos vértices, porque o Sol não se move.
 
+## Superfícies
+
+As texturas dos cascos, das máquinas e das rochas têm 2048 × 2048, com 128 texels por metro. `blocks.rs` as comprime na abertura: BC1 para cor e para oclusão, rugosidade e metal, e BC5 para as normais. Cada superfície ocupa 11 MB na placa de vídeo, contra 17 MB das antigas, que tinham metade da resolução e nenhuma compressão. Os planetas são pintados em outra thread quando o lugar é escolhido, e só o atual fica na memória.
+
 ## Nova classe de nave
 
-1. Acrescente a variante em `ShipClass` e a função de layout em `spec.rs`.
-2. Modele o casco em `hulls/yards.rs`, com as peças de `hulls.rs`, ou reaproveite a função da facção.
-3. Inclua a nave em `ShipClass::of`, `ALL`, `EVERY` e `tier`. `ShipClass::core` é a linha fixa das missões e não precisa mudar.
-4. Rode os testes e o relatório de balanceamento.
+1. Acrescente a classe a uma linha de `fleet!`, em `spec.rs`. Nação, linha e posto vêm da posição. Cada linha tem oito.
+2. Desenhe o interior em `sim/yards/`, com `Layout`. `launch` calcula tripulação, motor e tamanho; `guns`, `missiles` e `engines` ajustam o resto. Ligue a função em `drawing`.
+3. Modele o casco em `view/hulls/`, com `Kit`, e ligue a função em `assemble`. Comece pelo que a nave faz: cada uma tem uma silhueta própria.
+4. Se ela abre ou depende de outro tipo de nave, inclua o par em `OFFSHOOTS`, em `career.rs`.
+5. Rode os testes. Eles conferem se cada arma atira sem atravessar o próprio casco, se nada flutua e se o modelo coincide com o volume atingível.
+6. Olhe a nave: `GALLERY=earth:3 cargo test --lib gallery -- --ignored` desenha a linha inteira em `target/gallery`, sem abrir o jogo.
+7. Rode o relatório de balanceamento e aumente `PROTOCOL`.
 
 ## Inicialização
 
-Texturas e sons são gerados antes do primeiro quadro. Os modelos das naves são calculados em metade dos núcleos, começando pela nave escolhida, e entram em uso à medida que ficam prontos. Uma batalha que precise de um modelo ainda inexistente espera por ele. Todos ficam na memória principal, mas só as classes da batalha, ou a nave do menu, ocupam a placa de vídeo (`launch_hulls`): as 26 juntas não cabem com folga em 2 GB. `cargo test --lib startup_report -- --ignored --nocapture` mostra quanto custa cada etapa.
+Texturas e sons são gerados antes do primeiro quadro. Os modelos das naves são feitos sob demanda em metade dos núcleos (`Slipway`), porque são 122. Uma batalha que precise de um modelo ainda inexistente espera por ele. Os últimos 14 ficam na memória principal, e só as classes da batalha, ou a nave do menu, ocupam a placa de vídeo. `cargo test --lib startup_report -- --ignored --nocapture` mostra quanto custa cada etapa.
 
 ## Salvamento
 

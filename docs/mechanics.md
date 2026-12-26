@@ -2,44 +2,34 @@
 
 Os números vivem no código. Esta página explica as regras e aponta onde cada valor está.
 
-## Classes
+## Árvores de tecnologia
 
-Oito por nação, da menor para a maior. As classes da Coalizão levam nomes de estreitos, mares e oceanos; as do Diretório, de montes e regiões de Vênus; as da Frente, de luas de Saturno. O prefixo do nome diz de quem é a nave: NCT, NDV, NFS, e NM para cargueiros.
+Cada nação tem 40 classes: cinco linhas de oito postos. A lista está em `fleet!`, em `src/sim/spec.rs`, e os desenhos em `src/sim/yards/`.
 
-| Coalizão Terrestre | Porte | Papel |
+| Linha | O que faz bem | O que falta |
 | --- | --- | --- |
-| Bering, 46 m | leve | patrulha com escudo de proa |
-| Gibraltar, 66 m | leve | corveta de uso geral |
-| Magalhães, 92 m | pesada | 8 tubos em dois blocos laterais |
-| Bósforo, 94 m | pesada | canhoneira de casco duplo |
-| Ormuz, 116 m | pesada | escolta: 14 canhões de defesa e muitas iscas |
-| Adriático, 150 m | pesada | cruzador |
-| Índico, 178 m | capital | 3 railguns fixas na proa |
-| Atlântico, 216 m | capital | encouraçado |
+| Escolta | velocidade, giro e canhões de defesa; abate mísseis | blindagem e alcance |
+| Mísseis | paióis fundos e muitos tubos | combate de perto |
+| Linha | um pouco de tudo | nada em especial |
+| Artilharia | railguns melhores e mais munição | defesa contra mísseis |
+| Assalto | blindagem e canhões pesados | velocidade |
 
-| Diretório de Vênus | Porte | Papel |
-| --- | --- | --- |
-| Sif, 28 m | leve | batedor: a mais rápida e a mais frágil |
-| Akna, 38 m | leve | interceptador |
-| Ártemis, 60 m | leve | corveta |
-| Freyja, 84 m | pesada | casco assimétrico, uma railgun fixa e uma em torre |
-| Têmis, 124 m | pesada | atiradora: uma railgun que recarrega em 2,8 s |
-| Danu, 138 m | pesada | cruzador |
-| Lakshmi, 158 m | pesada | três torres e quatro lâminas armadas |
-| Ishtar, 188 m | capital | cruzador de batalha |
+As nações resolvem os mesmos papéis de jeitos diferentes. A Coalizão põe chapa na proa e tanques em volta da espinha. O Diretório faz lâminas finas e velozes. A Frente arma o que já tinha: rebocadores, refinarias, uma tuneladora, um asteroide oco.
 
-| Frente Livre de Saturno | Porte | Papel |
-| --- | --- | --- |
-| Pan, 35 m | leve | canhoneira de defesa de ponto |
-| Dafne, 41 m | leve | lancha de torpedos |
-| Prometeu, 62 m | leve | mineradora armada |
-| Mimas, 80 m | pesada | proa com a blindagem mais grossa do jogo |
-| Hipérion, 98 m | pesada | 12 tubos e 60 torpedos |
-| Encélado, 150 m | pesada | navio de estaleiro com três torres |
-| Jápeto, 156 m | pesada | cruzador de torpedos |
-| Titã, 182 m | capital | nave-mãe |
+As classes da Coalizão levam nomes de estreitos, mares e oceanos; as do Diretório, de deusas do relevo de Vênus; as da Frente, de luas de Saturno. O prefixo do nome diz de quem é a nave: NCT, NDV, NFS, e NM para cargueiros.
 
-Operações e campanha usam a linha principal de cada nação (`ShipClass::core`) nos papéis fixos. As outras classes aparecem nas patrulhas, nos portos e na batalha personalizada.
+Operações e campanha usam `ShipClass::core` nos papéis fixos. O porte (`tier`) vem do posto: I e II são leves, III a VI pesadas, VII e VIII capitais.
+
+### Pesquisa
+
+As regras ficam em `src/career.rs`.
+
+- Cada capitão começa com a primeira nave da Linha de cada nação.
+- As naves não ficam só em linhas retas: algumas abrem também uma de outro tipo (`OFFSHOOTS`), e em alguns pontos só o desvio leva adiante (`BREAKS`). Ter qualquer uma das naves de cima basta.
+- Um posto custa 80, 200, 420, 750, 1.200, 1.800, 2.600 e 3.600 pontos, do I ao VIII. Os pontos são da nação da nave usada.
+- Uma batalha rende por tempo, acertos, mísseis abatidos, ondas e abates. Vencer multiplica por 1,5, e postos altos rendem mais.
+- Carreira, operações, sobrevivência e campanha rendem pesquisa e só aceitam naves já abertas. A batalha personalizada aceita qualquer uma e não rende nada.
+- Na carreira, os dois lados têm o mesmo número de naves, com no máximo um posto de diferença da sua.
 
 Uma batalha tem até três lados e termina quando sobra só um capaz de lutar.
 
@@ -47,24 +37,30 @@ Uma batalha tem até três lados e termina quando sobra só um capaz de lutar.
 
 A nave guarda a velocidade que tem. O motor principal só empurra para a frente, então frear exige virar. Cada queima consome Δv, que não volta.
 
-- Empuxo normal vai até o limite de cruzeiro da classe (1,7 a 8 g). Com a potência acima de 100%, vai até o limite estrutural (3,4 a 14,5 g).
-- Acima de 4,5 g o esforço da tripulação sobe; abaixo, desce. Passando de 100%, pessoas se ferem e o motor é limitado a 2 g quando elas apagam.
+- Empuxo normal vai até o limite de cruzeiro da classe (2,3 a 11 g). Com a potência acima de 100%, vai até o limite estrutural, perto do dobro.
+- Acima de 6 g o esforço da tripulação sobe; abaixo, desce. Passando de 100%, pessoas se ferem e o motor é limitado a 2 g quando elas apagam.
 - O motor só queima depois que o nariz chega à direção pedida: a nave corta, vira e então acelera.
-- O giro respeita a tripulação: a ponta da nave puxa no máximo 5 g no giro sustentado e 3 g ao começar ou parar. Por isso uma nave de 28 m gira muito mais rápido que uma de 200 m. A agilidade de cada nação ajusta o valor (`turn_rate` e `turn_acceleration`, em `spec.rs`).
+- O giro respeita a tripulação: a ponta da nave puxa por volta de 6,5 g no giro sustentado e 5 g ao começar ou parar. Por isso uma nave de 28 m gira muito mais rápido que uma de 200 m. A agilidade de cada nação ajusta o valor (`turn_rate` e `turn_acceleration`, em `yards/mod.rs`).
 - Quem gira a nave são os propulsores de manobra. Eles disparam para começar a virada e de novo, do outro lado, para pará-la. Destruídos, a nave vira devagar.
-- Os mesmos propulsores dão de 0,3 a 1,9 g de lado e servem para sair da linha de tiro.
+- Os mesmos propulsores dão de 0,7 a 4,6 g de lado e servem para sair da linha de tiro.
+- A nave com torres rola sozinha para dar linha de tiro a elas. A câmera não acompanha.
 
-Valores por classe: `src/sim/spec.rs`. Regras: `src/sim/ship.rs`.
+Valores por classe: `src/sim/yards/`. Os multiplicadores de motor, propulsores e propelente que valem para todas ficam no começo de `yards/mod.rs`. Regras: `src/sim/ship.rs`.
 
-### Assistência de voo
+### Pilotagem
 
-`src/sim/navigation.rs` transforma um pedido em rumo, potência e propulsores, dentro dos mesmos limites físicos de quem pilota na mão.
+`src/sim/navigation.rs` transforma um pedido em rumo, potência e propulsores, dentro dos mesmos limites físicos de quem pilota na mão. Em Configurações há três jeitos:
 
-- `W`, com a assistência ligada em Configurações, leva a nave para onde a câmera olha e gasta parte do empuxo anulando a deriva. Com 100% de potência, a velocidade se estabiliza em 420 m/s; com 50%, em 210.
+- **Estabilizada** (padrão): com `W`, os propulsores empurram para onde você olha enquanto o nariz ainda gira, e vão gastando a deriva lateral. Ao soltar, a velocidade para a frente continua e a de lado morre em alguns segundos. Virar em alta velocidade ainda leva tempo, porque a inércia é a mesma.
+- **Assistida**: o próprio motor vira para anular a deriva. Com 100% de potência, a velocidade se estabiliza em 420 m/s; com 50%, em 210.
+- **Inércia pura**: `W` é só motor para a frente, e a deriva é problema seu.
+
+Nos três:
+
 - `X` vira a popa para o movimento e queima até parar. A interface mostra a distância que falta.
 - `E` e o mapa mandam a nave a um ponto. Ela acelera, vira na hora certa, freia e chega parada, desviando de asteroides. A viagem termina a 120 m do destino.
 
-Parada e velocidade são medidas em relação ao campo de batalha. A assistência vem desligada: `W` é só motor para a frente, e a deriva continua. `X`, `E` e o mapa funcionam nos dois casos.
+Parada e velocidade são medidas em relação ao campo de batalha.
 
 ## Dano
 
@@ -78,7 +74,7 @@ Não há pontos de vida do casco. Cada projétil é um raio (`src/sim/damage.rs`
 
 ### Onde o tiro mata
 
-Não há limite de dano por tiro nem sorteio de morte súbita sem motivo. O que decide é por onde passa o projétil de railgun ou o jato de um torpedo:
+Não há limite de dano por tiro nem sorteio de morte súbita sem motivo. O que decide é por onde passa o projétil de railgun ou o jato de um míssil:
 
 - pelo núcleo do reator (24% centrais do volume): a nave explode na hora;
 - pelo vaso de contenção em volta (até 46%): começa a falha de contenção, com 14 s para ejetar com `B`;
@@ -92,18 +88,18 @@ Estados de um módulo: operante, danificado (65% do rendimento), crítico (30%) 
 | Módulo perdido | Consequência |
 | --- | --- |
 | Reator | por desgaste, 60% de chance de falha de contenção: 14 s para ejetar com `B` ou a nave explode. Sem reator, restam 150 s de bateria, sem motor principal nem railgun |
-| Paiol | perde os torpedos guardados; quanto mais cheio, maior a chance de explodir a nave |
+| Paiol | perde os mísseis guardados; quanto mais cheio, maior a chance de explodir a nave |
 | Tanque | vaza Δv |
 | Ponte | sem leme até outro tripulante assumir |
 | Sensores | canhões e railgun perdem precisão |
 | Radiadores | o calor acumula |
 | Controle de avarias | reparos e combate a incêndio mais lentos |
 
-Uma nave sai de combate quando explode, quando fica sem tripulação ou quando perde motor, railguns e torpedos.
+Uma nave sai de combate quando explode, quando fica sem tripulação ou quando perde motor, railguns e mísseis.
 
 ## Início da batalha
 
-As railguns e os torpedos de todos ficam travados por 12 s, e reforços chegam com 6 s de trava. Os canhões de defesa funcionam desde o começo. A tripulação inimiga ainda erra mais nos primeiros 40 s, enquanto acerta a solução de tiro.
+As railguns e os mísseis de todos ficam travados por 12 s, e reforços chegam com 6 s de trava. Os canhões de defesa funcionam desde o começo. A tripulação inimiga ainda erra mais nos primeiros 40 s, enquanto acerta a solução de tiro.
 
 ## Destruição
 
@@ -121,20 +117,89 @@ Reator, motor e railgun geram calor, e só os radiadores o jogam fora. Abertos, 
 
 ## Armas
 
-| | Railgun | Canhão de defesa | Torpedo |
-| --- | --- | --- | --- |
-| Velocidade | 14 km/s | 2,4 km/s | aproxima até 1,9 km/s, com 26 g |
-| Penetração | 950 mm | 62 mm | 520 mm, mais 26 estilhaços |
-| Munição | 16 a 180 | 1.200 a 3.800 por torre | 2 a 60 |
-| Uso | qualquer distância; quanto mais longe, mais fácil de desviar | torpedos, e naves a até 4,2 km | salvas |
+Cada nação tem seu arsenal, e cada classe escolhe um item de cada tipo. As tabelas ficam em `src/sim/arms.rs`.
 
-- As naves leves, a Têmis e o Índico têm railguns fixas na proa, e a nave se vira para atirar. As outras têm torres.
-- O torpedo usa navegação proporcional, serpenteia na aproximação final e aguenta 3 acertos de canhão; o quarto o destrói.
-- Iscas têm 42% de chance de desviar cada torpedo a menos de 12 km.
+### Mísseis
+
+O alcance é contra um alvo parado em relação à nave que atira. Se ele foge, diminui; se vem ao encontro, aumenta.
+
+| Míssil | Nação | Alcance | Perfura | Para que serve |
+| --- | --- | --- | --- | --- |
+| Brisa | Coalizão | 14 km | 420 mm | curto alcance, leve |
+| Minuano | Coalizão | 25 km | 520 mm | uso geral |
+| Mistral | Coalizão | 63 km | 500 mm | longo alcance |
+| Siroco | Coalizão | 34 km | 950 mm | pesado, contra naves grandes |
+| Zonda | Coalizão | 38 km | 560 mm | buscador que ignora iscas |
+| Harmatã | Coalizão | 57 km | 620 mm | longo alcance, abre em 4 ogivas |
+| Naja | Diretório | 10 km | 380 mm | curto alcance, muito ágil |
+| Urutu | Diretório | 20 km | 470 mm | uso geral, rápido |
+| Áspide | Diretório | 20 km | 540 mm | o mais rápido, pouco tempo de reação |
+| Serpe | Diretório | 28 km | 500 mm | furtivo, detectado tarde |
+| Basilisco | Diretório | 55 km | 680 mm | longo alcance e veloz |
+| Surucucu | Diretório | 42 km | 1.100 mm | perfurante, contra couraçados |
+| Rebite | Frente | 11 km | 340 mm | pequeno e numeroso |
+| Arpão | Frente | 28 km | 500 mm | uso geral, resistente |
+| Broca | Frente | 25 km | 1.250 mm | fura qualquer blindagem |
+| Marreta | Frente | 36 km | 700 mm | lento, enorme, difícil de abater |
+| Cascalho | Frente | 35 km | 520 mm | abre em 6 para saturar a defesa |
+| Picareta | Frente | 70 km | 560 mm | o de maior alcance |
+
+- O míssil usa navegação proporcional e serpenteia na aproximação final. Quando a bateria acaba, ele se autodestrói.
+- Harmatã e Cascalho abrem em vários mísseis menores a 5 km do alvo.
+- O Serpe e o Surucucu são detectados mais tarde, então os canhões têm menos tempo.
+- Iscas têm 42% de chance de desviar cada míssil a menos de 12 km. Alguns buscadores reduzem essa chance.
+
+A faixa acima das armas mostra se o míssil chega: verde é a distância em que acerta mesmo que o alvo fuja, amarelo é o máximo se ele não fugir, e o traço branco é o alvo. O mapa tático mostra os mesmos limites em círculos. Capitães veteranos só atiram na faixa verde, e os das naves de mísseis lançam salvas bem mais seguidas que os outros.
+
+### Railguns
+
+| Railgun | Nação | Velocidade | Perfura | Dano | Característica |
+| --- | --- | --- | --- | --- | --- |
+| Aldeia 90 mm | Coalizão | 13,0 km/s | 780 mm | 23 | leve |
+| Forte 120 mm | Coalizão | 14,0 km/s | 950 mm | 27 | uso geral |
+| Bastião 155 mm | Coalizão | 13,0 km/s | 1.350 mm | 40 | pesada |
+| Cidadela 240 mm | Coalizão | 11,5 km/s | 2.000 mm | 62 | lenta, atravessa tudo |
+| Agulha 60 mm | Diretório | 17,5 km/s | 760 mm | 20 | leve e veloz |
+| Florete 75 mm | Diretório | 19,0 km/s | 960 mm | 25 | precisa |
+| Estoque 95 mm | Diretório | 21,0 km/s | 1.250 mm | 32 | longa distância |
+| Rapieira 110 mm | Diretório | 26,0 km/s | 1.600 mm | 40 | a mais veloz, quase sem desvio |
+| Pua 130 mm | Frente | 10,5 km/s | 720 mm | 30 | lenta e barata |
+| Malho 170 mm | Frente | 11,0 km/s | 900 mm | 40 | muito dano por dentro |
+| Britadeira | Frente | 9,5 km/s | 480 mm | 13 | cartucho de 9 projéteis, de perto |
+| Bigorna 280 mm | Frente | 12,0 km/s | 1.500 mm | 74 | o maior calibre |
+
+### Canhões
+
+| Canhão | Nação | Velocidade | Cadência | Perfura | Alcance contra naves | Característica |
+| --- | --- | --- | --- | --- | --- | --- |
+| Guarda 40 mm | Coalizão | 2,4 km/s | 24/s | 62 mm | 4,2 km | uso geral |
+| Sentinela 30 mm | Coalizão | 2,6 km/s | 40/s | 48 mm | 4,2 km | cadência alta contra mísseis |
+| Baluarte 76 mm | Coalizão | 2,3 km/s | 9/s | 125 mm | 6,2 km | contra naves, de longe |
+| Vespa 25 mm | Diretório | 2,9 km/s | 26/s | 50 mm | 4,4 km | precisa e ágil |
+| Libélula 27 mm | Diretório | 3,5 km/s | 36/s | 58 mm | 5,0 km | alcança o míssil mais longe |
+| Vespão 50 mm | Diretório | 3,3 km/s | 11/s | 110 mm | 6,0 km | contra naves, com precisão |
+| Prego 45 mm | Frente | 2,2 km/s | 22/s | 66 mm | 3,9 km | simples e robusto |
+| Lixa 60 mm | Frente | 2,1 km/s | 15/s | 40 mm | 3,6 km | granadas que explodem perto do míssil |
+| Marrão 105 mm | Frente | 1,9 km/s | 6/s | 190 mm | 5,2 km | curto, pesado, demolidor |
+
+As naves com railgun fixa na proa se viram para atirar; as outras têm torres. Nenhuma arma atira através da própria nave: quando o casco está na frente, ela espera (`ShipSpec::is_in_the_way`), e um teste percorre todas as armas de todas as classes conferindo isso contra o modelo.
+
+## Lugares
+
+Cada lugar tem céu, luz e obstáculos próprios (`Place`, em `src/sim/field.rs`; o céu em `src/view/sky.rs`).
+
+| Lugar | Obstáculos |
+| --- | --- |
+| Saturno, Vênus, Lua, Marte, Júpiter | asteroides, em quantidade e tamanho diferentes |
+| Anéis | disco denso de blocos de gelo; por cima e por baixo o caminho é livre |
+| Terra | esferas de um parque de tanques em órbita |
+| Cinturão | o dobro de asteroides, sem planeta |
+| Cemitério | montes de destroços, com pouca luz, perto de Netuno |
+| Cometa | um núcleo de gelo de 5 km de diâmetro e a cauda atrás |
 
 ## Terreno e colisões
 
-Asteroides param tiros, torpedos e canhões, então servem de cobertura (`src/sim/field.rs`). Torpedos e capitães automáticos contornam as rochas. Bater a menos de 6 m/s só arranha; acima de 260 m/s a nave se parte.
+Asteroides param tiros, mísseis e canhões, então servem de cobertura (`src/sim/field.rs`). Mísseis e capitães automáticos contornam as rochas. Bater a menos de 6 m/s só arranha; acima de 260 m/s a nave se parte.
 
 ## Recuar
 
@@ -151,6 +216,7 @@ Uma nave em retirada escapa quando fica a 22 km de todos os inimigos. Capitães 
 As regras ficam em `src/campaign.rs`, sem nada de tela.
 
 - Quatro setores, cada um com cinco colunas de paradas e um bloqueio no fim.
+- No setor 1 só aparecem naves de posto I e II, inimigas ou à venda; cada setor seguinte traz mais dois postos.
 - Cada viagem aumenta a perseguição em 1. Em 6, a próxima batalha fica mais dura; vencer zera a conta.
 - Entre paradas, a tripulação recupera 12% de cada sistema não destruído, um pouco de munição e um ferido.
 - Nave que não pode voar é rebocada se a batalha foi vencida e perdida se não foi.
@@ -167,44 +233,38 @@ As regras ficam em `src/campaign.rs`, sem nada de tela.
 
 ## Balanceamento
 
-Referência da defesa de ponto, em torpedos que passam por salva (média de 8 simulações com a nave parada, medida em 2026-12-25):
+Medido em 2026-12-25, sempre com o piloto automático dos dois lados.
 
-| Classe | 2 | 4 | 8 | 16 |
+Mísseis que passam de uma salva de 8, com a nave parada, em média das três nações:
+
+| Linha | I | II | III | IV | V | VI | VII | VIII |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Escolta | 5,1 | 2,0 | 0,9 | 0,9 | 0 | 0,1 | 0 | 0 |
+| Mísseis | 5,6 | 4,7 | 3,0 | 3,7 | 0,1 | 0,5 | 0,1 | 0 |
+| Linha | 3,8 | 3,2 | 2,6 | 2,4 | 2,0 | 0,9 | 0,6 | 0,5 |
+| Artilharia | 4,7 | 4,0 | 3,3 | 4,2 | 2,3 | 2,4 | 1,1 | 0,4 |
+| Assalto | 3,4 | 2,9 | 1,6 | 0,6 | 0,5 | 0,5 | 1,2 | 0,5 |
+
+Duelos vencidos contra todas as outras naves do mesmo posto, a 14 km:
+
+| Linha | Coalizão | Diretório | Frente | Todas |
 | --- | --- | --- | --- | --- |
-| Bering | 0 | 0,9 | 4,8 | 12,1 |
-| Gibraltar | 0 | 0,4 | 2,8 | 9,6 |
-| Magalhães | 0 | 0,1 | 1,4 | 8,8 |
-| Bósforo | 0 | 0,4 | 1,2 | 7,4 |
-| Ormuz | 0 | 0 | 0 | 1,8 |
-| Adriático | 0 | 0 | 1,2 | 7,8 |
-| Índico | 0 | 0 | 1,2 | 8 |
-| Atlântico | 0 | 0 | 0,6 | 5 |
-| Sif | 1,4 | 3 | 7,4 | 15,1 |
-| Akna | 1 | 2,8 | 6,8 | 14,6 |
-| Ártemis | 0 | 0,9 | 4,4 | 11,9 |
-| Freyja | 0 | 0,2 | 2,6 | 9,6 |
-| Têmis | 0,4 | 2 | 5,6 | 12,5 |
-| Danu | 0 | 0,1 | 1,2 | 9,4 |
-| Lakshmi | 0 | 0,1 | 1,8 | 8 |
-| Ishtar | 0 | 0 | 0,5 | 5,6 |
-| Pan | 0 | 0,8 | 3,9 | 12 |
-| Dafne | 1,2 | 2,6 | 6,9 | 15,1 |
-| Prometeu | 0 | 0,8 | 4,9 | 12,2 |
-| Mimas | 0 | 0,4 | 2 | 7,4 |
-| Hipérion | 0 | 0,5 | 3,4 | 11 |
-| Encélado | 0 | 0 | 1,6 | 5,2 |
-| Jápeto | 0 | 0 | 1,1 | 8 |
-| Titã | 0 | 0,1 | 1,8 | 8,8 |
+| Escolta | 51% | 57% | 52% | 54% |
+| Mísseis | 41% | 54% | 52% | 49% |
+| Linha | 41% | 42% | 50% | 44% |
+| Artilharia | 44% | 41% | 43% | 43% |
+| Assalto | 61% | 68% | 53% | 61% |
+| Todas | 48% | 53% | 50% | |
+
+Um duelo dura em média 94 s, e 0,38 nave explode em cada um. Das 120 classes, 106 vencem entre 30% e 70%. As que mais fogem disso são Anat (87%) e Paaliaq (86%), para cima, e Kiviuq (14%), Danu (17%) e Ishtar (20%), para baixo. As três últimas dependem de distância, que o duelo não dá a elas.
 
 Para medir de novo:
 
 ```bash
-cargo test --lib leakage_report -- --ignored --nocapture      # defesa de ponto
-cargo test --lib balance_report -- --ignored --nocapture      # duelos entre classes
-cargo test --lib operations_report -- --ignored --nocapture   # vitórias por operação
-cargo test --lib campaign_report -- --ignored --nocapture     # campanhas inteiras
+cargo test --release --lib leakage_report -- --ignored --nocapture      # defesa de ponto
+cargo test --release --lib balance_report -- --ignored --nocapture      # duelos
+cargo test --release --lib operations_report -- --ignored --nocapture   # vitórias por operação
+cargo test --release --lib campaign_report -- --ignored --nocapture     # campanhas inteiras
 ```
 
-Nos relatórios, quem joga é o piloto automático. Em 2026-12-25 ele vencia as operações entre 0% e 100% das vezes, conforme a nave, e não terminou nenhuma de 30 campanhas, chegando em geral aos setores 2 e 3. Uma pessoa deve ir melhor, porque ele não planeja a rota nem as compras e foge do bloqueio quando perde as armas.
-
-Nos duelos entre classes do mesmo porte, a maioria vence entre 40% e 65%. Bering (70%) ganha fácil de naves leves por causa do escudo, e Sif, Danu e Ishtar (perto de 30%) sofrem de perto: elas dependem de distância e manobra, que o piloto automático explora pouco. Uma batalha dura em média 106 s, e 0,4 nave explode em cada uma.
+Nas operações, o piloto automático vence entre 0% e 100% das vezes, conforme a nave: "Pedra sobre pedra" e "Porto fechado" são as mais fáceis, "Rota de fuga" e "Três bandeiras", as mais difíceis. Ele não terminou nenhuma de 30 campanhas, chegando em geral aos setores 2 e 3. Uma pessoa deve ir melhor, porque ele não planeja a rota nem as compras e foge do bloqueio quando perde as armas.

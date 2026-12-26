@@ -49,12 +49,13 @@ cargo run -- --demo --mode 2 --rate 4 --shot /caminho/b.png 8 --burst 6
 | Opção | Efeito |
 | --- | --- |
 | `--demo` | o computador pilota todas as naves |
-| `--mode` | 0 personalizada, 1 a 8 operações, 20 sobrevivência, 30 a 34 lições |
+| `--mode` | 0 personalizada, 1 a 8 operações, 20 sobrevivência, 21 carreira, 30 a 34 lições |
+| `--place` | posição em `Place::ALL` |
 | `--ship` | posição em `ShipClass::ALL` |
 | `--preset` | na personalizada: 0 duelo, 1 esquadras, 2 três nações |
 | `--distance` | metros entre os lados |
 | `--rate` | velocidade do tempo |
-| `--page` | página do menu, de 0 (início) a 7 (jogar com amigos) |
+| `--page` | página do menu, de 0 (início) a 9 (árvore); 7 é jogar com amigos e 8, carreira |
 | `--shot` | arquivo e segundos de espera |
 | `--burst` | número de capturas, com 2 s de intervalo |
 | `--doom` | explode a nave do jogador depois desse tempo de batalha, em segundos |
@@ -72,6 +73,9 @@ O usuário pode estar usando o computador: não envie teclado nem mouse sintéti
 - `src/sim/` é a simulação: Rust puro, sem ECS, determinística por semente, passo fixo de 1/60 s, `f64`. Do Bevy usa só os tipos de matemática. Nada de renderização, tempo real ou entrada aqui.
 - `src/net/` são as partidas pela rede. Mudou uma mensagem, uma nave ou uma regra de combate? Aumente `PROTOCOL` em `net/wire.rs`: os dois lados montam a batalha por conta própria.
 - Um campo novo em `Ship` que muda durante a batalha precisa entrar em `Condition` ou `Motion` (`sim/replica.rs`), ou os convidados não o veem.
+- `src/career.rs` são as regras da carreira e o desenho das árvores. Um campo novo no salvamento precisa de valor padrão: os amigos já têm progresso salvo.
+- Toda nave tem modelo próprio, feito para o papel e a nação dela. Não estique nem recolora um casco existente para criar outro. Depois de modelar, olhe: `GALLERY=venus:2 cargo test --lib gallery -- --ignored`.
+- Nenhuma arma pode atirar através da própria nave. O teste `no_gun_shoots_through_its_own_ship` diz qual, onde e por quê.
 - `src/campaign.rs` são as regras da campanha, também sem tela. Mudou o formato salvo ou os módulos de uma classe? Aumente `VERSION`.
 - Online, `Battle` do convidado é uma cópia (`is_replica`): não decida nada a partir dela, e lembre que nosso time pode não ser o 0.
 - `src/view/` lê a simulação e desenha. Só altera a batalha pelos `Controls` da nave do jogador, pelas ordens à esquadra e ao encerrar uma batalha.
