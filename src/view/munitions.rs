@@ -173,6 +173,27 @@ pub fn spawn_page(
             }
         });
     }
+    let most = Loadout::most_interceptors(class) > 0 && ship.torpedoes > 0;
+    if most {
+        // They share the magazine above, so there is no second bar.
+        let model = Missile::interceptor(class.faction()).spec();
+        let facts = vec![(
+            Glyph::Speed,
+            format!("{:.1} km/s", model.closing / 1_000.0).replace('.', ","),
+        )];
+        let picture = f.interceptor(class.faction(), 176.0);
+        page.spawn(column(4.0)).with_children(|list| {
+            spawn_lot(list, f, picture, model.name, model.role, &facts, |line| {
+                spawn_counter(
+                    line,
+                    f,
+                    (bench, class),
+                    (loadout.interceptors, 1),
+                    move |stock, change| stock.change_interceptors(class, change),
+                );
+            });
+        });
+    }
     if ship.rail_slugs > 0 {
         let share = loadout.slugs.total() as f32 / ship.rail_slugs as f32;
         spawn_store(page, f, "Railgun", share, |list| {

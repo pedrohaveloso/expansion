@@ -243,6 +243,7 @@ pub const LESSONS: [Lesson; 5] = [
 pub fn battle(index: usize, seed: u64) -> Battle {
     let mut battle = Battle::new(seed);
     battle.objective = Objective::Practice;
+    battle.lay_bare();
     let origin = DVec3::ZERO;
     battle.add_ship(ShipClass::Gibraltar, "NCT Resoluta".into(), 0, origin, None);
     battle.ships[0].face(DVec3::NEG_Z);

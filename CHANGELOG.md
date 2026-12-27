@@ -9,6 +9,11 @@ O que muda para quem joga, da versão mais nova para a mais antiga.
 - "Testar", na Oficina, abre um campo de tiro com três alvos que não atiram de volta.
 - A blindagem lembra onde foi atingida: insistir no mesmo ponto abre caminho.
 - `I` escolhe o que o reator alimenta primeiro: motor, armas ou defesa.
+- Sensores: de longe, uma nave inimiga é só um contato numerado. A classe e o nome aparecem conforme ela se aproxima, acelera ou esquenta, e o painel do alvo mostra o rastreio. Quanto pior o rastreio, mais espalhado sai o tiro. Contra recrutas e nas lições, tudo continua à mostra.
+- Interferidor, uma arma especial nova por nação: cega os sensores de quem está na frente e denuncia quem o liga.
+- Interceptadores: mísseis que saem sozinhos contra os mísseis que chegam. A quantidade se escolhe na aba "Munição".
+- `8` escolhe como os mísseis voam: direto, em leque, por vários lados, ou silencioso, com o motor desligado até chegar perto.
+- Iscas ativas: drones que se passam pela nave por 30 segundos.
 - A nave ganha velocidade mais rápido conforme gasta propelente.
 - Análise de proteção, no botão "Proteção" da árvore: escolha a arma, a munição e a distância, aponte para qualquer nave e veja em raio-X o que o tiro atravessa e com que frequência ele a destrói.
 - O relatório de fim de batalha repete em raio-X o tiro que decidiu, lista os acertos graves e diz o que eles tiveram em comum.

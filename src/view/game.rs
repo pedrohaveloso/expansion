@@ -5,6 +5,7 @@ use crate::campaign::Campaign;
 use crate::sim::ai::Pilot;
 use crate::sim::field::Place;
 use crate::sim::scenario::{self, OPERATIONS};
+use crate::sim::sense::{Known, Track};
 use crate::sim::ship::Ship;
 use crate::sim::spec::{Branch, Faction, RANKS, ShipClass, spec};
 use crate::sim::stores::Loadout;
@@ -550,6 +551,27 @@ impl Game {
 
     pub fn me(&self) -> &Ship {
         self.battle.ship(self.player)
+    }
+
+    /// How much our side knows about a ship. Once we are out, there is nothing left to hide.
+    pub fn track(&self, ship: ShipId) -> Track {
+        let side = if self.is_out() {
+            self.battle.ship(ship).team
+        } else {
+            self.me().team
+        };
+        self.battle.track(side, ship)
+    }
+
+    /// Name of a ship, or the number of the contact while we do not know who it is.
+    pub fn call(&self, id: ShipId) -> String {
+        if self.track(id).known == Known::Name {
+            return self.battle.ship(id).name.clone();
+        }
+        let mine = self.me().team;
+        let before = &self.battle.ships[..=id.0];
+        let number = before.iter().filter(|ship| ship.team != mine).count();
+        format!("Contato {number}")
     }
 
     /// Interpolates between the last two simulation steps.

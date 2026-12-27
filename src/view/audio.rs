@@ -450,7 +450,9 @@ fn play_events(
         match event {
             Event::RailFired { .. } => play(&effects.rail, 0.8),
             Event::TorpedoLaunched { .. } => play(&effects.launch, 0.6),
-            Event::DecoyDropped { .. } => play(&effects.launch, 0.3),
+            Event::DecoyDropped { .. } | Event::InterceptorLaunched { .. } => {
+                play(&effects.launch, 0.3);
+            }
             Event::SpecialFired { ship, .. } => {
                 let special = game.battle.ship(*ship).spec.arms.special;
                 match special.map(|special| special.spec().method) {
@@ -458,7 +460,7 @@ fn play_events(
                     Some(Method::Rockets) => play(&effects.rocket, 0.45),
                     Some(Method::Mines(_)) => play(&effects.mine, 0.6),
                     // Heard for as long as it shines, in `mix_loops`.
-                    Some(Method::Laser) | None => {}
+                    Some(Method::Laser | Method::Jammer) | None => {}
                 }
             }
             Event::CraftLaunched { .. } => play(&effects.catapult, 0.55),

@@ -481,7 +481,7 @@ fn react(
                         let push = shooter.vel + dir * 12.0;
                         fx.gas(muzzle, push, [0.9, 6.0], 1.2, STEAM, 0.30);
                     }
-                    Method::Laser => {}
+                    Method::Laser | Method::Jammer => {}
                 }
             }
             Event::CraftLaunched { craft, .. } => {
@@ -583,6 +583,7 @@ fn react(
             | Event::Reinforcements { .. }
             | Event::Wave { .. }
             | Event::DecoyDropped { .. }
+            | Event::InterceptorLaunched { .. }
             | Event::ModuleDamaged { .. }
             | Event::ModuleRepaired { .. }
             | Event::CrewHurt { .. }
@@ -1037,11 +1038,34 @@ fn draw(
         }
         for decoy in &game.battle.decoys {
             let at = game.place(game.blend(decoy.prev_pos, decoy.pos));
+            if let Some(ship) = decoy.of {
+                // From afar it has the drive flame of the ship it passes for.
+                let size = game.battle.ship(ship).spec.radius as f32 * 0.16;
+                let burn = if decoy.thrust().length_squared() > 0.0 {
+                    1.0
+                } else {
+                    0.25
+                };
+                let hot = Vec3::new(0.62, 0.80, 1.0);
+                lamp(at, size.max(2.0), 5.0 + 7.0 * burn, hot * 4.5 * burn);
+                continue;
+            }
             let fade = (1.0 - decoy.age as f32 / 10.0).max(0.0);
             lamp(at, 3.0, 6.0, Vec3::new(1.0, 0.9, 0.7) * 14.0 * fade);
         }
         for ship in game.battle.ships.iter().filter(|ship| ship.is_present()) {
             let transform = game.ship_transform(ship);
+            if ship.is_jamming() {
+                // Nobody sees radio, but the warning lamp of an antenna at full power blinks.
+                let on = (game.battle.time * 2.4).fract() < 0.5;
+                for (mount, gadget) in ship.spec.specials.iter().zip(&ship.gadgets) {
+                    if gadget.active && on {
+                        let top = mount.position + mount.axis * 2.6 * mount.scale;
+                        let at = transform.transform_point(top.as_vec3());
+                        lamp(at, 0.7, 4.0, Vec3::new(1.0, 0.25, 0.1) * 9.0);
+                    }
+                }
+            }
             for drive in ship.spec.modules_of(ModuleKind::Drive) {
                 let burn = (ship.burn * ship.modules[drive].output()) as f32;
                 if burn <= 0.004 {

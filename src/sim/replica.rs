@@ -7,7 +7,7 @@
 
 use super::arms::{Missile, Slug};
 use super::hangar::{Berth, MOST_CRAFT, Sortie};
-use super::ordnance::{Decoy, Round, Seek, Torpedo};
+use super::ordnance::{Course, Decoy, Round, Seek, Torpedo};
 use super::packing::{Hundredths, Pose, Roll, RoughWay, Steps, Way, short};
 use super::ship::{
     Controls, Core, Health, ModuleState, PdcMode, Power, RepairFocus, SINK_ROOM, Ship,
@@ -47,6 +47,7 @@ pub struct Console {
     repair_first: Option<u16>,
     slug: u8,
     missile: u8,
+    course: Course,
     special_aim: Option<Way>,
     flights: [Sortie; 2],
     /// Craft with orders of their own, by place aboard. Hardly any ship has them.
@@ -85,6 +86,7 @@ impl From<&Controls> for Console {
                 .and_then(|module| u16::try_from(module).ok()),
             slug: controls.slug,
             missile: controls.missile,
+            course: controls.course,
             special_aim: controls.special_aim.and_then(Way::new),
             flights: controls.flights,
             solo: (0u8..)
@@ -142,6 +144,7 @@ impl Console {
             repair_first: self.repair_first.map(usize::from),
             slug: self.slug,
             missile: self.missile,
+            course: self.course,
             fire_special: has(Self::FIRE_SPECIAL),
             power: self.power,
             use_bay: has(Self::USE_BAY),
@@ -204,6 +207,7 @@ struct MissileState {
     model: Missile,
     owner: ShipId,
     team: u8,
+    course: Course,
     seek: Seek,
     pos: Steps<32>,
     vel: Steps<32>,
@@ -219,6 +223,7 @@ impl MissileState {
             model: torpedo.model,
             owner: torpedo.owner,
             team: torpedo.team,
+            course: torpedo.course,
             seek: torpedo.seek,
             pos: Steps::new(torpedo.pos - anchor),
             vel: Steps::new(torpedo.vel),
@@ -237,6 +242,7 @@ impl MissileState {
             model: self.model,
             owner: self.owner,
             team: self.team,
+            course: self.course,
             seek: self.seek,
             pos,
             prev_pos: pos - vel * DT,
@@ -257,6 +263,7 @@ struct DecoyState {
     pos: Steps<32>,
     vel: Steps<100>,
     age: Hundredths,
+    of: Option<ShipId>,
 }
 
 impl DecoyState {
@@ -266,6 +273,7 @@ impl DecoyState {
             pos: Steps::new(decoy.pos - anchor),
             vel: Steps::new(decoy.vel),
             age: Hundredths::new(decoy.age),
+            of: decoy.of,
         }
     }
 
@@ -278,6 +286,7 @@ impl DecoyState {
             prev_pos: pos - vel * DT,
             vel,
             age: self.age.open(),
+            of: self.of,
         }
     }
 }
@@ -335,6 +344,7 @@ pub struct Condition {
     berth: Option<Berth>,
     decoys: u32,
     phantoms: u32,
+    interceptors: u32,
     sunk: Hundredths,
     delta_v: Hundredths,
     heat: Hundredths,
@@ -406,6 +416,7 @@ impl Condition {
             berth: ship.berth,
             decoys: ship.decoys,
             phantoms: ship.phantoms,
+            interceptors: ship.interceptors,
             sunk: Hundredths::new(ship.sunk),
             delta_v: Hundredths::new(ship.delta_v),
             heat: Hundredths::new(ship.heat),
@@ -467,6 +478,7 @@ impl Condition {
         }
         ship.decoys = self.decoys;
         ship.phantoms = self.phantoms;
+        ship.interceptors = self.interceptors;
         ship.sunk = self.sunk.open().clamp(0.0, SINK_ROOM);
         ship.delta_v = self.delta_v.open();
         ship.heat = self.heat.open();
@@ -690,6 +702,8 @@ impl Battle {
         self.step_hangars();
         self.step_collisions();
         self.step_decoys();
+        self.step_sight();
+        self.note_prey();
         let mut torpedoes = std::mem::take(&mut self.torpedoes);
         for torpedo in &mut torpedoes {
             self.fly_torpedo(torpedo);
@@ -776,6 +790,7 @@ impl Battle {
 
     fn correct_torpedoes(&mut self, report: &Report, lead: u64) {
         let (alive, states) = report.missiles.open();
+        self.note_prey();
         for (id, state) in states {
             let mut torpedo = state.open(id, report.anchor);
             if !torpedo.is_sound(self.ships.len()) {
@@ -808,6 +823,9 @@ impl Battle {
                 continue;
             }
             let mut decoy = state.open(*id, report.anchor);
+            if decoy.of.is_some_and(|ship| ship.0 >= self.ships.len()) {
+                continue;
+            }
             decoy.pos += decoy.vel * late;
             decoy.prev_pos += decoy.vel * late;
             decoy.age += late;
@@ -991,6 +1009,7 @@ impl Event {
                 .get(ship.0)
                 .is_some_and(|ship| *member < ship.crew.len()),
             Self::DecoyDropped { ship }
+            | Self::InterceptorLaunched { ship }
             | Self::HelmRelieved { ship }
             | Self::CoreBreaching { ship }
             | Self::CoreEjected { ship }
@@ -1044,6 +1063,7 @@ mod tests {
             model: Missile::Mistral,
             owner: ShipId(0),
             team: 0,
+            course: Course::Direct,
             seek: Seek::Lost,
             pos: Steps::new(DVec3::X * 3_000.0),
             vel: Steps::new(DVec3::X),

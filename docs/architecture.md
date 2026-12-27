@@ -27,6 +27,7 @@ src/
     repair.rs    engenheiros: quem vai aonde, incêndios e consertos
     passages.rs  caminhos dentro do casco e passarelas entre as partes
     packing.rs   números curtos para a rede
+    sense.rs     o que cada lado sabe das naves dos outros, e interferência
     share.rs     divide entre núcleos as perguntas de uma batalha grande
     trial.rs     tiros de ensaio contra uma nave fora de batalha
     hangar.rs    esquadrilhas: ordens, lançamento, pouso e recarga
@@ -254,6 +255,7 @@ cargo run -- --demo --mode 2 --rate 4 --shot /caminho/b.png 8 --burst 6
 | `--fit` | peças da nave de `--ship`, um dígito por linha da oficina: railgun, canhão, arma especial, casco, radiador e baia. `000111` são placas extras, painéis blindados e tanque de calor |
 | `--preset` | na personalizada: 0 duelo, 1 esquadras, 2 três nações, 3 e 4 frotas de 16 e de 32 |
 | `--distance` | metros entre os lados |
+| `--skill` | habilidade das tripulações inimigas, em porcentagem; abaixo de 35 os sensores revelam tudo |
 | `--rate` | velocidade do tempo |
 | `--page` | página do menu, de 0 (início) a 11 (análise de proteção); 7 é jogar com amigos, 8, carreira, 9, a árvore e 10, oficina |
 | `--shot` | arquivo e segundos de espera |

@@ -4,7 +4,7 @@ use super::arms::{Method, Missile, SpecialSpec};
 use super::damage::{Weapon, strike};
 use super::fit::Plating;
 use super::math::{closest_approach, lead_direction, rotate_toward};
-use super::ordnance::{Round, Seek, Torpedo, within_arc};
+use super::ordnance::{Course, Round, Seek, Torpedo, within_arc};
 use super::ship::{PdcMode, Ship};
 use super::spec::Mount;
 use super::{Battle, DT, Event, ShipId};
@@ -53,7 +53,7 @@ impl Battle {
         let offset = prey.part_position(ship.controls.aim_part) - ship.pos;
         let (dir, flight) = match weapon.method {
             Method::Mines(_) => return None,
-            Method::Laser => (offset.try_normalize()?, 0.0),
+            Method::Laser | Method::Jammer => (offset.try_normalize()?, 0.0),
             Method::Howitzer | Method::Rockets => {
                 lead_direction(offset, prey.vel - ship.vel, prey.acc, weapon.speed)?
             }
@@ -100,6 +100,7 @@ impl Battle {
                 Method::Howitzer => self.shell(index, gun, weapon, output),
                 Method::Rockets => self.ripple(index, gun, weapon, output),
                 Method::Mines(kind) => self.lay(index, gun, weapon, kind),
+                Method::Jammer => self.jam(index, gun, weapon, output),
             }
         }
     }
@@ -163,8 +164,7 @@ impl Battle {
                     let way = torpedo.pos - from;
                     let local = ship.rot.inverse() * way.normalize_or(DVec3::X);
                     torpedo.integrity > 0.0
-                        && way.length()
-                            < weapon.range * (0.4 + 0.6 * torpedo.model.spec().signature)
+                        && way.length() < weapon.range * (0.4 + 0.6 * torpedo.signature())
                         && within_arc(&mount, local)
                         && !ship.spec.is_in_the_way(&mount, local)
                 });
@@ -180,7 +180,7 @@ impl Battle {
             }
             (None, None) => None,
         };
-        let sight = ship.fire_control().clamp(0.3, 1.0);
+        let sight = ship.fire_control().clamp(0.3, 1.0) / self.haze(index).sqrt();
         let dir = mark.and_then(|(point, _)| (point - from).try_normalize());
         let steady = self.train(index, gun, dir, 4.0 * output);
         let Some((point, drift)) = mark.filter(|_| steady && lit) else {
@@ -261,6 +261,27 @@ impl Battle {
         }
     }
 
+    /// Turns the antenna to the target, or ahead without one, and makes noise while it is told
+    /// to and the ship can take the heat. `Battle::clarity` is what the noise does.
+    fn jam(&mut self, index: usize, gun: usize, weapon: &SpecialSpec, output: f64) {
+        let ship = &self.ships[index];
+        let toward = |prey: usize| (self.ships[prey].pos - ship.pos).try_normalize();
+        let goal = ship.controls.special_aim.or_else(|| {
+            let prey = self.quarry(index, weapon.range * 4.0);
+            prey.and_then(toward)
+        });
+        // The hull does not stop radio, so the array turns to any side.
+        let ship = &mut self.ships[index];
+        let local = goal.map_or(DVec3::NEG_Z, |dir| ship.rot.inverse() * dir);
+        let aim = &mut ship.gadgets[gun].aim;
+        *aim = rotate_toward(*aim, local, 1.4 * output * DT);
+        let lit = ship.controls.fire_special && ship.main_power() > 0.0 && ship.heat < TOO_HOT;
+        ship.gadgets[gun].active = lit;
+        if lit {
+            ship.heat += weapon.heat * DT / ship.gadgets.len() as f64;
+        }
+    }
+
     fn shell(&mut self, index: usize, gun: usize, weapon: &SpecialSpec, output: f64) {
         let ship = &self.ships[index];
         let wanted = ship.controls.fire_special;
@@ -308,7 +329,7 @@ impl Battle {
     }
 
     fn throw(&mut self, index: usize, gun: usize, weapon: &SpecialSpec, kind: Weapon) {
-        let spread = weapon.spread / self.ships[index].fire_control().max(0.3);
+        let spread = weapon.spread * self.haze(index) / self.ships[index].fire_control().max(0.3);
         let aim = self.ships[index].gadgets[gun].aim;
         let scattered = self.rng.scatter(aim, spread);
         let ship = &mut self.ships[index];
@@ -362,6 +383,7 @@ impl Battle {
             model: kind,
             owner: ShipId(index),
             team: ship.team,
+            course: Course::Direct,
             seek: Seek::Waiting,
             pos,
             prev_pos: pos - vel * DT,
@@ -454,6 +476,7 @@ mod tests {
                 model: Missile::Minuano,
                 owner: foe,
                 team: 1,
+                course: Course::Direct,
                 seek: Seek::Ship(me),
                 pos,
                 prev_pos: pos,

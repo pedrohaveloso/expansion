@@ -1,12 +1,13 @@
 //! One ship: flight, crew, power, heat and damage control. No hit points anywhere: a ship is
 //! the sum of its modules and the people running them.
 
-use super::arms::{Belt, Method, Missile, Slug};
+use super::arms::{Belt, Missile, Slug};
 use super::damage::Weapon;
 use super::fit::Bay;
 use super::hangar::{Berth, MOST_CRAFT, Sortie};
 use super::math::{G, Rng, look_rotation};
 use super::mission::Fate;
+use super::ordnance::Course;
 use super::spec::{ModuleKind, Role, ShipSpec};
 use super::stores::{Loadout, Store};
 use super::{Event, Loss, ShipId};
@@ -280,6 +281,8 @@ pub struct Controls {
     /// Places in the magazines the next slug and missile come from.
     pub slug: u8,
     pub missile: u8,
+    /// How missiles launched from now on get there.
+    pub course: Course,
     pub fire_special: bool,
     pub power: Power,
     /// Opens the service bay: lets the heat into the sink, or a phantom out.
@@ -315,6 +318,7 @@ impl Default for Controls {
             repair_first: None,
             slug: 0,
             missile: 0,
+            course: Course::Direct,
             fire_special: false,
             power: Power::Even,
             use_bay: false,
@@ -386,6 +390,9 @@ pub struct Ship {
     pub decoy_cooldown: f64,
     /// Drones left in the service bay.
     pub phantoms: u32,
+    pub phantom_wait: f64,
+    /// Missiles that only go for other missiles, and leave by themselves.
+    pub interceptors: u32,
     /// Heat held by the sink, up to `SINK_ROOM`.
     pub sunk: f64,
     pub holes: Vec<Hole>,
@@ -504,6 +511,8 @@ impl Ship {
             decoys: spec.decoys,
             decoy_cooldown: 0.0,
             phantoms: spec.phantoms,
+            phantom_wait: 0.0,
+            interceptors: 0,
             sunk: 0.0,
             holes: Vec::new(),
             launch_delay: 0.0,
@@ -537,6 +546,7 @@ impl Ship {
     pub fn load(&mut self, loadout: &Loadout) {
         self.slugs = loadout.slugs.clone();
         self.torpedoes = loadout.missiles.clone();
+        self.interceptors = loadout.interceptors;
         self.loadout = loadout.clone();
     }
 
@@ -593,7 +603,7 @@ impl Ship {
         let Some(weapon) = self.spec.arms.special else {
             return false;
         };
-        let fed = weapon.spec().method == Method::Laser || self.special_rounds() > 0;
+        let fed = weapon.spec().needs_no_rounds() || self.special_rounds() > 0;
         fed && self.power() > 0.0 && self.output(ModuleKind::Special) > 0.0
     }
 

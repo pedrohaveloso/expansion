@@ -82,6 +82,7 @@ pub struct Style {
     ships: Vec<Handle<Image>>,
     crops: Vec<Rect>,
     missiles: Vec<Handle<Image>>,
+    interceptors: Vec<Handle<Image>>,
     rails: Vec<Handle<Image>>,
     cannons: Vec<Handle<Image>>,
     specials: Vec<Handle<Image>>,
@@ -129,6 +130,7 @@ pub fn load_style(
         crops: super::portraits::crops(&ships),
         ships: hang(ships),
         missiles: hang(gear.missiles),
+        interceptors: hang(gear.interceptors),
         rails: hang(gear.rails),
         cannons: hang(gear.cannons),
         specials: hang(gear.specials),
@@ -208,6 +210,14 @@ impl Style {
 
     pub fn missile(&self, model: Missile, width: f32) -> (ImageNode, Node) {
         photo(self.missiles[model as usize].clone(), width, width * 0.3)
+    }
+
+    pub fn interceptor(&self, nation: Faction, width: f32) -> (ImageNode, Node) {
+        photo(
+            self.interceptors[nation as usize].clone(),
+            width,
+            width * 0.3,
+        )
     }
 
     pub fn rail(&self, model: Rail, width: f32) -> (ImageNode, Node) {

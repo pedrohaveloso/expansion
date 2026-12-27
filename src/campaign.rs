@@ -970,6 +970,7 @@ impl Campaign {
         let skill = 0.02 + f64::from(self.sector) * 0.16 + (f64::from(self.hardness) - 1.0) * 0.14;
         let skill = skill.clamp(0.0, 0.95);
         battle.director.skill = skill;
+        battle.lay_bare_for(skill);
         for (slot, record) in self.squadron.iter().enumerate() {
             let side = if slot % 2 == 0 { 1.0 } else { -1.0 };
             let pos = DVec3::new(

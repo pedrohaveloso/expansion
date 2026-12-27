@@ -35,13 +35,14 @@ O anfitrião decide a batalha, mas nenhum dos lados confia no outro.
 | Proteção | Onde | Teste |
 | --- | --- | --- |
 | Comandos têm direção normalizada, potência limitada e alvo existente, inclusive as ordens às esquadrilhas e a cada caça | `Console::controls`, em `sim/replica.rs` | `nonsense_from_the_wire_does_no_harm` |
-| Munição que a classe não aceita, ou que não cabe no paiol, vira a mistura padrão | `Loadout::or_standard`, em `Plan::battle` | `nobody_loads_more_than_the_magazines_hold` |
+| Munição que a classe não aceita, ou que não cabe no paiol, vira a mistura padrão | `Loadout::or_standard`, em `Plan::battle` | `nobody_loads_more_than_the_magazines_hold`, `interceptors_take_room_from_the_other_missiles` |
 | Caças de outra nação, ou em quem não tem hangar, viram as esquadrilhas padrão | `Loadout::fits` | `guests_only_bring_craft_their_hangars_take`, `hangars_only_take_craft_of_their_nation` |
 | Um caça precisa de um porta-naves que já está na batalha | `Newcomer::is_sound` | `craft_need_a_carrier_that_is_already_there` |
 | Um convite precisa descrever uma batalha possível | `Visit::sit` | `only_battles_that_make_sense_are_joined` |
 | Uma campanha recebida passa pela mesma conferência de uma salva | `Campaign::is_usable` | `campaigns_from_nowhere_are_refused`, `impossible_campaigns_are_refused` |
 | Posição que não é um número não tem como ser escrita | `Steps`, em `sim/packing.rs` | `amounts_survive_the_trip`, `ships_reported_nowhere_stay_where_they_are` |
 | Mísseis só citam naves presentes | `Torpedo::is_sound` | `torpedoes_of_missing_ships_are_ignored` |
+| Uma isca ativa só se passa por uma nave presente | `Battle::correct`, em `sim/replica.rs` | `drones_that_pass_for_missing_ships_are_ignored` |
 | Um boletim só muda naves e mísseis que existem, e precisa de um ponto de referência válido | `Battle::correct`, em `sim/replica.rs` | `a_report_about_what_is_not_there_changes_nothing`, `a_report_from_nowhere_changes_nothing` |
 | Ordem para um caça que não existe é ignorada | `Console::controls` | `orders_to_craft_that_do_not_exist_are_dropped` |
 | Eventos só citam naves e peças presentes | `Event::fits` | `events_about_missing_parts_are_ignored` |

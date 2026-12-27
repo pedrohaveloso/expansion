@@ -109,7 +109,7 @@ mod tests {
     use crate::sim::damage::Weapon;
     use crate::sim::hangar::{Berth, Sortie};
     use crate::sim::mission::{Fate, Tally};
-    use crate::sim::ordnance::{Seek, Torpedo};
+    use crate::sim::ordnance::{Course, Decoy, Seek, Torpedo};
     use crate::sim::replica::{MAX_ROSTER, Newcomer};
     use crate::sim::spec::{Faction, ShipClass};
     use bevy::math::DVec3;
@@ -536,6 +536,7 @@ mod tests {
             model,
             owner,
             team: 0,
+            course: Course::Direct,
             seek,
             pos: DVec3::X * 3_000.0,
             prev_pos: DVec3::X * 3_000.0,
@@ -562,6 +563,25 @@ mod tests {
             deliver(&original, &mut copy, &mut guest);
             copy.step();
             assert_eq!(copy.torpedoes.len(), kept, "{owner:?} {seek:?}");
+        }
+    }
+
+    #[test]
+    fn drones_that_pass_for_missing_ships_are_ignored() {
+        for (of, kept) in [(None, 1), (Some(ShipId(1)), 1), (Some(ShipId(2)), 0)] {
+            let (mut original, mut copy, mut guest) = duel();
+            original.decoys.push(Decoy {
+                id: 7,
+                team: 0,
+                pos: DVec3::X * 3_000.0,
+                prev_pos: DVec3::X * 3_000.0,
+                vel: DVec3::X,
+                age: 0.0,
+                of,
+            });
+            deliver(&original, &mut copy, &mut guest);
+            copy.step();
+            assert_eq!(copy.decoys.len(), kept, "{of:?}");
         }
     }
 

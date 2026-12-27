@@ -447,11 +447,14 @@ fn build_shipyard(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, setu
         .into_iter()
         .filter_map(|special| match special.spec().method {
             Method::Mines(mine) => Some(mine),
-            Method::Laser | Method::Howitzer | Method::Rockets => None,
+            Method::Laser | Method::Howitzer | Method::Rockets | Method::Jammer => None,
         });
+    // In the order of the enum: a missile finds its model by number.
+    let interceptors = Faction::ALL.map(Missile::interceptor);
     let models: Vec<Section> = Missile::ALL
         .into_iter()
         .chain(mines)
+        .chain(interceptors)
         .map(arsenal::missile)
         .collect();
     let missiles = stock(&models);

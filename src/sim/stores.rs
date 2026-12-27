@@ -72,6 +72,9 @@ impl<T: Copy + PartialEq> Store<T> {
     }
 }
 
+/// Room an interceptor takes in the magazine.
+const INTERCEPTOR: f64 = 0.5;
+
 /// What a ship takes into battle.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Loadout {
@@ -81,6 +84,9 @@ pub struct Loadout {
     /// Craft each flight of a carrier is made of.
     #[serde(default)]
     pub flights: Option<[ShipClass; 2]>,
+    /// Missiles that only go for other missiles.
+    #[serde(default)]
+    pub interceptors: u32,
     /// Parts swapped in the workshop.
     #[serde(default)]
     pub fit: Fit,
@@ -111,7 +117,13 @@ impl Loadout {
         if side > 0 {
             missiles[1].1 = side;
         }
-        let taken = f64::from(side) * options.missiles.get(1).map_or(0.0, |m| m.spec().bulk);
+        let interceptors = if ship.torpedoes >= 6 && !class.is_craft() {
+            (room * 0.08 / INTERCEPTOR).round().min(12.0) as u32
+        } else {
+            0
+        };
+        let taken = f64::from(side) * options.missiles.get(1).map_or(0.0, |m| m.spec().bulk)
+            + f64::from(interceptors) * INTERCEPTOR;
         missiles[0].1 = ((room - taken) / main + 1e-6) as u32;
         let mut slugs: Vec<(Slug, u32)> = options.slugs.iter().map(|kind| (*kind, 0)).collect();
         let second = if slugs.len() > 1 {
@@ -128,6 +140,7 @@ impl Loadout {
             slugs: Store { lots: slugs },
             belt: options.belt,
             flights: Self::usual_flights(class),
+            interceptors,
             fit: Fit::default(),
         }
     }
@@ -162,7 +175,8 @@ impl Loadout {
     pub fn bulk(&self) -> f64 {
         let lots = self.missiles.lots.iter();
         lots.map(|(kind, count)| kind.spec().bulk * f64::from(*count))
-            .sum()
+            .sum::<f64>()
+            + f64::from(self.interceptors) * INTERCEPTOR
     }
 
     /// Whether a class can carry it: only its own munitions, and no more than fit.
@@ -184,6 +198,7 @@ impl Loadout {
                 .lots
                 .iter()
                 .all(|(kind, count)| options.slugs.contains(kind) && *count <= 10_000)
+            && self.interceptors <= Self::most_interceptors(class)
             && self.bulk() <= Self::room(class) + 1e-6
             && self.slugs.total() <= self.slug_room(class)
             && self.flights.is_none_or(|flights| {
@@ -210,6 +225,21 @@ impl Loadout {
             let most = *count + (spare / kind.spec().bulk + 1e-6).max(0.0) as u32;
             *count = count.saturating_add_signed(change).min(most);
         }
+    }
+
+    /// Interceptors a class may bring: none for craft and for ships without a magazine.
+    pub fn most_interceptors(class: ShipClass) -> u32 {
+        if class.is_craft() {
+            return 0;
+        }
+        (Self::room(class) / INTERCEPTOR) as u32
+    }
+
+    pub fn change_interceptors(&mut self, class: ShipClass, change: i32) {
+        let spare = (Self::room(class) - self.bulk()).max(0.0);
+        let most = self.interceptors + (spare / INTERCEPTOR + 1e-6) as u32;
+        let wanted = self.interceptors.saturating_add_signed(change);
+        self.interceptors = wanted.min(most).min(Self::most_interceptors(class));
     }
 
     pub fn change_slug(&mut self, class: ShipClass, slot: usize, change: i32) {
@@ -430,6 +460,25 @@ mod tests {
         assert_eq!(stuffed.or_standard(class), Loadout::standard(class));
         let foreign = Loadout::standard(ShipClass::Akna);
         assert!(!foreign.fits(class));
+    }
+
+    #[test]
+    fn interceptors_take_room_from_the_other_missiles() {
+        let class = ShipClass::Adriatic;
+        let mut loadout = Loadout::standard(class);
+        assert!(loadout.interceptors > 0);
+        let packed = loadout.interceptors;
+        loadout.change_interceptors(class, 1);
+        assert!(loadout.interceptors <= packed + 1);
+        loadout.change_missile(class, 0, -2);
+        loadout.change_interceptors(class, 2);
+        assert!(loadout.interceptors >= packed + 2 && loadout.fits(class));
+        loadout.interceptors = u32::MAX;
+        assert!(!loadout.fits(class));
+        let craft = ShipClass::craft(class.faction())[0];
+        let mut loadout = Loadout::standard(craft);
+        loadout.change_interceptors(craft, 5);
+        assert_eq!(loadout.interceptors, 0);
     }
 
     #[test]

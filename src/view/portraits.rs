@@ -9,11 +9,11 @@ use super::hulls::{ShipModel, assemble, radiator};
 use super::meshes::Builder;
 use super::textures::unpack;
 use super::ui::Style;
-use crate::sim::arms::{Belt, Cannon, Missile, Rail, Slug, Special};
+use crate::sim::arms::{Belt, Cannon, Method, Missile, Rail, Slug, Special};
 use crate::sim::fit::{Bay, Cooling, Plating};
-use crate::sim::spec::ShipClass;
 #[cfg(test)]
 use crate::sim::spec::spec;
+use crate::sim::spec::{Faction, ShipClass};
 #[cfg(test)]
 use crate::sim::spec::{ModuleKind, Mount, ShipSpec};
 use bevy::asset::RenderAssetUsages;
@@ -280,13 +280,16 @@ const GEAR: UVec2 = UVec2::new(320, 96);
 
 /// A weapon from its side, pointing right.
 fn gear(model: &Section, scale: Scale) -> Image {
-    const SIDE: Vec3 = Vec3::new(1.0, 0.34, -0.22);
+    gear_from(model, scale, Vec3::new(1.0, 0.34, -0.22))
+}
+
+fn gear_from(model: &Section, scale: Scale, side: Vec3) -> Image {
     let size = GEAR * 3;
     let points: Vec<Vec3> = Skin::ALL
         .iter()
         .flat_map(|skin| model.mesh(*skin).positions.iter().copied())
         .collect();
-    let lens = Lens::over(&points, SIDE, size, scale);
+    let lens = Lens::over(&points, side, size, scale);
     let mut canvas = Canvas::new(size);
     for skin in Skin::ALL {
         // Brighter than in space: these sit on painted plates.
@@ -306,6 +309,8 @@ fn gear(model: &Section, scale: Scale) -> Image {
 #[derive(Default)]
 pub struct Armory {
     pub missiles: Vec<Image>,
+    /// One for each nation.
+    pub interceptors: Vec<Image>,
     pub rails: Vec<Image>,
     pub cannons: Vec<Image>,
     pub specials: Vec<Image>,
@@ -321,6 +326,10 @@ pub fn armory() -> Armory {
     std::thread::scope(|scope| {
         let missiles = Missile::ALL
             .map(|model| scope.spawn(move || gear(&arsenal::missile(model), Scale::Metres(metre))));
+        let interceptors = Faction::ALL.map(|nation| {
+            let model = Missile::interceptor(nation);
+            scope.spawn(move || gear(&arsenal::missile(model), Scale::Metres(metre)))
+        });
         let rails = Rail::ALL.map(|model| {
             // From the 0.4 m of the lightest to the 1.7 m of the heaviest.
             let size = 0.78 + 0.22 * ((model.spec().bore as f32 - 0.4) / 1.3).clamp(0.0, 1.0);
@@ -329,8 +338,14 @@ pub fn armory() -> Armory {
         });
         let cannons =
             Cannon::ALL.map(|model| scope.spawn(move || gear(&arsenal::cannon(model), Scale::Fit)));
-        let specials = Special::ALL
-            .map(|model| scope.spawn(move || gear(&arsenal::special(model), Scale::Fit)));
+        let specials = Special::ALL.map(|model| {
+            // An antenna is flat: from the side there is nothing to see.
+            let side = match model.spec().method {
+                Method::Jammer => Vec3::new(0.62, 0.30, -0.80),
+                _ => Vec3::new(1.0, 0.34, -0.22),
+            };
+            scope.spawn(move || gear_from(&arsenal::special(model), Scale::Fit, side))
+        });
         let slugs = Slug::ALL
             .map(|kind| scope.spawn(move || gear(&arsenal::slug(kind), Scale::Metres(metre))));
         let belts =
@@ -342,6 +357,9 @@ pub fn armory() -> Armory {
         let bays = Bay::ALL.map(|kind| scope.spawn(move || gear(&trim::bay(kind), Scale::Fit)));
         Armory {
             missiles: missiles.map(|job| job.join().unwrap_or_default()).into(),
+            interceptors: interceptors
+                .map(|job| job.join().unwrap_or_default())
+                .into(),
             rails: rails.map(|job| job.join().unwrap_or_default()).into(),
             cannons: cannons.map(|job| job.join().unwrap_or_default()).into(),
             specials: specials.map(|job| job.join().unwrap_or_default()).into(),

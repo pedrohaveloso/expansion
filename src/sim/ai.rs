@@ -6,7 +6,7 @@ use super::fit::Bay;
 use super::hangar::Sortie;
 use super::math::{G, Rng};
 use super::navigation;
-use super::ordnance::{missile_reach, rail_solution};
+use super::ordnance::{Course, missile_reach, rail_solution};
 use super::ship::{Controls, Core, PdcMode, Power, Ship};
 use super::spec::{Branch, ModuleKind};
 use super::{Battle, ShipId};
@@ -49,6 +49,8 @@ pub struct Pilot {
     aim_left: f64,
     /// Seconds until the next mine.
     mine_wait: f64,
+    /// How the missiles of this salvo fly.
+    course: Course,
 }
 
 impl Pilot {
@@ -70,6 +72,7 @@ impl Pilot {
             aim_error: DVec3::ZERO,
             aim_left: 0.0,
             mine_wait: 0.0,
+            course: Course::Direct,
         }
     }
 
@@ -253,12 +256,14 @@ impl Pilot {
             }
             // Green crews hold fire until the shot is easy.
             controls.aim_part = self.favourite;
-            // A cartridge of pellets is wasted from afar.
-            let patience = if me.spec.arms.rail.spec().pellets > 1 {
-                0.45
-            } else {
-                0.9 + 1.5 * self.skill
-            };
+            // A cartridge of pellets is wasted from afar, and so is a shot at a blur.
+            let track = battle.track(me.team, target);
+            let patience = (0.6 + 0.4 * track.quality)
+                * if me.spec.arms.rail.spec().pellets > 1 {
+                    0.45
+                } else {
+                    0.9 + 1.5 * self.skill
+                };
             controls.fire_rail =
                 flight < patience && me.heat < 0.9 && battle.clear_line(me.pos, enemy.pos);
         }
@@ -272,6 +277,7 @@ impl Pilot {
             };
         if self.salvo_wait <= 0.0 && in_reach && me.torpedoes.total() > 0 {
             self.salvo_left = rng.range(4.0, 9.0);
+            self.course = self.pick_course(me, distance, rng);
             // Missile ships live by saturating the defence, and carry enough to insist.
             let haste = match me.spec.class.branch() {
                 Branch::Missiles => 0.3,
@@ -280,6 +286,7 @@ impl Pilot {
             self.salvo_wait = (rng.range(28.0, 50.0) - 10.0 * self.skill) * haste;
         }
         controls.fire_torpedo = self.salvo_left > 0.0;
+        controls.course = self.course;
         controls.fire_special = self.wants_special(me, enemy, distance, danger);
         if me.spec.wing > 0 {
             controls.flights = deploy(battle, me, target, danger);
@@ -298,8 +305,24 @@ impl Pilot {
         let exposed = danger < 6.0 || distance < 4000.0;
         controls.radiators_out = !exposed || me.heat > 0.75;
         controls.power = self.feed(&controls, danger, distance > preferred * 1.6);
-        controls.use_bay = me.spec.fit.bay == Bay::Sink && me.heat > 0.55;
+        controls.use_bay = match me.spec.fit.bay {
+            Bay::Sink => me.heat > 0.55,
+            Bay::Phantoms => danger < 9.0 && threats.len() > 1,
+            Bay::Empty | Bay::Workshop | Bay::Flares => false,
+        };
         controls
+    }
+
+    /// How the next salvo should fly. Only good crews do anything but the obvious.
+    fn pick_course(&self, me: &Ship, distance: f64, rng: &mut Rng) -> Course {
+        let far = distance > 7_000.0;
+        if !far || !rng.chance((self.skill - 0.35).max(0.0)) {
+            Course::Direct
+        } else if me.spec.class.branch() == Branch::Missiles || rng.chance(0.6) {
+            Course::Fan
+        } else {
+            Course::Silent
+        }
     }
 
     /// What the reactor should feed first. Green crews leave the switch alone.
@@ -328,6 +351,10 @@ impl Pilot {
         let weapon = weapon.spec();
         match weapon.method {
             // Missiles first; hulls only while nothing is coming and there is heat to spare.
+            // Worth the heat while there is somebody to blind and nothing to burn for.
+            Method::Jammer => {
+                me.heat < if me.is_jamming() { 0.75 } else { 0.45 } && distance < weapon.range
+            }
             Method::Laser => danger > 12.0 && me.heat < 0.45 && distance < weapon.range * 0.7,
             Method::Howitzer => distance < weapon.range * 0.85,
             Method::Rockets => distance < weapon.range * (0.55 + 0.25 * self.skill),

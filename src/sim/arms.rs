@@ -32,6 +32,10 @@ pub enum Missile {
     Ourico,
     Caravela,
     Abrolho,
+    // Interceptors: they leave by themselves and go for other missiles.
+    Terral,
+    Caninana,
+    Tacha,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -94,6 +98,23 @@ const fn missile(name: &'static str, faction: Faction, role: &'static str) -> Mi
     }
 }
 
+const fn interceptor(name: &'static str, faction: Faction, role: &'static str) -> MissileSpec {
+    MissileSpec {
+        acceleration: 48.0 * G,
+        closing: 2_600.0,
+        delta_v: 7_000.0,
+        life: 11.0,
+        hardness: 1.0,
+        penetration: 0.0,
+        damage: 0.0,
+        fragments: 0,
+        fuse: 45.0,
+        weave: 0.0,
+        bulk: 0.5,
+        ..missile(name, faction, role)
+    }
+}
+
 const fn mine(name: &'static str, faction: Faction, role: &'static str) -> MissileSpec {
     MissileSpec {
         acceleration: 30.0 * G,
@@ -114,7 +135,7 @@ const fn mine(name: &'static str, faction: Faction, role: &'static str) -> Missi
     }
 }
 
-static MISSILES: [MissileSpec; 21] = [
+static MISSILES: [MissileSpec; 24] = [
     MissileSpec {
         acceleration: 24.0 * G,
         closing: 1700.0,
@@ -367,6 +388,19 @@ static MISSILES: [MissileSpec; 21] = [
         ambush: 2_900.0,
         ..mine("Abrolho", Faction::Saturn, "Casco grosso e muito estilhaço")
     },
+    interceptor("Terral", Faction::Earth, "Sai sozinho contra mísseis"),
+    MissileSpec {
+        acceleration: 60.0 * G,
+        closing: 3_000.0,
+        life: 9.5,
+        ..interceptor("Caninana", Faction::Venus, "Sai sozinha, a mais veloz")
+    },
+    MissileSpec {
+        acceleration: 40.0 * G,
+        closing: 2_200.0,
+        fuse: 70.0,
+        ..interceptor("Tacha", Faction::Saturn, "Sai sozinha e estoura largo")
+    },
 ];
 
 /// Seconds between leaving the tube and lighting the motor.
@@ -396,6 +430,19 @@ impl Missile {
         Self::Cascalho,
         Self::Picareta,
     ];
+
+    /// The one a nation defends itself with.
+    pub fn interceptor(faction: Faction) -> Self {
+        match faction {
+            Faction::Earth => Self::Terral,
+            Faction::Venus => Self::Caninana,
+            Faction::Saturn => Self::Tacha,
+        }
+    }
+
+    pub fn is_interceptor(self) -> bool {
+        matches!(self, Self::Terral | Self::Caninana | Self::Tacha)
+    }
 
     pub fn spec(self) -> &'static MissileSpec {
         &MISSILES[self as usize]
@@ -1106,6 +1153,9 @@ pub enum Special {
     Ourico,
     Caravela,
     Abrolho,
+    Estatica,
+    Veu,
+    Chiado,
 }
 
 /// How a special weapon works.
@@ -1119,6 +1169,8 @@ pub enum Method {
     Rockets,
     /// Missiles that wait.
     Mines(Missile),
+    /// Noise that blinds whoever is in front of it, and tells everybody where it comes from.
+    Jammer,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1220,7 +1272,19 @@ const fn mines(
     }
 }
 
-static SPECIALS: [SpecialSpec; 12] = [
+/// `damage` is how loud it is.
+const fn jammer(name: &'static str, faction: Faction, role: &'static str) -> SpecialSpec {
+    SpecialSpec {
+        method: Method::Jammer,
+        range: 14_000.0,
+        penetration: 0.0,
+        damage: 2.2,
+        heat: 0.016,
+        ..laser(name, faction, role)
+    }
+}
+
+static SPECIALS: [SpecialSpec; 15] = [
     laser(
         "Farol 2 MW",
         Faction::Earth,
@@ -1330,10 +1394,33 @@ static SPECIALS: [SpecialSpec; 12] = [
         Missile::Abrolho,
         "Resiste a tiros e espalha mais estilhaço",
     ),
+    jammer(
+        "Estática",
+        Faction::Earth,
+        "Cega os sensores de quem está na frente",
+    ),
+    SpecialSpec {
+        damage: 1.8,
+        heat: 0.010,
+        ..jammer(
+            "Véu",
+            Faction::Venus,
+            "Cega os sensores e quase não esquenta",
+        )
+    },
+    SpecialSpec {
+        damage: 3.0,
+        heat: 0.026,
+        ..jammer(
+            "Chiado",
+            Faction::Saturn,
+            "Cega mais os sensores e esquenta mais",
+        )
+    },
 ];
 
 impl Special {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 15] = [
         Self::Farol,
         Self::Prisma,
         Self::Macarico,
@@ -1346,6 +1433,9 @@ impl Special {
         Self::Ourico,
         Self::Caravela,
         Self::Abrolho,
+        Self::Estatica,
+        Self::Veu,
+        Self::Chiado,
     ];
 
     pub fn spec(self) -> &'static SpecialSpec {
@@ -1354,11 +1444,16 @@ impl Special {
 }
 
 impl SpecialSpec {
+    /// Runs on power alone: there is no ammunition to count.
+    pub fn needs_no_rounds(&self) -> bool {
+        matches!(self.method, Method::Laser | Method::Jammer)
+    }
+
     /// A shell or rocket striking the hull.
     pub fn penetrator(&self, origin: DVec3, dir: DVec3) -> Penetrator {
         Penetrator {
             weapon: match self.method {
-                Method::Laser => Weapon::Laser,
+                Method::Laser | Method::Jammer => Weapon::Laser,
                 Method::Rockets => Weapon::Rocket,
                 Method::Howitzer | Method::Mines(_) => Weapon::Shell,
             },
@@ -1381,6 +1476,11 @@ mod tests {
     fn tables_and_names_line_up() {
         for (index, missile) in Missile::ALL.into_iter().enumerate() {
             assert_eq!(missile as usize, index);
+        }
+        for faction in Faction::ALL {
+            let interceptor = Missile::interceptor(faction).spec();
+            assert_eq!(interceptor.faction, faction);
+            assert!(interceptor.damage <= 0.0, "it is not for ships");
         }
         for (index, rail) in Rail::ALL.into_iter().enumerate() {
             assert_eq!(rail as usize, index);

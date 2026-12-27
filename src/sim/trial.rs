@@ -5,7 +5,7 @@ use super::arms::{Belt, Cannon, IGNITION, Missile, Rail, Slug, Special};
 use super::damage::{Impact, strike};
 use super::math::Rng;
 use super::mission::Tally;
-use super::ordnance::{Seek, Torpedo};
+use super::ordnance::{Course, Seek, Torpedo};
 use super::ship::{Core, Health, Ship};
 use super::spec::ShipSpec;
 use super::{Battle, Event, ShipId};
@@ -134,6 +134,7 @@ fn warhead(
         model,
         owner: ShipId(0),
         team: 0,
+        course: Course::Direct,
         seek: Seek::Ship(ShipId(0)),
         pos,
         prev_pos: pos,

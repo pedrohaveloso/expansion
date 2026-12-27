@@ -521,7 +521,7 @@ fn write_report(
                 let title = if mine {
                     "Fomos atingidos".into()
                 } else {
-                    format!("Acerto em {}", ship.name)
+                    format!("Acerto em {}", game.call(id))
                 };
                 (title, if mine { FOE } else { TEXT })
             }

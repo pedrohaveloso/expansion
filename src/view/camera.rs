@@ -7,6 +7,7 @@ use super::online::Online;
 use super::settings::{Flight, Settings};
 use super::world::{BEACON_LAYER, Backdrop};
 use crate::sim::ai::Order;
+use crate::sim::arms::Method;
 use crate::sim::hangar::Sortie;
 use crate::sim::math::lead_direction;
 use crate::sim::navigation::{self, Maneuver};
@@ -100,6 +101,8 @@ pub struct Helm {
     pub drone: Option<Drone>,
     /// Last instruction given to the squadron.
     pub order: Order,
+    /// The jammer was switched on.
+    jamming: bool,
 }
 
 impl Default for Helm {
@@ -124,6 +127,7 @@ impl Default for Helm {
             help: false,
             drone: None,
             order: Order::Free,
+            jamming: false,
         }
     }
 }
@@ -512,6 +516,12 @@ fn command(
         || firing_line.is_some_and(near);
     let special_aim = (helm.trigger == Trigger::Special && !on_target).then_some(look);
 
+    // A jammer stays on until it is switched off: holding a button for minutes helps nobody.
+    let special = me.spec.arms.special.map(|special| special.spec().method);
+    let jams = special == Some(Method::Jammer);
+    let pulled = helm.trigger == Trigger::Special && mouse.just_pressed(MouseButton::Left);
+    helm.jamming = jams && helm.jamming != (pulled && aiming && !game.is_aside());
+
     let controls = &mut game.battle.ships[game.player.0].controls;
     controls.heading = helm.heading.as_dvec3();
     controls.up = roll.unwrap_or(helm.up.as_dvec3());
@@ -522,7 +532,11 @@ fn command(
     controls.fire_rail = firing && helm.trigger == Trigger::Railgun;
     controls.fire_torpedo =
         keys.pressed(KeyCode::KeyG) || firing && helm.trigger == Trigger::Torpedo;
-    controls.fire_special = firing && helm.trigger == Trigger::Special;
+    controls.fire_special = if jams {
+        helm.jamming
+    } else {
+        firing && helm.trigger == Trigger::Special
+    };
     controls.special_aim = special_aim;
     controls.pdc_aim = pdc_aim;
     controls.drop_decoy = keys.pressed(KeyCode::KeyV);
@@ -681,6 +695,9 @@ fn flip_switches(keys: &ButtonInput<KeyCode>, controls: &mut Controls) {
         controls.power = controls.power.next();
     }
     controls.use_bay = keys.pressed(KeyCode::Digit7);
+    if keys.just_pressed(KeyCode::Digit8) {
+        controls.course = controls.course.next();
+    }
 }
 
 fn point_at(dir: DVec3) -> Maneuver {
@@ -1024,6 +1041,7 @@ pub fn concerns(ours: Option<ShipId>, place: DVec3, event: &Event) -> bool {
         Event::RailFired { ship, .. }
         | Event::TorpedoLaunched { ship, .. }
         | Event::DecoyDropped { ship }
+        | Event::InterceptorLaunched { ship }
         | Event::Impact { ship, .. }
         | Event::ModuleDamaged { ship, .. }
         | Event::ModuleRepaired { ship, .. }
@@ -1049,7 +1067,9 @@ pub fn concerns(ours: Option<ShipId>, place: DVec3, event: &Event) -> bool {
 mod tests {
     use super::*;
     use crate::sim::DT;
+    use crate::sim::arms::Special;
     use crate::sim::fit::{Bay, Fit};
+    use crate::sim::ordnance::Course;
     use crate::sim::ship::Power;
     use crate::sim::spec::ShipClass;
     use crate::sim::stores::Loadout;
@@ -1368,6 +1388,42 @@ mod tests {
         for wanted in [Power::Drive, Power::Guns, Power::Defence, Power::Even] {
             session.hold(&[KeyCode::KeyI], 0.1);
             assert_eq!(session.me().controls.power, wanted);
+        }
+    }
+
+    #[test]
+    fn a_jammer_stays_on_until_the_next_click() {
+        let class = ShipClass::Adriatic;
+        let mut session = Session::new(class);
+        let choices = crate::sim::fit::choices(class).specials;
+        let jams = |arm: &Option<Special>| *arm == Some(Special::Estatica);
+        let special = choices.iter().position(jams).expect("offered") as u8;
+        let mut loadout = Loadout::standard(class);
+        let fit = Fit {
+            special,
+            ..Fit::default()
+        };
+        loadout.set_fit(class, fit);
+        let battle = &mut session.0.resource_mut::<Game>().battle;
+        battle.equip(ShipId(0), &loadout);
+        session.0.resource_mut::<Helm>().trigger = Trigger::Special;
+        for wanted in [true, false, true] {
+            let mut mouse = session.0.resource_mut::<ButtonInput<MouseButton>>();
+            mouse.reset_all();
+            mouse.press(MouseButton::Left);
+            session.hold(&[], DT);
+            session.0.resource_mut::<ButtonInput<MouseButton>>().clear();
+            session.hold(&[], 0.5);
+            assert_eq!(session.me().is_jamming(), wanted);
+        }
+    }
+
+    #[test]
+    fn missiles_fly_as_the_key_asks() {
+        let mut session = Session::new(ShipClass::Gibraltar);
+        for wanted in [Course::Fan, Course::Silent, Course::Direct] {
+            session.hold(&[KeyCode::Digit8], 0.1);
+            assert_eq!(session.me().controls.course, wanted);
         }
     }
 

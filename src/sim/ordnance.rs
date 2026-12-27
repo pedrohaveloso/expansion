@@ -3,6 +3,7 @@
 use super::arms::{EJECTION, Envelope, IGNITION, Missile, MissileSpec, Slug};
 use super::damage::{Impact, Weapon};
 use super::math::{G, closest_approach, lead_direction, rotate_toward};
+use super::sense::{SIDES, way_of};
 use super::share::among_cores;
 use super::ship::{PdcMode, Ship};
 use super::spec::{ModuleKind, Mount, Role};
@@ -41,10 +42,45 @@ pub struct Round {
 pub enum Seek {
     Ship(ShipId),
     Decoy(u64),
+    /// An interceptor after another missile.
+    Missile(u64),
     Lost,
     /// A mine nobody has woken up yet.
     Waiting,
 }
+
+/// How a missile gets to its target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Course {
+    #[default]
+    Direct,
+    /// Each one goes around by its own side, and they all arrive from different directions.
+    Fan,
+    /// A short push, then cold and quiet until it is close.
+    Silent,
+}
+
+impl Course {
+    pub const ALL: [Self; 3] = [Self::Direct, Self::Fan, Self::Silent];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Direct => "direto",
+            Self::Fan => "leque",
+            Self::Silent => "silencioso",
+        }
+    }
+
+    #[must_use]
+    pub fn next(self) -> Self {
+        Self::ALL[(self as usize + 1) % Self::ALL.len()]
+    }
+}
+
+/// Seconds a silent missile burns before it goes quiet.
+const PUSH: f64 = 2.6;
+/// Distance at which it wakes up again, metres.
+const WAKE: f64 = 6_500.0;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Torpedo {
@@ -52,6 +88,7 @@ pub struct Torpedo {
     pub model: Missile,
     pub owner: ShipId,
     pub team: u8,
+    pub course: Course,
     pub seek: Seek,
     pub pos: DVec3,
     pub prev_pos: DVec3,
@@ -70,6 +107,27 @@ impl Torpedo {
         self.acc.length_squared() > 1.0
     }
 
+    /// Whether it drifts with its engine off to be noticed late.
+    pub fn is_quiet(&self) -> bool {
+        self.course == Course::Silent && self.age > IGNITION + PUSH && !self.is_burning()
+    }
+
+    /// Share of the usual warning it gives.
+    pub fn signature(&self) -> f64 {
+        self.model.spec().signature * if self.is_quiet() { 0.4 } else { 1.0 }
+    }
+
+    /// Seconds it flies before giving up.
+    fn life(&self) -> f64 {
+        let life = self.model.spec().life;
+        match self.course {
+            _ if self.seek == Seek::Waiting => super::special::VIGIL,
+            // Nothing drains the battery while everything is off.
+            Course::Silent => life * 2.0,
+            Course::Direct | Course::Fan => life,
+        }
+    }
+
     /// A mine nobody has come close to yet.
     pub fn is_waiting(&self) -> bool {
         self.seek == Seek::Waiting
@@ -79,7 +137,7 @@ impl Torpedo {
     pub fn is_sound(&self, ships: usize) -> bool {
         let known = match self.seek {
             Seek::Ship(target) => target.0 < ships,
-            Seek::Decoy(_) | Seek::Lost | Seek::Waiting => true,
+            Seek::Decoy(_) | Seek::Missile(_) | Seek::Lost | Seek::Waiting => true,
         };
         known && self.owner.0 < ships && self.pos.is_finite() && self.vel.is_finite()
     }
@@ -93,13 +151,26 @@ pub struct Decoy {
     pub prev_pos: DVec3,
     pub vel: DVec3,
     pub age: f64,
+    /// The ship it passes for; flares pass for nobody.
+    pub of: Option<ShipId>,
 }
 
 impl Decoy {
-    pub const LIFE: f64 = 10.0;
+    pub fn life(&self) -> f64 {
+        if self.of.is_some() { 30.0 } else { 10.0 }
+    }
 
     pub fn is_hot(&self) -> bool {
-        self.age < Self::LIFE
+        self.age < self.life()
+    }
+
+    /// What its engine does. Flares have none.
+    pub fn thrust(&self) -> DVec3 {
+        if self.of.is_some() && self.age < 14.0 {
+            way_of(self.id) * (3.0 * G)
+        } else {
+            DVec3::ZERO
+        }
     }
 }
 
@@ -208,7 +279,7 @@ impl Battle {
         let me = &self.ships[ship.0];
         let mut threats = Vec::new();
         for (index, torpedo) in self.torpedoes.iter().enumerate() {
-            if torpedo.team == me.team {
+            if torpedo.team == me.team || torpedo.model.is_interceptor() {
                 continue;
             }
             let offset = me.pos - torpedo.pos;
@@ -216,8 +287,7 @@ impl Battle {
             let closing = (torpedo.vel - me.vel).dot(offset) / distance.max(1.0);
             let homing = torpedo.seek == Seek::Ship(ship);
             // A sleeping mine is a cold speck: it shows up when it is almost too late.
-            if torpedo.seek == Seek::Waiting && distance > 2_600.0 * torpedo.model.spec().signature
-            {
+            if torpedo.seek == Seek::Waiting && distance > 2_600.0 * torpedo.signature() {
                 continue;
             }
             if homing || (distance < 6000.0 && closing > 0.0) {
@@ -339,7 +409,7 @@ impl Battle {
             };
             let local = ship.rot.inverse() * dir;
             // A quiet missile is noticed late.
-            let warning = PDC_TORPEDO_REACH * torpedo.model.spec().signature;
+            let warning = PDC_TORPEDO_REACH * torpedo.signature();
             if flight > warning
                 || !within_arc(mount, local)
                 || ship.spec.is_in_the_way(mount, local)
@@ -391,11 +461,12 @@ impl Battle {
     pub(super) fn fire_railguns(&mut self, index: usize) {
         // On a copy, only our own trigger answers at once; the others arrive as news.
         let ours = self.replica.is_none_or(|own| own.0 == index);
+        let haze = self.haze(index);
         let ship = &mut self.ships[index];
         let power = ship.main_power() * ship.controls.power.guns();
         let gunners = 0.4 + 0.6 * ship.role_strength(Role::Gunner);
         let rail = ship.spec.arms.rail.spec();
-        let spread = rail.spread / ship.fire_control().max(0.2);
+        let spread = rail.spread * haze / ship.fire_control().max(0.2);
         for gun in 0..ship.railguns.len() {
             let mount = ship.spec.railguns[gun];
             let output = ship.modules[mount.module].output();
@@ -484,16 +555,19 @@ impl Battle {
         };
         let nose = ship.rot * mount.axis;
         let pos = ship.to_world(mount.position);
-        let team = ship.team;
-        let vel = ship.vel;
+        let (team, vel, course) = (ship.team, ship.vel, ship.controls.course);
         let leader = self.leader(ShipId(index));
+        // A drone that passes for the target gets half of what is meant for it.
+        let fooled = self.track(team, target).quality < 0.5 && self.rng.chance(0.5);
+        let twin = self.phantom_of(target).filter(|_| fooled).map(|p| p.id);
         self.tallies[leader.0].torpedoes_fired += 1;
         self.torpedoes.push(Torpedo {
             id: self.next_torpedo,
             model,
             owner: ShipId(index),
             team,
-            seek: Seek::Ship(target),
+            course,
+            seek: twin.map_or(Seek::Ship(target), Seek::Decoy),
             pos,
             prev_pos: pos - vel * DT,
             vel: vel + nose * EJECTION,
@@ -507,6 +581,141 @@ impl Battle {
         self.events.push(Event::TorpedoLaunched {
             ship: ShipId(index),
             target,
+        });
+    }
+
+    /// Sends an interceptor after each missile nobody has answered yet.
+    pub(super) fn launch_interceptors(&mut self, index: usize) {
+        // Not at every step: finding who is coming takes a look at every missile.
+        if !(self.ticks + index as u64).is_multiple_of(8) {
+            return;
+        }
+        let ship = &self.ships[index];
+        let ready = ship.interceptors > 0
+            && ship.controls.pdc_mode != PdcMode::Hold
+            && ship.power() > 0.0
+            && ship.alive_crew() > 0
+            && ship.output(ModuleKind::Magazine) > 0.0
+            && ship.safety <= 0.0;
+        if !ready {
+            return;
+        }
+        let tube = (0..ship.tubes.len())
+            .filter(|&tube| ship.modules[ship.spec.tubes[tube].module].output() > 0.0)
+            .min_by(|&a, &b| ship.tubes[a].total_cmp(&ship.tubes[b]));
+        let Some(tube) = tube else {
+            return;
+        };
+        let prey = self.inbound(ShipId(index)).into_iter().find(|(at, time)| {
+            let id = self.torpedoes[*at].id;
+            let answered = |other: &Torpedo| other.seek == Seek::Missile(id);
+            (2.4..15.0).contains(time)
+                && !self.torpedoes[*at].is_waiting()
+                && !self.torpedoes.iter().any(answered)
+        });
+        let Some(prey) = prey.map(|(at, _)| self.torpedoes[at].id) else {
+            return;
+        };
+        let ship = &mut self.ships[index];
+        ship.interceptors -= 1;
+        let mount = ship.spec.tubes[tube];
+        let (nose, pos) = (ship.rot * mount.axis, ship.to_world(mount.position));
+        let (team, vel) = (ship.team, ship.vel);
+        let model = Missile::interceptor(ship.spec.faction);
+        self.torpedoes.push(Torpedo {
+            id: self.next_torpedo,
+            model,
+            owner: ShipId(index),
+            team,
+            course: Course::Direct,
+            seek: Seek::Missile(prey),
+            pos,
+            prev_pos: pos - vel * DT,
+            vel: vel + nose * EJECTION,
+            acc: DVec3::ZERO,
+            nose,
+            age: 0.0,
+            delta_v: model.spec().delta_v,
+            integrity: model.spec().hardness,
+        });
+        self.next_torpedo += 1;
+        self.events.push(Event::InterceptorLaunched {
+            ship: ShipId(index),
+        });
+    }
+
+    /// Interceptors that got close enough burst, and most take their prey along.
+    fn meet_interceptors(&mut self) {
+        for index in 0..self.torpedoes.len() {
+            let hunter = &self.torpedoes[index];
+            let Seek::Missile(id) = hunter.seek else {
+                continue;
+            };
+            let prey = self.torpedoes.iter().position(|other| other.id == id);
+            let Some(prey) = prey else {
+                self.torpedoes[index].integrity = 0.0;
+                continue;
+            };
+            let mark = &self.torpedoes[prey];
+            let from = hunter.prev_pos - mark.prev_pos;
+            let (at, gap) = closest_approach(from, hunter.pos - mark.pos);
+            if hunter.age < IGNITION || at >= 1.0 || gap > hunter.model.spec().fuse {
+                continue;
+            }
+            let owner = hunter.owner;
+            self.torpedoes[index].integrity = 0.0;
+            if self.rng.chance(0.8) {
+                self.torpedoes[prey].integrity = 0.0;
+                let leader = self.leader(owner);
+                self.tallies[leader.0].torpedoes_stopped += 1;
+            }
+        }
+    }
+
+    /// Where every missile somebody is after is, and how it moves.
+    pub(super) fn note_prey(&mut self) {
+        self.prey.clear();
+        for hunter in &self.torpedoes {
+            if let Seek::Missile(id) = hunter.seek
+                && let Some(mark) = self.torpedoes.iter().find(|other| other.id == id)
+            {
+                self.prey.push((id, mark.pos, mark.vel, mark.acc));
+            }
+        }
+    }
+
+    /// Lets a drone out that flies away looking like the ship.
+    pub(super) fn drop_phantom(&mut self, index: usize) {
+        let ship = &mut self.ships[index];
+        ship.phantom_wait = (ship.phantom_wait - DT).max(0.0);
+        if !ship.controls.use_bay || ship.phantoms == 0 || ship.phantom_wait > 0.0 {
+            return;
+        }
+        ship.phantoms -= 1;
+        ship.phantom_wait = 6.0;
+        let (team, pos, vel) = (ship.team, ship.pos, ship.vel);
+        let id = self.rng.next_u64();
+        self.decoys.push(Decoy {
+            id,
+            team,
+            pos,
+            prev_pos: pos,
+            vel: vel + way_of(id) * 60.0,
+            age: 0.0,
+            of: Some(ShipId(index)),
+        });
+        for torpedo in &mut self.torpedoes {
+            if torpedo.seek == Seek::Ship(ShipId(index))
+                && torpedo.pos.distance(pos) < 15_000.0
+                && self
+                    .rng
+                    .chance(0.62 * (1.0 - 0.6 * torpedo.model.spec().wits))
+            {
+                torpedo.seek = Seek::Decoy(id);
+            }
+        }
+        self.events.push(Event::DecoyDropped {
+            ship: ShipId(index),
         });
     }
 
@@ -531,14 +740,21 @@ impl Battle {
                 prev_pos: pos,
                 vel: vel + self.rng.direction() * self.rng.range(90.0, 170.0),
                 age: 0.0,
+                of: None,
             });
         }
+        // Whoever is not sure of what it sees is easier to fool.
+        let doubt: [f64; SIDES] = std::array::from_fn(|side| {
+            1.0 + 0.7 * (1.0 - self.track(side as u8, ShipId(index)).quality)
+        });
         for torpedo in &mut self.torpedoes {
             if torpedo.seek == Seek::Ship(ShipId(index))
                 && torpedo.pos.distance(pos) < 12_000.0
-                && self
-                    .rng
-                    .chance(0.42 * guise * (1.0 - torpedo.model.spec().wits))
+                && self.rng.chance(
+                    0.42 * guise
+                        * doubt[usize::from(torpedo.team).min(SIDES - 1)]
+                        * (1.0 - torpedo.model.spec().wits),
+                )
             {
                 torpedo.seek = Seek::Decoy(last);
             }
@@ -549,6 +765,7 @@ impl Battle {
     }
 
     pub(super) fn step_torpedoes(&mut self) {
+        self.note_prey();
         let mut torpedoes = std::mem::take(&mut self.torpedoes);
         torpedoes.retain_mut(|torpedo| {
             if torpedo.integrity <= 0.0 {
@@ -559,12 +776,7 @@ impl Battle {
                 return false;
             }
             self.fly_torpedo(torpedo);
-            let life = if torpedo.seek == Seek::Waiting {
-                super::special::VIGIL
-            } else {
-                torpedo.model.spec().life
-            };
-            if torpedo.age > life {
+            if torpedo.age > torpedo.life() {
                 // Out of battery: it destroys itself instead of drifting among the ships.
                 self.events.push(Event::TorpedoKilled {
                     pos: torpedo.pos,
@@ -577,6 +789,7 @@ impl Battle {
         // Whatever carriers released meanwhile.
         torpedoes.append(&mut self.torpedoes);
         self.torpedoes = torpedoes;
+        self.meet_interceptors();
     }
 
     /// Opens a carrier close to its target. The load keeps its speed and spreads out.
@@ -651,7 +864,10 @@ impl Battle {
                 .decoys
                 .iter()
                 .find(|d| d.id == id)
-                .map(|d| (d.pos, d.vel, DVec3::ZERO)),
+                .map(|d| (d.pos, d.vel, d.thrust())),
+            Seek::Missile(id) => (self.prey.iter())
+                .find(|(other, ..)| *other == id)
+                .map(|&(_, pos, vel, acc)| (pos, vel, acc)),
             Seek::Lost | Seek::Waiting => None,
         };
         torpedo.acc = DVec3::ZERO;
@@ -660,6 +876,26 @@ impl Battle {
             && torpedo.delta_v > 0.0
         {
             let distance = pos.distance(torpedo.pos);
+            let quiet = torpedo.course == Course::Silent
+                && torpedo.age > IGNITION + PUSH
+                && torpedo.age < missile.life * 1.5
+                && distance > WAKE;
+            let pos = if torpedo.course == Course::Fan {
+                // Wide at first, and on target for the last stretch.
+                let line = (pos - torpedo.pos).normalize_or(torpedo.nose);
+                let level = if line.y.abs() < 0.9 {
+                    DVec3::Y
+                } else {
+                    DVec3::X
+                };
+                let across = line.cross(level).normalize();
+                // The golden angle keeps neighbours apart, however many there are.
+                let turn = torpedo.id as f64 * 2.399_963;
+                let side = across * turn.cos() + line.cross(across) * turn.sin();
+                pos + side * distance * 0.34 * ((distance - 6_000.0) / 4_000.0).clamp(0.0, 1.0)
+            } else {
+                pos
+            };
             // Rocks in the way are skirted before the terminal run.
             let mut command = match self.detour(torpedo.pos, pos, 60.0) {
                 Some(way) => guide(
@@ -677,7 +913,11 @@ impl Battle {
                 let up = torpedo.nose.cross(side);
                 command += (side * phase.cos() + up * phase.sin()) * missile.weave;
             }
-            torpedo.acc = command.clamp_length_max(missile.acceleration);
+            torpedo.acc = if quiet {
+                DVec3::ZERO
+            } else {
+                command.clamp_length_max(missile.acceleration)
+            };
             torpedo.delta_v -= torpedo.acc.length() * DT;
             if let Some(dir) = torpedo.acc.try_normalize() {
                 torpedo.nose = rotate_toward(torpedo.nose, dir, 3.5 * DT);
@@ -700,7 +940,7 @@ impl Battle {
 
     /// Fuses the warhead on contact, or at the point of closest approach on a near miss.
     fn torpedo_arrives(&mut self, torpedo: &Torpedo) -> bool {
-        if torpedo.age < IGNITION {
+        if torpedo.age < IGNITION || torpedo.model.is_interceptor() {
             return false;
         }
         if let Some((_, at)) = self.blocked_by(torpedo.prev_pos, torpedo.pos) {
@@ -756,6 +996,7 @@ impl Battle {
 
 #[cfg(test)]
 mod tests {
+    use super::super::math::Rng;
     use super::super::spec::ShipClass;
     use super::*;
     use std::fmt::Write;
@@ -774,6 +1015,7 @@ mod tests {
                 model: Missile::Minuano,
                 owner: ShipId(1),
                 team: 1,
+                course: Course::Direct,
                 seek: Seek::Ship(target),
                 pos,
                 prev_pos: pos,
@@ -785,6 +1027,133 @@ mod tests {
                 integrity: Missile::Minuano.spec().hardness,
             });
         }
+    }
+
+    #[test]
+    fn interceptors_answer_each_missile_once_and_stop_most() {
+        let mut stopped = 0;
+        for salvo in 0..6 {
+            let (mut battle, id) = duel(ShipClass::Adriatic);
+            battle.rng = Rng::new(salvo);
+            // Only the interceptors are under test.
+            for pdc in &mut battle.ships[id.0].pdcs {
+                pdc.ammo = 0;
+            }
+            battle.ships[id.0].interceptors = 9;
+            incoming(&mut battle, id, DVec3::X * 14_000.0, 4);
+            let mut most = 0;
+            for _ in 0..(14.0 / DT) as usize {
+                battle.step();
+                let ours = battle.torpedoes.iter().filter(|t| t.team == 0).count();
+                most = most.max(ours);
+            }
+            assert!(most <= 4, "{most} for four missiles");
+            assert!(battle.ships[id.0].interceptors < 9);
+            stopped += battle.tallies[id.0].torpedoes_stopped;
+        }
+        assert!((14..=24).contains(&stopped), "{stopped} of 24");
+    }
+
+    #[test]
+    fn interceptors_stay_aboard_when_told_to_hold() {
+        let (mut battle, id) = duel(ShipClass::Adriatic);
+        battle.ships[id.0].interceptors = 5;
+        battle.ships[id.0].controls.pdc_mode = PdcMode::Hold;
+        incoming(&mut battle, id, DVec3::X * 14_000.0, 2);
+        arrivals(&mut battle);
+        assert_eq!(battle.ships[id.0].interceptors, 5);
+    }
+
+    /// Flies one missile at a ship that does nothing, and tells where it was at the end.
+    fn flight(course: Course, id: u64) -> (Vec<(f64, bool)>, DVec3, bool) {
+        let (mut battle, ship) = duel(ShipClass::Adriatic);
+        battle.ships[ship.0].controls.pdc_mode = PdcMode::Hold;
+        incoming(&mut battle, ship, DVec3::X * 13_000.0, 1);
+        let torpedo = &mut battle.torpedoes[0];
+        (torpedo.course, torpedo.age, torpedo.id) = (course, 0.0, id);
+        torpedo.model = Missile::Mistral;
+        torpedo.delta_v = Missile::Mistral.spec().delta_v;
+        torpedo.vel = DVec3::NEG_X * EJECTION;
+        let (mut seen, mut last) = (Vec::new(), DVec3::ZERO);
+        for _ in 0..(70.0 / DT) as usize {
+            battle.step();
+            let Some(torpedo) = battle.torpedoes.first() else {
+                break;
+            };
+            let distance = torpedo.pos.length();
+            seen.push((distance, torpedo.is_quiet()));
+            if distance > 3_500.0 {
+                last = torpedo.pos.normalize();
+            }
+        }
+        let hit = |event: &Event| matches!(event, Event::Impact { .. });
+        (seen, last, battle.events.iter().any(hit))
+    }
+
+    #[test]
+    fn a_fan_arrives_from_several_sides() {
+        let (_, straight, hit) = flight(Course::Direct, 1);
+        assert!(hit);
+        assert!(straight.angle_between(DVec3::X) < 0.05);
+        let ways: Vec<DVec3> = (1..5)
+            .map(|id| {
+                let (_, way, hit) = flight(Course::Fan, id);
+                assert!(hit, "missile {id} got lost");
+                way
+            })
+            .collect();
+        for (index, one) in ways.iter().enumerate() {
+            assert!(one.angle_between(DVec3::X) > 0.15, "{one}");
+            for other in &ways[index + 1..] {
+                assert!(one.angle_between(*other) > 0.08, "{one} and {other}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_silent_missile_drifts_until_it_is_close() {
+        let (seen, _, hit) = flight(Course::Silent, 1);
+        assert!(hit);
+        let quiet = |low: f64, high: f64| {
+            let mut stretch = seen.iter().filter(|(d, _)| (low..high).contains(d));
+            stretch.all(|(_, quiet)| *quiet)
+        };
+        assert!(quiet(7_000.0, 11_000.0), "it burned on the way");
+        assert!(!quiet(2_000.0, 6_000.0), "it never woke up");
+        let missile = Torpedo {
+            course: Course::Silent,
+            age: 9.0,
+            ..{
+                let (mut battle, id) = duel(ShipClass::Adriatic);
+                incoming(&mut battle, id, DVec3::X, 1);
+                battle.torpedoes.remove(0)
+            }
+        };
+        assert!(missile.signature() < 0.5 * missile.model.spec().signature);
+    }
+
+    #[test]
+    fn a_phantom_leaves_with_part_of_the_missiles_and_blurs_the_ship() {
+        let (mut battle, id) = duel(ShipClass::Adriatic);
+        battle.ships[id.0].phantoms = 2;
+        battle.ships[id.0].controls.use_bay = true;
+        incoming(&mut battle, id, DVec3::X * 12_000.0, 12);
+        battle.step();
+        let fooled = battle.torpedoes.iter();
+        let fooled = fooled.filter(|t| matches!(t.seek, Seek::Decoy(_))).count();
+        assert!((3..=11).contains(&fooled), "{fooled} of 12");
+        assert_eq!(battle.ships[id.0].phantoms, 1, "one at a time");
+        assert!(battle.phantom_of(id).is_some());
+        for _ in 0..(3.0 / DT) as usize {
+            battle.step();
+        }
+        let drone = battle.phantom_of(id).map(|drone| drone.pos).expect("alive");
+        assert!(drone.distance(battle.ships[id.0].pos) > 250.0);
+        battle.ships[id.0].controls.use_bay = false;
+        for _ in 0..(34.0 / DT) as usize {
+            battle.step();
+        }
+        assert!(battle.phantom_of(id).is_none());
     }
 
     fn arrivals(battle: &mut Battle) -> usize {

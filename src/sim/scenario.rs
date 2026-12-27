@@ -87,6 +87,7 @@ impl Operation {
         (self.build)(&mut setting);
         let mut battle = setting.battle;
         battle.director.skill = skill;
+        battle.lay_bare_for(skill);
         battle.man_hangars();
         battle.lock_weapons(WEAPONS_LOCK);
         battle
@@ -98,6 +99,7 @@ pub fn range(player: ShipClass, place: Place, seed: u64) -> Battle {
     let mut battle = Battle::new(seed);
     battle.place = place;
     battle.objective = Objective::Practice;
+    battle.lay_bare();
     let mut setting = Setting {
         battle,
         player,
@@ -127,6 +129,7 @@ pub fn endless(player: ShipClass, skill: f64, place: Place, seed: u64) -> Battle
     battle.place = place;
     battle.objective = Objective::Endless;
     battle.director.skill = skill;
+    battle.lay_bare_for(skill);
     let mut setting = Setting {
         battle,
         player,

@@ -155,13 +155,25 @@ Quem leva o tanque na baia de serviço segura `7` para despejar nele o calor da 
 
 Os capitães automáticos usam a mesma chave: defesa com um míssil perto, motor para se aproximar ou fugir, armas quando têm um tiro. Os recrutas não mexem nela.
 
+## Sensores
+
+Uma nave inimiga nunca some, mas de longe é só um contato numerado (`src/sim/sense.rs`). Cada lado tem um rastreio de cada nave inimiga, de 0 a 100%:
+
+- **O que denuncia uma nave:** tamanho, motor ligado, calor com os radiadores abertos e interferidor ligado. Um cruzador acelerando aparece ao dobro da distância de um à deriva.
+- **O que ajuda a ver:** sensores inteiros, operadores nos postos e distância. As naves de escolta veem 15% mais longe, e os caças, metade.
+- **O que atrapalha:** uma rocha no caminho, um interferidor ou uma isca ativa.
+
+Com 35% dá para dizer a classe, e com 70%, o nome e as peças quebradas. O que se descobriu não se esquece, mas o rastreio cai. Um tiro contra um alvo mal rastreado sai até 2,6 vezes mais espalhado, e as iscas comuns enganam até 70% mais mísseis de quem não sabe bem o que vê. Os capitães automáticos também esperam chegar mais perto.
+
+Nas lições, no campo de tiro e contra recrutas, tudo é revelado desde o começo.
+
 ## Oficina
 
 Cada nave pode trocar seis coisas, sem custo de pesquisa (`src/sim/fit.rs`). Toda escolha tem uma contrapartida, quase sempre o peso: a massa muda a aceleração, o giro e o Δv, e a nave também fica até 24% mais leve conforme gasta propelente.
 
 - **Railgun:** a de fábrica, a um tamanho acima e a um abaixo, da mesma nação. Uma arma maior demora mais para recarregar e leva menos projéteis.
 - **Canhões de defesa:** os da nação. Algumas classes têm também um canhão que só elas montam.
-- **Arma especial:** pode ser trocada pelos canhões de defesa que ela substituiu.
+- **Arma especial:** pode ser trocada por um interferidor ou pelos canhões de defesa que ela substituiu. Um lançador de minas só pode voltar a ser canhão.
 - **Casco**
 
 | Casco | Espessura | Peso | Contra o quê |
@@ -220,6 +232,22 @@ O alcance é contra um alvo parado em relação à nave que atira. Se ele foge, 
 
 A faixa no painel do alvo mostra se o míssil chega: verde é a distância em que acerta mesmo que o alvo fuja, amarelo é o máximo se ele não fugir, e o traço branco é o alvo. O mapa tático mostra os mesmos limites em círculos. Capitães veteranos só atiram na faixa verde, e os das naves de mísseis lançam salvas bem mais seguidas que os outros.
 
+#### Voo
+
+`8` escolhe como os próximos mísseis voam (`Course`, em `src/sim/ordnance.rs`):
+
+- **direto:** o caminho mais curto;
+- **leque:** cada um sai por um lado, e todos chegam de direções diferentes, o que divide os canhões do alvo;
+- **silencioso:** acelera por 2,6 s, desliga o motor e só acende a 6,5 km do alvo. Até lá é notado a 40% da distância normal, mas chega mais devagar.
+
+#### Interceptadores
+
+Terral, Caninana e Tacha só servem contra outros mísseis. Saem sozinhos dos tubos, um para cada míssil que chega, e acertam 80% das vezes em que passam perto. Obedecem à tecla `R`: em "cessar", ficam a bordo. Ocupam o mesmo paiol dos outros, e a quantidade se escolhe na aba "Munição".
+
+#### Iscas ativas
+
+Quem leva esta peça na baia tem duas, soltas com `7`. É um drone que voa por 30 s com a assinatura da nave: atrai parte dos mísseis que já vêm, divide os que forem lançados depois e, enquanto está por perto, limita o rastreio da nave a 45%.
+
 ### Railguns
 
 | Railgun | Nação | Velocidade | Perfura | Dano | Característica |
@@ -269,6 +297,7 @@ Setenta e cinco classes trocam um a quatro canhões de defesa por uma arma espec
 | Trovão 203 mm, Clava 155 mm, Pilão 280 mm | uma por nação | Obuseiro. A granada explode ao lado do alvo e espalha estilhaços, que atingem o que está do lado de fora. |
 | Granizo 122 mm, Enxame 90 mm, Chuvisco 140 mm | uma por nação | Foguetes sem guiagem. O casulo esvazia uma salva inteira de 6, 8 ou 10. |
 | Ouriço, Caravela, Abrolho | uma por nação | Minas. Ficam paradas por até 4 minutos e perseguem o primeiro inimigo que se aproximar. |
+| Estática, Véu, Chiado | uma por nação | Interferidor. Um clique liga, outro desliga. Corta os sensores de quem está em um cone de 34° na direção do alvo, tanto mais quanto mais perto. Esquenta a nave e a denuncia para todos. Várias naves espalhadas ainda enxergam umas pelas outras. |
 
 Com a arma especial na mão, um círculo mostra onde ela precisa apontar para acertar o alvo e quantos segundos o tiro leva. O círculo fica amarelo quando o alvo está longe demais, e cinza quando nenhuma peça consegue apontar para lá. Basta olhar perto do alvo ou do círculo para a direção de tiro acertar a mira. A railgun tem um círculo igual.
 

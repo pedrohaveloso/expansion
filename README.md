@@ -68,12 +68,13 @@ A conexão é direta entre os computadores sempre que os roteadores permitem. Qu
 | `Y` | igualar a velocidade com a do alvo |
 | `F` | manter o nariz na solução de tiro |
 | `1` `2` `3` e clique | railgun, canhões de defesa no manual, mísseis; `1` ou `3` de novo troca a munição |
-| `4` e clique | arma especial: laser, obuseiro, foguetes ou minas |
+| `4` e clique | arma especial: laser, obuseiro, foguetes, minas ou interferidor |
 | `5` e clique | mandar uma esquadrilha atacar ou proteger quem está na mira; `5` de novo troca de esquadrilha |
 | `6` e clique | o mesmo, com um caça de cada vez |
 | `U` | recolher a esquadrilha, ou só o caça escolhido com `6` |
 | `O` | ver a batalha pelo caça; de novo, volta para a nave |
 | `G` (segurar) | lançar mísseis sem trocar de arma |
+| `8` | voo do míssil: direto, leque ou silencioso |
 | `H` | escolher o sistema do alvo a atingir |
 | `R` | canhões automáticos: fogo livre, só defesa, cessar fogo |
 | `V` | soltar iscas |

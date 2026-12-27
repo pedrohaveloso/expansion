@@ -192,7 +192,7 @@ fn armament(f: &Style, ship: &ShipSpec, shares: &[f32; 6]) -> Vec<Armament> {
         )];
         match weapon.method {
             // Light pays in heat instead of ammunition.
-            Method::Laser => {}
+            Method::Laser | Method::Jammer => {}
             Method::Mines(mine) => {
                 facts[0].1 = format!("{} km", figure(mine.spec().ambush / 1000.0, 1));
                 facts.push((Glyph::Frangible, mine.spec().fragments.to_string()));

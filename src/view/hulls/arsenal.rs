@@ -106,8 +106,65 @@ pub fn missile(model: Missile) -> Section {
         | Missile::Cascalho
         | Missile::Picareta => saturn(&mut s, model, &paint),
         Missile::Ourico | Missile::Caravela | Missile::Abrolho => mine(&mut s, model, &paint),
+        Missile::Terral | Missile::Caninana | Missile::Tacha => dart(&mut s, model, &paint),
     }
     s
+}
+
+/// Interceptors: mostly engine, with side jets to turn at once and a collar of steel instead of
+/// a warhead.
+fn dart(s: &mut Section, model: Missile, paint: &Colors) {
+    let (long, thick, fins) = match model {
+        Missile::Terral => (1.9, 0.30, 4),
+        Missile::Caninana => (2.2, 0.22, 3),
+        _ => (1.5, 0.40, 6),
+    };
+    let body = [
+        (-long, 0.0),
+        (-long + 0.35, thick * 0.55),
+        (-long + 0.8, thick),
+        (long * 0.55, thick),
+        (long * 0.62, thick * 1.12),
+        (long * 0.9, thick * 1.12),
+    ];
+    s.hull.lathe(&body, 18, |at| match at {
+        0 | 1 => paint.accent,
+        2 => paint.main,
+        _ => paint.second,
+    });
+    s.machinery
+        .at(Transform::from_xyz(0.0, 0.0, -long + 1.0), |b| {
+            b.lathe(
+                &[
+                    (-0.16, thick * 1.04),
+                    (-0.1, thick * 1.35),
+                    (0.1, thick * 1.35),
+                    (0.16, thick * 1.04),
+                ],
+                18,
+                |_| paint.metal,
+            );
+        });
+    for fin in 0..fins {
+        let turn = Transform::from_rotation(Quat::from_rotation_z(fin as f32 / fins as f32 * TAU));
+        s.at(turn, |s| {
+            s.hull.block(
+                v(0.0, thick * 1.8, long * 0.62),
+                v(0.035, thick * 0.9, 0.34),
+                0.02,
+                paint.accent,
+            );
+            // A jet to the side.
+            s.machinery.pipe(
+                v(0.0, thick * 0.9, -long * 0.2),
+                v(0.0, thick * 1.2, -long * 0.2),
+                0.07,
+                8,
+                paint.dark,
+            );
+        });
+    }
+    bell(s, long * 0.9, thick * 0.9, thick, paint);
 }
 
 /// Mines: a body that sleeps, with the motor it will need tucked behind it.
@@ -885,6 +942,7 @@ pub fn special(model: Special) -> Section {
         Special::Trovao | Special::Clava | Special::Pilao => howitzer(&mut s, model, &paint),
         Special::Granizo | Special::Enxame | Special::Chuvisco => pod(&mut s, model, &paint),
         Special::Ourico | Special::Caravela | Special::Abrolho => rack(&mut s, model, &paint),
+        Special::Estatica | Special::Veu | Special::Chiado => antenna(&mut s, model, &paint),
     }
     bake(&mut s);
     s
@@ -974,6 +1032,84 @@ fn laser(s: &mut Section, model: Special, paint: &Colors) {
             for x in [0.5f32, -0.5] {
                 s.machinery
                     .pipe(v(x, 0.2, 0.9), v(x * 0.7, 1.1, -1.4), 0.11, 8, paint.accent);
+            }
+        }
+    }
+}
+
+/// Jammers have no barrel: what points at the enemy is a wall of emitters.
+fn antenna(s: &mut Section, model: Special, paint: &Colors) {
+    s.hull
+        .block(v(0.0, 0.5, 0.25), v(0.7, 0.5, 0.7), 0.14, paint.main);
+    s.machinery
+        .pipe(v(0.0, 0.6, 0.0), v(0.0, 1.5, 0.0), 0.24, 12, paint.metal);
+    match model {
+        // A flat array, tile by tile.
+        Special::Estatica => {
+            s.hull
+                .block(v(0.0, 1.6, -0.35), v(1.5, 1.05, 0.16), 0.12, paint.second);
+            for column in 0..6 {
+                for line in 0..4 {
+                    let at = v(
+                        column as f32 * 0.46 - 1.15,
+                        line as f32 * 0.46 + 0.91,
+                        -0.55,
+                    );
+                    let tone = if (column + line) % 5 == 0 {
+                        paint.accent
+                    } else {
+                        paint.metal
+                    };
+                    s.machinery.block(at, v(0.18, 0.18, 0.05), 0.02, tone);
+                }
+            }
+            for x in [-1.2f32, 1.2] {
+                s.machinery
+                    .pipe(v(x, 1.6, -0.2), v(x * 0.4, 0.8, 0.6), 0.07, 8, paint.metal);
+            }
+        }
+        // Two folded wings of thin rods.
+        Special::Veu => {
+            for side in [-1.0f32, 1.0] {
+                for rod in 0..8 {
+                    let lean = 0.25 + rod as f32 * 0.16;
+                    let tip = v(side * lean.sin() * 2.1, 1.5 + lean.cos() * 1.3, -0.9);
+                    let tone = if rod % 3 == 0 {
+                        paint.accent
+                    } else {
+                        paint.metal
+                    };
+                    s.machinery
+                        .pipe(v(side * 0.12, 1.45, 0.0), tip, 0.045, 6, tone);
+                }
+            }
+            s.hull.sphere(v(0.0, 1.5, -0.1), 0.42, 14, |row| {
+                if row == 6 { paint.accent } else { paint.main }
+            });
+        }
+        // Horns taken from four different ships.
+        _ => {
+            for (x, y, wide) in [
+                (-0.62f32, 1.15f32, 0.50f32),
+                (0.60, 1.05, 0.42),
+                (-0.40, 2.05, 0.38),
+                (0.48, 1.95, 0.56),
+            ] {
+                s.hull.at(Transform::from_xyz(x, y, 0.0), |b| {
+                    b.lathe(
+                        &[
+                            (-1.1, wide),
+                            (-1.05, wide * 0.92),
+                            (-0.3, wide * 0.4),
+                            (0.4, wide * 0.4),
+                            (0.45, 0.0),
+                        ],
+                        12,
+                        |at| if at == 0 { paint.accent } else { paint.main },
+                    );
+                });
+                s.machinery
+                    .pipe(v(x, y, 0.3), v(0.0, 0.7, 0.5), 0.09, 8, paint.metal);
             }
         }
     }
@@ -1414,7 +1550,7 @@ mod tests {
         for model in Special::ALL {
             let (low, high) = bounds(&special(model));
             assert!(
-                (-6.0..-0.7).contains(&low.z) && high.z < 3.0,
+                (-6.0..-0.55).contains(&low.z) && high.z < 3.0,
                 "{model:?} goes from {} to {}",
                 low.z,
                 high.z

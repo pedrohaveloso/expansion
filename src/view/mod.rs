@@ -115,6 +115,8 @@ pub struct Options {
     pub meter: bool,
     /// Save every frame of a stretch of the battle, then quit.
     pub film: Option<reel::Reel>,
+    /// How good the crews against us are, from 0 to 1.
+    pub skill: Option<f64>,
     /// Parts fitted to the ship of `--ship`, as in the workshop.
     pub fit: Option<Fit>,
     /// Makes a battle happen the same way every time.
@@ -170,6 +172,9 @@ pub fn run(options: Options) -> AppExit {
     }
     if let Some(distance) = options.distance {
         setup.distance = distance;
+    }
+    if let Some(skill) = options.skill {
+        setup.skill = skill;
     }
     let places = crate::sim::field::Place::ALL;
     setup.place = places[options.place % places.len()];

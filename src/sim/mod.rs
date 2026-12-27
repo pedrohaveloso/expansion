@@ -15,6 +15,7 @@ pub mod passages;
 mod repair;
 pub mod replica;
 pub mod scenario;
+pub mod sense;
 mod share;
 pub mod ship;
 pub mod spec;
@@ -31,6 +32,7 @@ use field::{Place, Rock};
 use math::{Rng, closest_approach};
 use mission::{Director, Fate, Objective, Tally};
 use ordnance::{Decoy, Round, Seek, Torpedo};
+use sense::{SIDES, Track};
 use serde::{Deserialize, Serialize};
 use share::among_cores;
 use ship::{Health, ModuleState, Ship};
@@ -89,6 +91,9 @@ pub enum Event {
         vel: DVec3,
     },
     DecoyDropped {
+        ship: ShipId,
+    },
+    InterceptorLaunched {
         ship: ShipId,
     },
     SpecialFired {
@@ -191,6 +196,12 @@ pub struct Battle {
     /// Filled by `step`; the caller drains it.
     pub events: Vec<Event>,
     pilots: Vec<Option<Pilot>>,
+    /// What each side makes of each ship, in the same order as the ships.
+    tracks: Vec<[Track; SIDES]>,
+    /// Nobody hides from anybody.
+    bare: bool,
+    /// Missiles that interceptors are after: number, place, velocity and acceleration.
+    prey: Vec<(u64, DVec3, DVec3, DVec3)>,
     rng: Rng,
     next_torpedo: u64,
     next_round: u64,
@@ -288,6 +299,9 @@ impl Battle {
             tallies: Vec::new(),
             events: Vec::new(),
             pilots: Vec::new(),
+            tracks: Vec::new(),
+            bare: false,
+            prey: Vec::new(),
             rng: Rng::new(seed),
             next_torpedo: 0,
             next_round: 0,
@@ -337,6 +351,7 @@ impl Battle {
         }
         battle.man_hangars();
         battle.lock_weapons(WEAPONS_LOCK);
+        battle.lay_bare_for(skill);
         battle
     }
 
@@ -415,6 +430,7 @@ impl Battle {
         self.step_retreats();
         self.step_collisions();
         self.step_decoys();
+        self.step_sight();
         self.step_torpedoes();
         self.step_rounds();
         // Last, so whatever is fired starts exactly at this step's muzzle position.
@@ -477,13 +493,16 @@ impl Battle {
         self.fire_railguns(index);
         self.step_special(index);
         self.launch_torpedoes(index);
+        self.launch_interceptors(index);
         self.drop_decoys(index);
+        self.drop_phantom(index);
     }
 
     fn step_decoys(&mut self) {
         for decoy in &mut self.decoys {
             decoy.age += DT;
             decoy.prev_pos = decoy.pos;
+            decoy.vel += decoy.thrust() * DT;
             decoy.pos += decoy.vel * DT;
         }
         // Expired decoys stay addressable until every torpedo chasing them has let go.

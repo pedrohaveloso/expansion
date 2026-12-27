@@ -2,9 +2,9 @@
 //! radiators and what goes in the service bay. Everything comes with the ship, and every
 //! choice takes something in return.
 
-use super::arms::{Cannon, Rail, RailSpec, Special};
+use super::arms::{Cannon, Method, Rail, RailSpec, Special};
 use super::damage::Weapon;
-use super::spec::{HullVolume, ModuleKind, ShipClass, ShipSpec, spec};
+use super::spec::{Faction, HullVolume, ModuleKind, ShipClass, ShipSpec, spec};
 use super::yards;
 use serde::{Deserialize, Serialize};
 
@@ -243,7 +243,15 @@ pub fn choices(class: ShipClass) -> Choices {
             && (!cannon.is_signature() || signature(class) == Some(*cannon))
     }));
     let mut specials = vec![arms.special];
-    if arms.special.is_some() {
+    if let Some(special) = arms.special {
+        // Mines leave through a rack, where no antenna can turn.
+        if !matches!(special.spec().method, Method::Mines(_)) {
+            specials.push(Some(match nation {
+                Faction::Earth => Special::Estatica,
+                Faction::Venus => Special::Veu,
+                Faction::Saturn => Special::Chiado,
+            }));
+        }
         specials.push(None);
     }
     // A craft has no room for second thoughts, and civilians were never asked.

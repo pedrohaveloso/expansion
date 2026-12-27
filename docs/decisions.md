@@ -395,3 +395,13 @@ Cada peça muda o modelo da nave. As placas são colocadas por código, seguindo
 ## 2026-12-27: blindagem com furos em vez de desgaste geral
 
 Uma barra de blindagem seria um ponto de vida com outro nome. O casco guarda o lugar de cada furo, então o que importa continua sendo onde se acerta, e dá para virar o lado inteiro para o inimigo.
+
+## 2026-12-27: contatos em vez de naves invisíveis
+
+Esconder a posição de uma nave no espaço não faz sentido, porque o calor aparece de qualquer distância, e deixaria a tela vazia. Os sensores escondem o que ela é e pioram a pontaria. Quem está aprendendo não é afetado: nas lições e contra recrutas tudo aparece.
+
+O rastreio é calculado nos dois lados da rede com as mesmas regras, em vez de ser enviado. A cópia só o usa para mostrar, e quem decide os tiros continua sendo o anfitrião.
+
+## 2026-12-27: interceptadores automáticos
+
+Escolher qual míssil derrubar com qual interceptador viraria a tarefa principal da batalha. Eles saem sozinhos, e a decisão de quem joga é quanto espaço do paiol dar a eles.

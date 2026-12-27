@@ -14,13 +14,14 @@ use super::ui::{
     WARN, column, distance, photo, row, set_text, speed,
 };
 use crate::sim::ai::Order;
-use crate::sim::arms::{Method, Special};
+use crate::sim::arms::Special;
 use crate::sim::fit::Bay;
 use crate::sim::hangar::{FLIGHTS, Sortie};
 use crate::sim::math::{G, lead_direction};
 use crate::sim::mission::{Fate, Objective};
 use crate::sim::navigation::{AT_REST, stopping_distance};
-use crate::sim::ordnance::rail_solution;
+use crate::sim::ordnance::{Course, Decoy, rail_solution};
+use crate::sim::sense::Known;
 use crate::sim::ship::{Core, Health, ModuleState, PdcMode, Power, SINK_ROOM, Ship};
 use crate::sim::spec::{ModuleKind, ShipClass};
 use crate::sim::stores::Store;
@@ -30,6 +31,7 @@ use bevy::prelude::*;
 
 const TORPEDO_MARKERS: usize = 32;
 const SHIP_MARKERS: usize = 100;
+const PHANTOM_MARKERS: usize = 4;
 /// With more ships than this around, only the ones being looked at show their names.
 const CROWD: usize = 14;
 const LOG_LINES: usize = 5;
@@ -39,6 +41,8 @@ const BROKEN: usize = 4;
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum Marker {
     Ship(usize),
+    /// A drone that passes for a ship.
+    Phantom(usize),
     Torpedo(usize),
     Nose,
     Lead,
@@ -84,6 +88,8 @@ struct Framed(Readout);
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum Gauge {
+    /// How well our sensors hold the target.
+    Track,
     Heat,
     DeltaV,
     Strain,
@@ -159,6 +165,8 @@ struct SlotImage(Item);
 #[derive(Component, Clone, Copy)]
 enum SlotText {
     Key(Item),
+    /// Interceptors ready to leave by themselves.
+    Interceptors,
     Count(Item),
     State(Item),
 }
@@ -504,6 +512,9 @@ fn spawn_markers(root: &mut ChildSpawnerCommands, f: &Style) {
     for slot in 0..TORPEDO_MARKERS {
         marker(Marker::Torpedo(slot), 9.0, 2.0, WARN, BorderRadius::ZERO);
     }
+    for slot in 0..PHANTOM_MARKERS {
+        marker(Marker::Phantom(slot), 30.0, 1.5, FOE, BorderRadius::ZERO);
+    }
     marker(Marker::Nose, 18.0, 1.5, TEXT, BorderRadius::MAX);
     marker(Marker::Lead, 22.0, 2.0, GOOD, BorderRadius::MAX);
     marker(Marker::PdcLead, 14.0, 2.0, WARN, BorderRadius::MAX);
@@ -815,6 +826,20 @@ fn spawn_slot(bar: &mut ChildSpawnerCommands, f: &Style, me: &Ship, item: Item) 
             SlotText::Count(item),
             corner(Val::Auto, px(8), Val::Auto, px(3)),
         ));
+        if item == Item::Pdc && me.interceptors > 0 {
+            slot.spawn((
+                row(3.0),
+                children![
+                    f.glyph(Glyph::Interceptor, 15.0, FRIEND),
+                    (f.bold("", 18.0, FRIEND), SlotText::Interceptors)
+                ],
+            ))
+            .insert(Node {
+                column_gap: px(2),
+                align_items: AlignItems::Center,
+                ..corner(px(25), Val::Auto, px(3), Val::Auto)
+            });
+        }
         slot.spawn((
             f.bold("", 18.0, DIM),
             SlotText::State(item),
@@ -846,7 +871,8 @@ fn spawn_slot(bar: &mut ChildSpawnerCommands, f: &Style, me: &Ship, item: Item) 
             row_gap: px(2),
             flex_wrap: FlexWrap::WrapReverse,
             justify_content: JustifyContent::FlexEnd,
-            max_width: px(92),
+            // Beside the interceptors there is room for half as many.
+            max_width: px(if item == Item::Pdc { 68.0 } else { 92.0 }),
             ..corner(Val::Auto, px(8), px(8), Val::Auto)
         })
         .with_children(|lamps| {
@@ -929,7 +955,7 @@ fn unit_color(me: &Ship, item: Item, unit: usize) -> Color {
 /// Lasers run on power: there is no ammunition to count.
 fn is_laser(me: &Ship) -> bool {
     let special = me.spec.arms.special;
-    special.is_some_and(|special| special.spec().method == Method::Laser)
+    special.is_some_and(|special| special.spec().needs_no_rounds())
 }
 
 /// Readiness of the soonest working unit, 0..=1.
@@ -1001,7 +1027,11 @@ fn slot_reading(me: &Ship, item: Item) -> (String, &'static str, bool) {
         ),
         Item::Torpedo => weapon(
             count_of(&me.torpedoes, me.missile()),
-            me.missile().spec().name,
+            match me.controls.course {
+                // The picture already says which one it is.
+                Course::Direct => me.missile().spec().name,
+                course => course.name(),
+            },
             powered && working(ModuleKind::Tube) && working(ModuleKind::Magazine),
         ),
         Item::Pdc => {
@@ -1024,7 +1054,12 @@ fn slot_reading(me: &Ship, item: Item) -> (String, &'static str, bool) {
                 me.special_rounds().to_string()
             };
             let usable = me.has_special();
-            (count, if usable { "" } else { "sem ação" }, usable)
+            let state = match usable {
+                true if me.is_jamming() => "ligado",
+                true => "",
+                false => "sem ação",
+            };
+            (count, state, usable)
         }
         Item::Wing => (String::new(), "", working(ModuleKind::Hangar)),
         Item::Decoy => (me.decoys.to_string(), "", me.decoys > 0),
@@ -1141,6 +1176,7 @@ fn update_slots(
     for (kind, mut text, mut color) in &mut texts {
         let (item, content) = match *kind {
             SlotText::Key(item) => (item, None),
+            SlotText::Interceptors => (Item::Pdc, Some(me.interceptors.to_string())),
             SlotText::Count(Item::Wing) => {
                 let left = muster.ready + muster.out + muster.turning;
                 (Item::Wing, Some(left.to_string()))
@@ -1156,8 +1192,9 @@ fn update_slots(
         let tint = match kind {
             SlotText::Key(_) if is_selected(&helm, item) => TEXT,
             SlotText::Count(_) | SlotText::State(_) if !usable => BAD,
+            SlotText::Interceptors if me.interceptors > 0 => FRIEND,
             SlotText::Count(_) => TEXT,
-            SlotText::Key(_) | SlotText::State(_) => DIM,
+            SlotText::Interceptors | SlotText::Key(_) | SlotText::State(_) => DIM,
         };
         color.set_if_neq(TextColor(tint));
     }
@@ -1200,6 +1237,7 @@ fn spawn_target(side: &mut ChildSpawnerCommands, f: &Style, telescope: &Telescop
                     line.spawn((f.title("", 26.0, TEXT), Readout::Distance));
                     line.spawn((f.bold("", 18.0, DIM), Readout::Closing));
                 });
+            gauge(column, f, Glyph::Sensors, "Rastreio", Gauge::Track);
             column.spawn(row(8.0)).with_children(|line| {
                 line.spawn(f.key("H"));
                 line.spawn(f.glyph(Glyph::Operations, 15.0, DIM));
@@ -1242,10 +1280,11 @@ const EVERY_KEY: [(&str, &[(&str, &str)]); 4] = [
         "Atirar",
         &[
             ("1 2 3", "railgun, canhões, mísseis"),
-            ("4", "laser, obus, foguetes ou minas"),
+            ("4", "laser, obus, foguetes, minas ou interferidor"),
             ("1 1", "trocar a munição; 3 3 troca o míssil"),
             ("Clique", "atirar"),
             ("G", "lançar mísseis direto"),
+            ("8", "voo do míssil: direto, leque ou silencioso"),
             ("F", "manter o nariz na solução de tiro"),
             ("H", "sistema do alvo a atingir"),
             ("R", "modo dos canhões automáticos"),
@@ -1477,7 +1516,7 @@ fn mark(game: &Game, event: &Event) -> Glyph {
         Event::Defeated { .. } | Event::ShipDestroyed { .. } => Glyph::Skull,
         Event::Reinforcements { .. } => Glyph::Follow,
         Event::Wave { .. } => Glyph::Survival,
-        Event::DecoyDropped { .. } => Glyph::Decoy,
+        Event::DecoyDropped { .. } | Event::InterceptorLaunched { .. } => Glyph::Decoy,
         Event::RailFired { .. } => Glyph::Railgun,
         Event::SpecialFired { .. } => Glyph::Special,
         Event::CraftLaunched { .. } | Event::CraftLanded { .. } => Glyph::Craft,
@@ -1639,7 +1678,8 @@ fn update_target(
     mut names: Query<(&BrokenName, &mut Text)>,
 ) {
     let mut broken: Vec<ModuleKind> = Vec::new();
-    if let Some(target) = game.target.map(|id| game.battle.ship(id)) {
+    let told = |id: &ShipId| game.track(*id).known == Known::Name;
+    if let Some(target) = game.target.filter(told).map(|id| game.battle.ship(id)) {
         for (module, spec) in target.modules.iter().zip(&target.spec.modules) {
             let out = matches!(
                 module.state(),
@@ -1687,7 +1727,7 @@ fn describe(game: &Game, event: &Event, mine: bool) -> Option<(String, Color)> {
         if mine {
             String::new()
         } else {
-            format!("{}: ", ship.name)
+            format!("{}: ", game.call(ship.id))
         }
     };
     let part = |ship: &ShipId, module: usize| game.battle.ship(*ship).spec.modules[module].kind;
@@ -1740,7 +1780,7 @@ fn describe(game: &Game, event: &Event, mine: bool) -> Option<(String, Color)> {
         ),
         Event::CoreEjected { ship } => (format!("{}reator desligado", who(ship)), tone(WARN)),
         Event::ShipDestroyed { ship, cause } => {
-            let name = &game.battle.ship(*ship).name;
+            let name = game.call(*ship);
             let reason = match cause {
                 Loss::Magazine => "paiol detonou",
                 Loss::Reactor => "reator explodiu",
@@ -1749,16 +1789,16 @@ fn describe(game: &Game, event: &Event, mine: bool) -> Option<(String, Color)> {
             (format!("{name} destruída: {reason}"), TEXT)
         }
         Event::TorpedoLaunched { ship, target } => {
-            let shooter = game.battle.ship(*ship);
             if *target == game.player {
-                (format!("{} lançou míssil contra nós", shooter.name), WARN)
+                let shooter = game.call(*ship);
+                (format!("{shooter} lançou míssil contra nós"), WARN)
             } else {
                 return None;
             }
         }
         Event::Collision { speed, .. } if mine => (format!("Colisão a {speed:.0} m/s"), BAD),
         Event::Defeated { ship, fate, .. } => {
-            let name = &game.battle.ship(*ship).name;
+            let name = game.call(*ship);
             let text = match fate {
                 Fate::CrewLost => format!("{name}: ninguém responde a bordo"),
                 Fate::Disabled => format!("{name} à deriva"),
@@ -1789,6 +1829,7 @@ fn describe(game: &Game, event: &Event, mine: bool) -> Option<(String, Color)> {
         | Event::TorpedoKilled { .. }
         | Event::Detonation { .. }
         | Event::DecoyDropped { .. }
+        | Event::InterceptorLaunched { .. }
         | Event::RockHit { .. }
         | Event::Collision { .. }
         | Event::Impact { .. } => return None,
@@ -1810,7 +1851,11 @@ fn update_readouts(
     let (warning, urgency) = if game.is_out() {
         (String::new(), WARN)
     } else {
-        alert(me, &game.battle.inbound(game.player))
+        alert(
+            me,
+            &game.battle.inbound(game.player),
+            game.battle.clarity(me),
+        )
     };
     // The news of the loss makes room for the battle that goes on.
     *lost_for = if game.is_out() && game.verdict.is_none() {
@@ -1883,8 +1928,14 @@ fn read(
             "Arraste: destino e altura     Botão direito: girar     Q: soltar o tempo     M: fechar"
                 .into()
         }
-        Readout::Target => about(&|target| target.name.clone()),
-        Readout::TargetClass => about(&|target| target.spec.name.to_string()),
+        Readout::Target => about(&|target| game.call(target.id)),
+        Readout::TargetClass => about(&|target| {
+            if game.track(target.id).known == Known::Contact {
+                "classe desconhecida".into()
+            } else {
+                target.spec.name.to_string()
+            }
+        }),
         Readout::Distance => about(&|target| distance((target.pos - me.pos).length())),
         Readout::Closing => about(&|target| {
             let offset = target.pos - me.pos;
@@ -1939,7 +1990,7 @@ fn assistance(game: &Game, helm: &Helm) -> String {
     }
 }
 
-fn alert(me: &Ship, threats: &[(usize, f64)]) -> (String, Color) {
+fn alert(me: &Ship, threats: &[(usize, f64)], clarity: f64) -> (String, Color) {
     if me.destroyed {
         return (String::new(), BAD);
     }
@@ -1970,6 +2021,9 @@ fn alert(me: &Ship, threats: &[(usize, f64)]) -> (String, Color) {
             tint,
         );
     }
+    if clarity < 0.6 {
+        return ("Sensores sob interferência".into(), WARN);
+    }
     if me.strain > 0.8 {
         return ("Tripulação no limite: alivie a aceleração".into(), WARN);
     }
@@ -1989,6 +2043,7 @@ fn update_gauges(
     mut numbers: Query<(&GaugeText, &mut Text)>,
 ) {
     let me = game.me();
+    let track = game.target.map_or(0.0, |id| game.track(id).quality);
     let rising = |value: f64| {
         if value > 0.85 {
             BAD
@@ -2001,6 +2056,16 @@ fn update_gauges(
     for (gauge, mut node, mut color) in &mut gauges {
         let (value, tint) = match gauge {
             Gauge::Heat => (me.heat, rising(me.heat)),
+            Gauge::Track => {
+                let tint = if track < 0.35 {
+                    BAD
+                } else if track < 0.7 {
+                    WARN
+                } else {
+                    GOOD
+                };
+                (track, tint)
+            }
             Gauge::DeltaV => {
                 let left = me.delta_v / me.spec.delta_v;
                 (left, if left < 0.2 { BAD } else { TEXT })
@@ -2033,6 +2098,7 @@ fn update_gauges(
         let share = |value: f64| format!("{:.0}%", value.clamp(0.0, 1.0) * 100.0);
         let content = match number.0 {
             Gauge::Heat => share(me.heat),
+            Gauge::Track => share(track),
             Gauge::DeltaV => format!("{:.1} km/s", me.delta_v / 1000.0).replace('.', ","),
             Gauge::Strain => share(me.strain),
             Gauge::Pressure => share(me.atmosphere),
@@ -2136,7 +2202,10 @@ fn place_markers(
     let far = |dir: bevy::math::DVec3| Some(view.translation() + dir.as_vec3() * 5.0e4);
     let hostile: Vec<usize> = {
         let mut list: Vec<usize> = (0..game.battle.torpedoes.len())
-            .filter(|&index| game.battle.torpedoes[index].team != me.team)
+            .filter(|&index| {
+                let torpedo = &game.battle.torpedoes[index];
+                torpedo.team != me.team && !torpedo.model.is_interceptor()
+            })
             .collect();
         let range = |index: &usize| game.battle.torpedoes[*index].pos.distance_squared(eye);
         list.sort_by(|a, b| range(a).total_cmp(&range(b)));
@@ -2148,6 +2217,8 @@ fn place_markers(
         let out = game.battle.muster(me.id, usize::from(flight)).out > 0;
         out.then(|| game.battle.errand(me.id, flight))
     });
+    let drones = game.battle.decoys.iter();
+    let phantoms: Vec<&Decoy> = drones.filter(|decoy| decoy.of.is_some()).collect();
     // Hulks stop mattering a while after they die.
     let others: Vec<&Ship> = game
         .battle
@@ -2191,7 +2262,7 @@ fn place_markers(
                 };
                 let named = others.len() <= CROWD || looked();
                 if selected || !small && named {
-                    label = format!("{}\n{}", ship.name, distance(range));
+                    label = format!("{}\n{}", game.call(ship.id), distance(range));
                 }
                 if me.spec.wing > 0 {
                     for (flight, name) in FLIGHTS.into_iter().enumerate() {
@@ -2206,7 +2277,7 @@ fn place_markers(
                 }
                 // Friends fly close together, so on the chart only their names fit.
                 if chart.open && ship.team == me.team && !small {
-                    label.clone_from(&ship.name);
+                    label = game.call(ship.id);
                 }
                 tint = Some(if !ship.is_effective() {
                     DIM.with_alpha(0.5)
@@ -2216,6 +2287,16 @@ fn place_markers(
                     base.with_alpha(0.55)
                 });
                 game.place(game.position(ship))
+            }),
+            Marker::Phantom(slot) => phantoms.get(slot).map(|drone| {
+                let ours = drone.team == me.team;
+                if !ours && let Some(ship) = drone.of {
+                    let range = distance(drone.pos.distance(eye));
+                    label = format!("{}\n{range}", game.call(ship));
+                }
+                let base = if ours { FRIEND } else { FOE };
+                tint = Some(base.with_alpha(0.55));
+                game.place(game.blend(drone.prev_pos, drone.pos))
             }),
             Marker::Torpedo(slot) => hostile.get(slot).map(|&index| {
                 let torpedo = &game.battle.torpedoes[index];
@@ -2299,7 +2380,8 @@ fn place_markers(
                 .get(slot)
                 .is_some_and(|ship| game.target == Some(ship.id)),
             Marker::Torpedo(slot) => slot < 5,
-            Marker::Nose
+            Marker::Phantom(_)
+            | Marker::Nose
             | Marker::Lead
             | Marker::PdcLead
             | Marker::SpecialLead
@@ -2343,7 +2425,7 @@ fn place_markers(
             Marker::Ship(_) if vital => 1,
             Marker::Lead | Marker::SpecialLead => 2,
             Marker::Torpedo(_) => 3,
-            Marker::Ship(_) => 4,
+            Marker::Ship(_) | Marker::Phantom(_) => 4,
             Marker::Nose | Marker::PdcLead | Marker::Prograde => 5,
         };
         let last = corners.get(&child).copied();

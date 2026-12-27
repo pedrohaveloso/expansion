@@ -49,6 +49,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Options {
             "--preset" => options.preset = number(),
             "--page" => options.page = number(),
             "--mode" => options.mode = number(),
+            "--skill" => options.skill = Some(number() as f64 / 100.0),
             "--place" => options.place = number(),
             "--rate" => options.rate = Some(number() as f64),
             "--distance" => options.distance = Some(number() as f64),
