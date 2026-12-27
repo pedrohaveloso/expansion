@@ -27,6 +27,7 @@ src/
     passages.rs  caminhos dentro do casco e passarelas entre as partes
     packing.rs   números curtos para a rede
     share.rs     divide entre núcleos as perguntas de uma batalha grande
+    trial.rs     tiros de ensaio contra uma nave fora de batalha
     hangar.rs    esquadrilhas: ordens, lançamento, pouso e recarga
     special.rs   lasers, obuseiros, foguetes e minas
     damage.rs    trajeto de um projétil dentro da nave
@@ -50,6 +51,8 @@ src/
     quantity.rs  números que podem ser digitados
     reel.rs      filma uma batalha quadro a quadro
     muster.rs    frotas da batalha personalizada
+    analysis.rs  análise de proteção
+    chronicle.rs acertos guardados para o relatório
     tree.rs      árvore de tecnologia, carreira e nave em exibição
     munitions.rs página de munição
     portraits.rs imagens das naves, embutidas, e das armas, desenhadas na abertura
@@ -138,6 +141,7 @@ No espaço da nave, a proa aponta para -Z, a popa para +Z e o dorso para +Y, em 
 ## Renderização
 
 - Três câmeras: principal, telescópio do alvo e câmera de impacto. As duas últimas desenham em texturas exibidas na interface.
+- A análise de proteção usa a câmera principal e o mesmo holograma da câmera de impacto (`spawn_ghost`). A conta é a da batalha: `sim/trial.rs` chama `strike` e a ogiva dos mísseis, 40 vezes por linha de tiro.
 - Camadas: 0 é o mundo, 1 são os hologramas da câmera de impacto, 2 são os brilhos aumentados para serem vistos de longe. O telescópio não vê a camada 2.
 - Efeitos aditivos em `glow.wesl` devolvem alfa 0. O Bevy usa mistura pré-multiplicada, e qualquer alfa escurece o fundo.
 - Os quadros caem entre dois passos da simulação. Um efeito criado a partir de uma posição da simulação precisa passar por `Game::on_screen`, ou aparece deslocado alguns metros da nave.
@@ -247,7 +251,7 @@ cargo run -- --demo --mode 2 --rate 4 --shot /caminho/b.png 8 --burst 6
 | `--preset` | na personalizada: 0 duelo, 1 esquadras, 2 três nações, 3 e 4 frotas de 16 e de 32 |
 | `--distance` | metros entre os lados |
 | `--rate` | velocidade do tempo |
-| `--page` | página do menu, de 0 (início) a 10 (munição); 7 é jogar com amigos, 8, carreira e 9, a árvore |
+| `--page` | página do menu, de 0 (início) a 11 (análise de proteção); 7 é jogar com amigos, 8, carreira, 9, a árvore e 10, munição |
 | `--shot` | arquivo e segundos de espera |
 | `--album` | pasta onde salvar uma captura de cada página do menu, numa só abertura |
 | `--burst` | número de capturas, com 2 s de intervalo |

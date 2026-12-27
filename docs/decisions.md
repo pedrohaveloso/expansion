@@ -373,3 +373,15 @@ Os atalhos de 16 contra 16 e 32 contra 32 saíram. "Esquadras" e "Três nações
 As explosões eram riscos saindo de um ponto e discos de luz. Três estilos foram filmados na mesma batalha: um fiel ao vácuo, com clarão, casca de gás e metal derretido; um com animação de fogo filmada; e um de gás quente desenhado por código. Ficou o terceiro, com o fogo encurtado para meio segundo e a casca do primeiro. Uma nave leva propelente, munição e ar, então uma chama breve faz sentido nela, e mostra de longe que algo foi atingido. No espaço aberto nada queima.
 
 A animação pronta foi descartada porque todas as explosões sairiam iguais. O desenho por código também ficou mais leve do que o antigo: com a explosão cobrindo a tela, o jogo passou de 49 para 60 quadros por segundo.
+
+## 2026-12-27: texto de 18 px
+
+Os painéis da batalha usavam letras de 14 e 15 px, e a opção de aumentar a interface quase não tinha efeito em 1080 linhas, porque a tela já estava cheia. O mínimo passou a ser 18 px, o recomendado para computador nas diretrizes de acessibilidade do Xbox. Os painéis laterais ficaram 32 px mais largos, e a barra de armas ganhou o espaço apertando as folgas.
+
+## 2026-12-27: análise de proteção com as regras da batalha
+
+A ficha mostra um só número de blindagem, o da chapa mais grossa, e não dizia por que um tiro entra de lado e para na proa. A análise escolhe a arma direto, sem passar por uma nave que a leve, e usa as mesmas funções da batalha, para nunca discordar dela.
+
+## 2026-12-27: o relatório mostra o tiro que decidiu
+
+O projeto prometia explicar toda derrota, e o relatório tinha uma frase. Os dados de cada impacto já existiam e eram descartados. Agora os 48 acertos mais graves ficam guardados com o estado da nave naquele instante. O que decidiu é o último antes de a nave sair de combate. A frase de conselho só aparece quando mais da metade dos ferimentos tem algo em comum.

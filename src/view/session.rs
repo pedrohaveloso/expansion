@@ -235,6 +235,8 @@ fn open_report(
     time: Res<Time>,
     style: Res<Style>,
     progress: Res<super::tree::Progress>,
+    assets: Res<super::hitcam::HologramAssets>,
+    mut log: ResMut<super::chronicle::Chronicle>,
     mut game: ResMut<Game>,
 ) {
     let Some(verdict) = game.verdict else {
@@ -253,50 +255,64 @@ fn open_report(
     commands
         .spawn((ReportScreen, curtain()))
         .with_children(|screen| {
-            screen.spawn(sheet(f, 1180.0)).with_children(|page| {
-                let (title, tint) = headline(game, verdict);
-                page.spawn(f.title(&title, 84.0, tint));
-                for line in summary(game, verdict) {
-                    page.spawn(f.paragraph(&line, 22.0, f.livery.pale));
-                }
-                page.spawn(row(36.0)).with_children(|facts| {
-                    let mut fact = |glyph: Glyph, value: &str| {
-                        facts.spawn(row(10.0)).with_children(|fact| {
-                            fact.spawn(f.glyph(glyph, 26.0, f.livery.stripe));
-                            fact.spawn(f.bold(value, 26.0, f.livery.pale));
+            let lost = game.battle.tallies[game.player.0].fate.is_some();
+            let width = if log.is_blank() { 1180.0 } else { 1660.0 };
+            screen.spawn(sheet(f, width)).with_children(|plate| {
+                let halves = Node {
+                    column_gap: px(40),
+                    ..default()
+                };
+                plate.spawn(halves).with_children(|halves| {
+                    halves.spawn(column(14.0)).with_children(|page| {
+                        let (title, tint) = headline(game, verdict);
+                        page.spawn(f.title(&title, 84.0, tint));
+                        for line in summary(game, verdict) {
+                            page.spawn(f.paragraph(&line, 22.0, f.livery.pale));
+                        }
+                        page.spawn(row(36.0)).with_children(|facts| {
+                            let mut fact = |glyph: Glyph, value: &str| {
+                                facts.spawn(row(10.0)).with_children(|fact| {
+                                    fact.spawn(f.glyph(glyph, 26.0, f.livery.stripe));
+                                    fact.spawn(f.bold(value, 26.0, f.livery.pale));
+                                });
+                            };
+                            let time = game.battle.time as u32;
+                            fact(Glyph::Clock, &format!("{}:{:02}", time / 60, time % 60));
+                            let (saved, aboard) = survivors(game.me());
+                            fact(Glyph::Crew, &format!("{saved}/{aboard} voltaram"));
+                            if let Some((faction, amount)) = progress.0.last {
+                                fact(
+                                    Glyph::Research,
+                                    &format!("+{amount} para {}", faction.name()),
+                                );
+                            }
                         });
-                    };
-                    let time = game.battle.time as u32;
-                    fact(Glyph::Clock, &format!("{}:{:02}", time / 60, time % 60));
-                    let (saved, aboard) = survivors(game.me());
-                    fact(Glyph::Crew, &format!("{saved}/{aboard} voltaram"));
-                    if let Some((faction, amount)) = progress.0.last {
-                        fact(
-                            Glyph::Research,
-                            &format!("+{amount} para {}", faction.name()),
-                        );
-                    }
-                });
-                spawn_scoreboard(page, f, &game.battle, game.me().team);
-                page.spawn(Node {
-                    margin: UiRect::top(px(10)),
-                    ..row(8.0)
-                })
-                .with_children(|line| {
-                    if game.battle.is_replica() || game.mode == Mode::Campaign {
-                        let label = if game.battle.is_replica() {
-                            "Voltar à sala"
-                        } else {
-                            "Voltar ao mapa"
-                        };
-                        line.spawn((f.action(Tone::Primary, None, label, None), observe(leave)));
-                        return;
-                    }
-                    line.spawn((
-                        f.action(Tone::Primary, Some(Glyph::Reload), "Jogar de novo", None),
-                        observe(replay),
-                    ));
-                    line.spawn((f.action(Tone::Plain, None, "Menu", None), observe(leave)));
+                        spawn_scoreboard(page, f, &game.battle, game.me().team);
+                        page.spawn(Node {
+                            margin: UiRect::top(px(10)),
+                            ..row(8.0)
+                        })
+                        .with_children(|line| {
+                            if game.battle.is_replica() || game.mode == Mode::Campaign {
+                                let label = if game.battle.is_replica() {
+                                    "Voltar à sala"
+                                } else {
+                                    "Voltar ao mapa"
+                                };
+                                line.spawn((
+                                    f.action(Tone::Primary, None, label, None),
+                                    observe(leave),
+                                ));
+                                return;
+                            }
+                            line.spawn((
+                                f.action(Tone::Primary, Some(Glyph::Reload), "Jogar de novo", None),
+                                observe(replay),
+                            ));
+                            line.spawn((f.action(Tone::Plain, None, "Menu", None), observe(leave)));
+                        });
+                    });
+                    super::chronicle::spawn(halves, f, &mut log, &assets, lost);
                 });
             });
         });
@@ -431,7 +447,7 @@ fn spawn_scoreboard(page: &mut ChildSpawnerCommands, f: &Style, battle: &Battle,
                         if let Some(glyph) = glyph {
                             cell.spawn(f.glyph(glyph, 17.0, paint.soft));
                         }
-                        cell.spawn(f.text(title, 17.0, paint.soft));
+                        cell.spawn(f.text(title, 18.0, paint.soft));
                     });
                 }
             });
@@ -468,7 +484,7 @@ fn spawn_scoreboard(page: &mut ChildSpawnerCommands, f: &Style, battle: &Battle,
                     })
                     .with_children(|name| {
                         name.spawn(f.bold(&ship.name, 20.0, side));
-                        name.spawn(f.text(ship.spec.name, 17.0, paint.soft));
+                        name.spawn(f.text(ship.spec.name, 18.0, paint.soft));
                         if ship.spec.wing > 0 {
                             let lost: usize = (0..FLIGHTS.len())
                                 .map(|flight| battle.muster(ship.id, flight).lost)
@@ -476,7 +492,7 @@ fn spawn_scoreboard(page: &mut ChildSpawnerCommands, f: &Style, battle: &Battle,
                             let left = ship.spec.wing - lost.min(ship.spec.wing);
                             name.spawn(f.glyph(Glyph::Craft, 15.0, paint.soft));
                             let words = format!("{left}/{}", ship.spec.wing);
-                            name.spawn(f.bold(&words, 17.0, paint.soft));
+                            name.spawn(f.bold(&words, 18.0, paint.soft));
                         }
                     });
                     for ((text, tint), (_, _, width)) in cells.into_iter().zip(&COLUMNS[2..]) {
@@ -489,7 +505,7 @@ fn spawn_scoreboard(page: &mut ChildSpawnerCommands, f: &Style, battle: &Battle,
                 });
         }
         if hidden > 0 {
-            table.spawn(f.text(&format!("e mais {hidden}"), 17.0, paint.soft));
+            table.spawn(f.text(&format!("e mais {hidden}"), 18.0, paint.soft));
         }
     });
 }

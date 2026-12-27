@@ -4,6 +4,13 @@ O que muda para quem joga, da versão mais nova para a mais antiga.
 
 ## Não publicado
 
+- Análise de proteção, no botão "Proteção" da árvore: escolha a arma, a munição e a distância, aponte para qualquer nave e veja em raio-X o que o tiro atravessa e com que frequência ele a destrói.
+- O relatório de fim de batalha repete em raio-X o tiro que decidiu, lista os acertos graves e diz o que eles tiveram em comum.
+- Nenhum texto tem menos de 18 pixels em uma tela de 1080 linhas.
+- Os nomes das naves não se cobrem mais, no mapa e na batalha. Sem espaço, viram uma contagem ao lado do vizinho.
+- Avisos importantes ficam sempre por cima do quadro de avarias.
+- A sombra dos anéis de Saturno tem borda lisa e mostra as faixas de cada anel.
+
 ## 0.4.0 (2026-12-26)
 
 - Interface nova em todas as telas. Os menus têm a pintura da nação da sua nave, e a nave aparece inteira ao lado, com ficha e armas.

@@ -931,7 +931,7 @@ fn mode_of(page: Page) -> Option<Mode> {
         Page::Career => Some(Mode::Career),
         Page::Tree(errand) => errand.mode(),
         Page::Munitions(bench) => mode_of(bench.origin()),
-        Page::Home | Page::Training | Page::Settings | Page::Online => None,
+        Page::Home | Page::Training | Page::Settings | Page::Online | Page::Analysis(_) => None,
     }
 }
 
@@ -1060,10 +1060,10 @@ pub fn spawn_companions(page: &mut ChildSpawnerCommands, f: &Style, players: &[C
                         flex_grow: 1.0,
                         ..default()
                     },
-                    children![f.text(spec(player.class).name, 17.0, f.livery.soft)],
+                    children![f.text(spec(player.class).name, 18.0, f.livery.soft)],
                 ));
                 if let Some(index) = player.line {
-                    line.spawn((f.text("", 17.0, GOOD), Label::Line(index)));
+                    line.spawn((f.text("", 18.0, GOOD), Label::Line(index)));
                 }
             });
         }
@@ -1368,7 +1368,7 @@ fn spawn_seat(
         let side = ["A", "B", "C"][usize::from(player.side.min(2))];
         seat.spawn(f.title(side, 28.0, paint.pale));
         if let Some(index) = line {
-            seat.spawn((f.text("", 17.0, GOOD), Label::Line(index)));
+            seat.spawn((f.text("", 18.0, GOOD), Label::Line(index)));
         }
     });
 }
@@ -1477,7 +1477,7 @@ fn spawn_room(
                         column(0.0),
                         children![
                             f.bold(title, 23.0, f.livery.pale),
-                            f.text(about, 17.0, f.livery.soft)
+                            f.text(about, 18.0, f.livery.soft)
                         ]
                     )
                 ],

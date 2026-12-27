@@ -66,6 +66,8 @@ pub enum Page {
     Tree(Errand),
     /// What a ship carries into battle.
     Munitions(Bench),
+    /// What a shot does to the ship picked on the tree.
+    Analysis(Errand),
 }
 
 /// Every page is painted on the same plate, with the same margins, so nothing moves when
@@ -97,7 +99,7 @@ fn plate_width(page: Page) -> f32 {
 
 impl Page {
     /// Pages reached by `numbered`.
-    pub const COUNT: usize = 11;
+    pub const COUNT: usize = 12;
 
     pub fn numbered(number: usize) -> Self {
         match number {
@@ -111,6 +113,7 @@ impl Page {
             8 => Self::Career,
             9 => Self::Tree(Errand::Browse),
             10 => Self::Munitions(Bench::Ship(Errand::Browse)),
+            11 => Self::Analysis(Errand::Browse),
             _ => Self::Home,
         }
     }
@@ -291,7 +294,7 @@ fn place_group(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, layout
                         });
                 }
             });
-        block.spawn(f.text(setup.place.description(), 17.0, f.livery.soft));
+        block.spawn(f.text(setup.place.description(), 18.0, f.livery.soft));
     });
 }
 
@@ -535,7 +538,7 @@ fn spawn_home(
         });
         line.spawn(f.text(
             &crate::update::current_version().to_string(),
-            16.0,
+            18.0,
             f.livery.soft,
         ));
     });
@@ -577,7 +580,7 @@ fn spawn_operations(
                         if let Some(time) = records.operations.get(operation.title) {
                             words.spawn(row(5.0)).with_children(|line| {
                                 line.spawn(f.glyph(Glyph::Check, 14.0, ink));
-                                line.spawn(f.text(&format!("{time:.0} s"), 16.0, ink));
+                                line.spawn(f.text(&format!("{time:.0} s"), 18.0, ink));
                             });
                         }
                     });
@@ -807,7 +810,7 @@ fn spawn_modes(line: &mut ChildSpawnerCommands, f: &Style, setup: &Setup) {
             margin: UiRect::left(px(22)),
             ..default()
         },
-        children![f.text("Naves no total", 17.0, f.livery.soft)],
+        children![f.text("Naves no total", 18.0, f.livery.soft)],
     ));
     let size = quantity::Size {
         button: Vec2::new(42.0, 42.0),
@@ -914,6 +917,7 @@ fn ship_errand(page: Page) -> Option<Errand> {
         | Page::Settings
         | Page::Online
         | Page::Tree(_)
+        | Page::Analysis(_)
         | Page::Munitions(_) => None,
     }
 }
@@ -921,7 +925,7 @@ fn ship_errand(page: Page) -> Option<Errand> {
 /// Paint worn by a page: that of the ship on it.
 fn livery_of(page: Page, setup: &Setup, browsing: &Browsing, journey: &Journey) -> Livery {
     let faction = match (page, &journey.0) {
-        (Page::Tree(_), _) => browsing.0.faction(),
+        (Page::Tree(_) | Page::Analysis(_), _) => browsing.0.faction(),
         (Page::Munitions(bench), _) => bench.class(setup, browsing, journey).faction(),
         (Page::Campaign, Some(campaign)) => campaign
             .squadron
@@ -946,6 +950,7 @@ pub fn show_page(
     depth: Res<Depth>,
     opening: Res<super::campaign::Opening>,
     rolled: Res<Rolled>,
+    stand: Res<super::analysis::Stand>,
     roots: Query<Entity, With<MenuRoot>>,
 ) {
     if !page.is_changed() && !roots.is_empty() {
@@ -1004,7 +1009,13 @@ pub fn show_page(
                     let loadout = bench.loadout(class, &progress, &journey);
                     munitions::spawn_page(plate, f, bench, class, &loadout);
                 }
+                Page::Analysis(errand) => {
+                    super::analysis::spawn_page(plate, f, &stand, errand);
+                }
             });
+            if matches!(*page, Page::Analysis(_)) {
+                super::analysis::spawn_results(root, f, browsing.0);
+            }
             if let Page::Munitions(bench) = *page {
                 let class = bench.class(&setup, &browsing, &journey);
                 root.spawn(sheet_node()).with_children(|notes| {
@@ -1113,6 +1124,7 @@ fn start_keys(
     if keys.just_pressed(KeyCode::Escape) && *page != Page::Home {
         *page = match *page {
             Page::Tree(errand) => errand.origin(),
+            Page::Analysis(errand) => Page::Tree(errand),
             Page::Munitions(bench) => bench.origin(),
             _ => Page::Home,
         };
@@ -1132,6 +1144,7 @@ fn start_keys(
         | Page::Settings
         | Page::Online
         | Page::Tree(_)
+        | Page::Analysis(_)
         | Page::Munitions(_)
         | Page::Custom => return,
     };
@@ -1274,6 +1287,7 @@ fn stage_height(page: Page) -> f32 {
         | Page::Custom
         | Page::Career
         | Page::Munitions(_)
+        | Page::Analysis(_)
         | Page::Tree(_) => 0.42,
     }
 }
@@ -1288,7 +1302,8 @@ fn clear_stage(
     // The camera already looks for the next ship: the previous one would be out of scale.
     let stale = !yard.classes.contains_key(&stage.0);
     for mut visibility in &mut displays {
-        visibility.set_if_neq(if stale || is_crowded(*page, &journey) {
+        let hidden = stale || is_crowded(*page, &journey) || super::analysis::is_open(*page);
+        visibility.set_if_neq(if hidden {
             Visibility::Hidden
         } else {
             Visibility::Inherited

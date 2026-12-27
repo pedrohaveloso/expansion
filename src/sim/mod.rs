@@ -19,6 +19,7 @@ pub mod ship;
 pub mod spec;
 pub mod special;
 pub mod stores;
+pub mod trial;
 mod yards;
 
 use ai::Pilot;

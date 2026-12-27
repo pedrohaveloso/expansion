@@ -1,12 +1,14 @@
 //! Everything on screen and through the speakers. Reads the simulation, never edits it,
 //! except for the controls of the player's ship.
 
+mod analysis;
 mod audio;
 mod blocks;
 mod cache;
 mod camera;
 mod campaign;
 mod chart;
+mod chronicle;
 mod damage;
 mod flights;
 mod fx;
@@ -83,7 +85,7 @@ pub struct Options {
     pub distance: Option<f64>,
     /// Menu page to open: 1 training, 2 campaign, 3 operations, 4 survival, 5 custom,
     /// 6 settings, 7 playing with friends, 8 career, 9 technology tree,
-    /// 10 munitions.
+    /// 10 munitions, 11 protection analysis.
     pub page: usize,
     /// With `--demo`: 0 custom, 1.. an operation, 20 survival, 21 career, 30.. a lesson.
     pub mode: usize,
@@ -116,6 +118,11 @@ pub struct Options {
 }
 
 impl Options {
+    /// Nobody is at the mouse: a picture is about to be taken.
+    pub fn is_capture(&self) -> bool {
+        self.shot.is_some() || self.album.is_some()
+    }
+
     /// What `--mode` stands for.
     fn battle_mode(&self) -> game::Mode {
         match self.mode {
@@ -226,8 +233,13 @@ pub fn run(options: Options) -> AppExit {
             reach::ReachPlugin,
             damage::DamagePlugin,
         ),
-        hitcam::HitCamPlugin,
-        (menu::MenuPlugin, online::OnlinePlugin, tree::TreePlugin),
+        (hitcam::HitCamPlugin, chronicle::ChroniclePlugin),
+        (
+            menu::MenuPlugin,
+            online::OnlinePlugin,
+            tree::TreePlugin,
+            analysis::AnalysisPlugin,
+        ),
         (audio::SoundPlugin, update::UpdatePlugin),
     ))
     .add_systems(Update, step_battle.run_if(in_state(Screen::Battle)))

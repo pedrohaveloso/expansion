@@ -90,7 +90,7 @@ pub fn last_ship() -> ShipClass {
 pub struct Browsing(pub ShipClass);
 
 /// Where the tree ends and the ship on display begins, from the left of the window.
-fn viewer(scale: &UiScale) -> f32 {
+pub fn viewer(scale: &UiScale) -> f32 {
     PLATE_WIDTH * scale.0
 }
 
@@ -104,6 +104,12 @@ pub struct Turntable {
     pub idle: f32,
     /// The drag began over the ship, not over a button.
     held: bool,
+}
+
+impl Turntable {
+    pub fn is_held(&self) -> bool {
+        self.held
+    }
 }
 
 impl Default for Turntable {
@@ -139,7 +145,7 @@ fn spin(
     if table.idle > 2.5 {
         table.yaw += time.delta_secs() * 0.07;
     }
-    if !matches!(*page, Page::Tree(_)) {
+    if !matches!(*page, Page::Tree(_) | Page::Analysis(_)) {
         table.pitch = 0.30;
         table.zoom = 1.0;
         table.held = false;
@@ -228,7 +234,10 @@ fn follow_choice(
     mut was_open: Local<bool>,
 ) {
     // A ship's munitions are a detour: the tree is still where it was.
-    let open = matches!(*page, Page::Tree(_) | Page::Munitions(Bench::Tree(_)));
+    let open = matches!(
+        *page,
+        Page::Tree(_) | Page::Analysis(_) | Page::Munitions(Bench::Tree(_))
+    );
     if open && !*was_open {
         if !matches!(*page, Page::Tree(Errand::Fleet)) {
             browsing.0 = setup.player;
@@ -246,7 +255,7 @@ fn set_stage(
     mut stage: ResMut<OnStage>,
 ) {
     let class = match *page {
-        Page::Tree(_) | Page::Munitions(Bench::Tree(_)) => browsing.0,
+        Page::Tree(_) | Page::Analysis(_) | Page::Munitions(Bench::Tree(_)) => browsing.0,
         _ => setup.player,
     };
     stage.set_if_neq(OnStage(class));
@@ -605,18 +614,18 @@ fn spawn_card(
                 },
             ));
             card.spawn(corner(px(edge + 4.0), Val::Auto, px(edge - 1.0), Val::Auto))
-                .with_child(f.bold(spec(class).name, 17.0, tint));
+                .with_child(f.bold(spec(class).name, 18.0, tint));
             card.spawn(corner(px(edge + 4.0), Val::Auto, Val::Auto, px(edge)))
                 .with_children(|line| {
                     line.spawn(f.glyph(of_branch(class.branch()), 13.0, tint));
-                    line.spawn(f.bold(ROMAN[class.rank() - 1], 14.0, tint));
+                    line.spawn(f.bold(ROMAN[class.rank() - 1], 18.0, tint));
                 });
             if let Some((glyph, words)) = note {
                 card.spawn(corner(Val::Auto, px(edge + 4.0), Val::Auto, px(edge)))
                     .with_children(|line| {
                         line.spawn(f.glyph(glyph, 13.0, tint));
                         if !words.is_empty() {
-                            line.spawn(f.bold(&words, 15.0, tint));
+                            line.spawn(f.bold(&words, 18.0, tint));
                         }
                     });
             }
@@ -710,7 +719,7 @@ pub fn spawn_notes(
                     width: px(sheet::WIDTH),
                     ..default()
                 },
-                children![f.paragraph(&format!("{}. {}", place.year, place.story), 17.0, DIM)],
+                children![f.paragraph(&format!("{}. {}", place.year, place.story), 18.0, DIM)],
             ));
         }
         sheet::spawn_details(notes, f, class);
@@ -724,6 +733,12 @@ pub fn spawn_notes(
                 if errand != Errand::Fleet && (free || career.owns(class)) {
                     spawn_opener(line, f, Bench::Tree(errand));
                 }
+                line.spawn((
+                    f.action(Tone::Plain, Some(Glyph::Pierce), "Proteção", None),
+                    observe(move |_: On<Activate>, mut page: ResMut<Page>| {
+                        *page = Page::Analysis(errand);
+                    }),
+                ));
             });
     });
 }

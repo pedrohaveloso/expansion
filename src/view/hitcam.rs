@@ -1,15 +1,16 @@
 //! Hit camera: a see-through copy of the ship that was hit, the path of the shot, and a
 //! list of what it broke.
 
+use super::chronicle::Chronicle;
 use super::game::{Game, Screen, step_battle};
 use super::hud::describe_module;
-use super::ships::Shipyard;
+use super::ships::{ClassMeshes, Shipyard};
 use super::ui::{
     BAD, DIM, FOE, PLATE, RIM, SIDE, SIDE_INNER, SIDE_PAD, Style, TEXT, WARN, set_text,
 };
 use super::world::{Effect, GlowMaterial, HOLOGRAM_LAYER};
 use crate::sim::damage::{Impact, Outcome, Weapon};
-use crate::sim::ship::{Health, ModuleState};
+use crate::sim::ship::{Health, ModuleState, Ship};
 use crate::sim::{Event, ShipId};
 use bevy::camera::RenderTarget;
 use bevy::camera::visibility::RenderLayers;
@@ -50,7 +51,7 @@ struct PathPiece {
 }
 
 #[derive(Resource)]
-struct HologramAssets {
+pub struct HologramAssets {
     image: Handle<Image>,
     cube: Handle<Mesh>,
     ball: Handle<Mesh>,
@@ -79,7 +80,7 @@ impl Plugin for HitCamPlugin {
             .add_systems(OnEnter(Screen::Battle), (reset, spawn_panel))
             .add_systems(
                 Update,
-                (pick_hit, replay)
+                (pick_hit, replay_chosen, replay)
                     .chain()
                     .after(step_battle)
                     .run_if(in_state(Screen::Battle)),
@@ -197,16 +198,98 @@ fn spawn_panel(mut commands: Commands, style: Res<Style>, assets: Res<HologramAs
                     ..default()
                 },
             ));
-            column.spawn((style.text("", 15.0, TEXT), HitText::Outcome));
+            column.spawn((style.text("", 18.0, TEXT), HitText::Outcome));
             for line in 0..LINES {
-                column.spawn((style.text("", 15.0, TEXT), HitText::Line(line)));
+                column.spawn((style.text("", 18.0, TEXT), HitText::Line(line)));
             }
         });
 }
 
-/// How interesting a hit is to the player; zero means not at all.
-fn weight(game: &Game, ship: ShipId, by: ShipId, impact: &Impact) -> f32 {
-    let subject = game.subject().id;
+impl HologramAssets {
+    /// What the hologram camera sees.
+    pub fn picture(&self) -> Handle<Image> {
+        self.image.clone()
+    }
+
+    pub fn part(&self, state: ModuleState) -> Handle<GlowMaterial> {
+        self.states[match state {
+            ModuleState::Working => 0,
+            ModuleState::Damaged => 1,
+            ModuleState::Critical => 2,
+            ModuleState::Destroyed => 3,
+        }]
+        .clone()
+    }
+
+    pub fn person(&self, health: Health) -> Handle<GlowMaterial> {
+        self.crew[match health {
+            Health::Fit => 0,
+            Health::Wounded => 1,
+            Health::Dead => 2,
+        }]
+        .clone()
+    }
+}
+
+/// Part or person inside a see-through ship, by its place in the lists of the ship.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Inside {
+    Module(usize),
+    Person(usize),
+}
+
+/// A ship one can see into: the hull as a hologram, and everything that can be hit.
+pub fn spawn_ghost(
+    root: &mut ChildSpawnerCommands,
+    assets: &HologramAssets,
+    entry: &ClassMeshes,
+    ship: &Ship,
+    layer: usize,
+) {
+    let common = (
+        RenderLayers::layer(layer),
+        NotShadowCaster,
+        NotShadowReceiver,
+    );
+    for mesh in entry
+        .sections
+        .iter()
+        .flat_map(|section| section[..2].iter().flatten())
+    {
+        root.spawn((
+            Mesh3d(mesh.clone()),
+            MeshMaterial3d(assets.hull.clone()),
+            common.clone(),
+        ));
+    }
+    let parts = ship.modules.iter().zip(&ship.spec.modules);
+    for (index, (module, spec)) in parts.enumerate() {
+        root.spawn((
+            Inside::Module(index),
+            Mesh3d(assets.cube.clone()),
+            MeshMaterial3d(assets.part(module.state())),
+            Transform::from_translation(spec.shape.center.as_vec3())
+                .with_scale(spec.shape.half.as_vec3().max(Vec3::splat(0.2))),
+            common.clone(),
+        ));
+    }
+    // Thrust is "up" inside the ship, so people stand along Z.
+    let scale = (ship.spec.length as f32 / 66.0).clamp(0.8, 2.2);
+    for (index, member) in ship.crew.iter().enumerate() {
+        root.spawn((
+            Inside::Person(index),
+            Mesh3d(assets.ball.clone()),
+            MeshMaterial3d(assets.person(member.health)),
+            Transform::from_translation(member.position.as_vec3())
+                .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
+                .with_scale(Vec3::splat(scale)),
+            common.clone(),
+        ));
+    }
+}
+
+/// How much a hit matters to whoever flies `subject`; zero means not at all.
+pub fn weight(subject: ShipId, ship: ShipId, by: ShipId, impact: &Impact) -> f32 {
     if ship != subject && by != subject {
         return 0.0;
     }
@@ -239,7 +322,7 @@ fn pick_hit(
     let mut best: Option<(f32, ShipId, &Impact)> = None;
     for event in &game.events {
         if let Event::Impact { ship, by, impact } = event {
-            let value = weight(&game, *ship, *by, impact);
+            let value = weight(game.subject().id, *ship, *by, impact);
             if value > 0.0 && best.is_none_or(|(other, ..)| value >= other) {
                 best = Some((value, *ship, impact));
             }
@@ -256,7 +339,31 @@ fn pick_hit(
     let Some(entry) = yard.classes.get(&ship.spec.class) else {
         return;
     };
-    for root in &roots {
+    stage(
+        &mut commands,
+        &assets,
+        entry,
+        &mut cam,
+        &roots,
+        ship,
+        impact,
+        value,
+    );
+    write_report(&game, id, impact, &mut texts);
+}
+
+/// Sets up the replay of a hit in front of the hologram camera.
+fn stage(
+    commands: &mut Commands,
+    assets: &HologramAssets,
+    entry: &ClassMeshes,
+    cam: &mut HitCam,
+    roots: &Query<Entity, With<HologramRoot>>,
+    ship: &Ship,
+    impact: &Impact,
+    weight: f32,
+) {
+    for root in roots {
         commands.entity(root).despawn();
     }
     let dir = impact.dir.as_vec3();
@@ -265,7 +372,7 @@ fn pick_hit(
     let side = if side.dot(Vec3::X) < 0.0 { -side } else { side };
     *cam = HitCam {
         age: 0.0,
-        weight: value,
+        weight,
         side: (side + Vec3::Y * 0.45).normalize(),
         span: ship.spec.length as f32,
     };
@@ -282,49 +389,7 @@ fn pick_hit(
             DespawnOnExit(Screen::Battle),
         ))
         .with_children(|root| {
-            for mesh in entry
-                .sections
-                .iter()
-                .flat_map(|section| section[..2].iter().flatten())
-            {
-                root.spawn((
-                    Mesh3d(mesh.clone()),
-                    MeshMaterial3d(assets.hull.clone()),
-                    common.clone(),
-                ));
-            }
-            for (module, spec) in ship.modules.iter().zip(&ship.spec.modules) {
-                let state = match module.state() {
-                    ModuleState::Working => 0,
-                    ModuleState::Damaged => 1,
-                    ModuleState::Critical => 2,
-                    ModuleState::Destroyed => 3,
-                };
-                root.spawn((
-                    Mesh3d(assets.cube.clone()),
-                    MeshMaterial3d(assets.states[state].clone()),
-                    Transform::from_translation(spec.shape.center.as_vec3())
-                        .with_scale(spec.shape.half.as_vec3().max(Vec3::splat(0.2))),
-                    common.clone(),
-                ));
-            }
-            for member in &ship.crew {
-                let state = match member.health {
-                    Health::Fit => 0,
-                    Health::Wounded => 1,
-                    Health::Dead => 2,
-                };
-                // Thrust is "up" inside the ship, so people stand along Z.
-                let scale = (ship.spec.length as f32 / 66.0).clamp(0.8, 2.2);
-                root.spawn((
-                    Mesh3d(assets.ball.clone()),
-                    MeshMaterial3d(assets.crew[state].clone()),
-                    Transform::from_translation(member.position.as_vec3())
-                        .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2))
-                        .with_scale(Vec3::splat(scale)),
-                    common.clone(),
-                ));
-            }
+            spawn_ghost(root, assets, entry, ship, HOLOGRAM_LAYER);
             let entry_point = impact.entry.as_vec3();
             let end = impact.exit.map_or(impact.path_end.as_vec3(), |exit| {
                 exit.as_vec3() + dir * 14.0
@@ -362,17 +427,59 @@ fn pick_hit(
                 piece(from, to, when, when + 0.35, thick * 0.38, &assets.spall);
             }
         });
-    write_report(&game, id, impact, &mut texts);
 }
 
-fn write_report(
-    game: &Game,
-    id: ShipId,
-    impact: &Impact,
-    texts: &mut Query<(&HitText, &mut Text, &mut TextColor)>,
+/// On the report, plays the hit chosen there over and over.
+fn replay_chosen(
+    mut commands: Commands,
+    game: Res<Game>,
+    log: Res<Chronicle>,
+    yard: Res<Shipyard>,
+    assets: Res<HologramAssets>,
+    mut cam: ResMut<HitCam>,
+    roots: Query<Entity, With<HologramRoot>>,
+    mut staged: Local<Option<f64>>,
 ) {
-    let ship = game.battle.ship(id);
-    let mine = id == game.subject().id;
+    if !game.reported {
+        *staged = None;
+        return;
+    }
+    let Some(hit) = log.on_display() else {
+        return;
+    };
+    if *staged == Some(hit.time) {
+        if cam.age > SHOW_SECONDS {
+            cam.age = 0.0;
+        }
+        return;
+    }
+    let Some(entry) = yard.classes.get(&hit.ship.spec.class) else {
+        return;
+    };
+    *staged = Some(hit.time);
+    stage(
+        &mut commands,
+        &assets,
+        entry,
+        &mut cam,
+        &roots,
+        &hit.ship,
+        &hit.impact,
+        hit.weight,
+    );
+}
+
+pub fn outcome_words(outcome: Outcome) -> &'static str {
+    match outcome {
+        Outcome::Ricochet => "ricocheteou na blindagem",
+        Outcome::Stopped => "parou na blindagem",
+        Outcome::Penetrated => "penetrou o casco",
+        Outcome::ThroughAndThrough => "atravessou a nave",
+    }
+}
+
+/// What a hit did, people first and then the parts, the worst ones on top.
+pub fn damage_lines(ship: &Ship, impact: &Impact) -> Vec<(String, Color)> {
     let mut lines: Vec<(String, Color)> = Vec::new();
     for (member, health) in &impact.crew {
         let role = ship.crew[*member].role.name();
@@ -395,12 +502,19 @@ fn write_report(
         let kind = ship.spec.modules[*module].kind;
         lines.push((describe_module(kind, *state), tint));
     }
-    let outcome = match impact.outcome {
-        Outcome::Ricochet => "ricocheteou na blindagem",
-        Outcome::Stopped => "parou na blindagem",
-        Outcome::Penetrated => "penetrou o casco",
-        Outcome::ThroughAndThrough => "atravessou a nave",
-    };
+    lines
+}
+
+fn write_report(
+    game: &Game,
+    id: ShipId,
+    impact: &Impact,
+    texts: &mut Query<(&HitText, &mut Text, &mut TextColor)>,
+) {
+    let ship = game.battle.ship(id);
+    let mine = id == game.subject().id;
+    let lines = damage_lines(ship, impact);
+    let outcome = outcome_words(impact.outcome);
     for (kind, mut text, mut color) in texts.iter_mut() {
         let (content, tint) = match kind {
             HitText::Title => {
@@ -423,18 +537,20 @@ fn replay(
     time: Res<Time>,
     game: Res<Game>,
     board: Res<super::damage::Board>,
+    log: Res<Chronicle>,
     mut cam: ResMut<HitCam>,
     camera: Single<(&mut Transform, &mut Camera), With<HologramCamera>>,
     mut panel: Single<&mut Visibility, With<HitPanel>>,
     mut pieces: Query<(&PathPiece, &mut Transform), Without<HologramCamera>>,
 ) {
     let (mut view, mut camera) = camera.into_inner();
-    if !game.paused {
+    if !game.paused || game.reported {
         cam.age += time.delta_secs();
     }
-    let active = cam.age < SHOW_SECONDS && !game.reported && !board.open;
+    let recent = cam.age < SHOW_SECONDS && !board.open;
+    let active = recent || game.reported && log.on_display().is_some();
     camera.is_active = active;
-    panel.set_if_neq(if active {
+    panel.set_if_neq(if recent && !game.reported {
         Visibility::Inherited
     } else {
         Visibility::Hidden
