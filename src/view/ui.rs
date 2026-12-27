@@ -3,6 +3,7 @@
 
 use super::game::Setup;
 use super::glyphs::Glyph;
+use super::keys::relabel;
 use super::splash::Drafts;
 use super::world::{Palette, faction_index};
 use crate::sim::arms::{Belt, Cannon, Missile, Rail, Slug, Special};
@@ -321,7 +322,7 @@ impl Style {
                 ..default()
             },
             BackgroundColor(TRACK),
-            children![styled(self.label.clone(), key.to_string(), 18.0, TEXT)],
+            children![styled(self.label.clone(), relabel(key), 18.0, TEXT)],
         )
     }
 }

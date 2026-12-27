@@ -931,7 +931,12 @@ fn mode_of(page: Page) -> Option<Mode> {
         Page::Career => Some(Mode::Career),
         Page::Tree(errand) => errand.mode(),
         Page::Munitions(bench) => mode_of(bench.origin()),
-        Page::Home | Page::Training | Page::Settings | Page::Online | Page::Analysis(_) => None,
+        Page::Home
+        | Page::Training
+        | Page::Settings
+        | Page::Keys
+        | Page::Online
+        | Page::Analysis(_) => None,
     }
 }
 

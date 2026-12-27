@@ -69,6 +69,8 @@ pub enum Page {
     Munitions(Bench),
     /// What a shot does to the ship picked on the tree.
     Analysis(Errand),
+    /// Which key does what.
+    Keys,
 }
 
 /// Every page is painted on the same plate, with the same margins, so nothing moves when
@@ -100,7 +102,7 @@ fn plate_width(page: Page) -> f32 {
 
 impl Page {
     /// Pages reached by `numbered`.
-    pub const COUNT: usize = 12;
+    pub const COUNT: usize = 13;
 
     pub fn numbered(number: usize) -> Self {
         match number {
@@ -115,6 +117,7 @@ impl Page {
             9 => Self::Tree(Errand::Browse),
             10 => Self::Munitions(Bench::Ship(Errand::Browse)),
             11 => Self::Analysis(Errand::Browse),
+            12 => Self::Keys,
             _ => Self::Home,
         }
     }
@@ -922,6 +925,7 @@ fn ship_errand(page: Page) -> Option<Errand> {
         Page::Training
         | Page::Campaign
         | Page::Settings
+        | Page::Keys
         | Page::Online
         | Page::Tree(_)
         | Page::Analysis(_)
@@ -958,6 +962,7 @@ pub fn show_page(
     opening: Res<super::campaign::Opening>,
     rolled: Res<Rolled>,
     (stand, shelf): (Res<super::analysis::Stand>, Res<super::workshop::Shelf>),
+    keyboard: super::keys::Keyboard,
     roots: Query<Entity, With<MenuRoot>>,
 ) {
     if !page.is_changed() && !roots.is_empty() {
@@ -995,8 +1000,23 @@ pub fn show_page(
                 Page::Survival => spawn_survival(plate, f, &records, &setup, &progress),
                 Page::Custom => spawn_custom(plate, f, &setup, &rolled),
                 Page::Settings => {
-                    page_title(plate, f, "Configurações");
+                    plate
+                        .spawn(Node {
+                            width: px(CONTENT),
+                            justify_content: JustifyContent::SpaceBetween,
+                            ..row(0.0)
+                        })
+                        .with_children(|head| {
+                            page_title(head, f, "Configurações");
+                            head.spawn((
+                                f.action(Tone::Plain, Some(Glyph::Settings), "Teclas", None),
+                                goto(Page::Keys),
+                            ));
+                        });
                     spawn_form(plate, f, CONTENT, 58.0);
+                }
+                Page::Keys => {
+                    super::keys::spawn_page(plate, f, &keyboard.map, keyboard.waiting());
                 }
                 Page::Online => {
                     super::online::spawn_page(plate, f, &online, &setup, &progress);
@@ -1130,6 +1150,7 @@ fn start_keys(
             Page::Tree(errand) => errand.origin(),
             Page::Analysis(errand) => Page::Tree(errand),
             Page::Munitions(bench) => bench.origin(),
+            Page::Keys => Page::Settings,
             _ => Page::Home,
         };
         return;
@@ -1146,6 +1167,7 @@ fn start_keys(
         | Page::Training
         | Page::Campaign
         | Page::Settings
+        | Page::Keys
         | Page::Online
         | Page::Tree(_)
         | Page::Analysis(_)
@@ -1284,7 +1306,7 @@ fn await_ship(
 fn stage_height(page: Page) -> f32 {
     match page {
         Page::Home => 0.14,
-        Page::Training | Page::Campaign | Page::Settings => 0.0,
+        Page::Training | Page::Campaign | Page::Settings | Page::Keys => 0.0,
         Page::Online
         | Page::Operations(_)
         | Page::Survival

@@ -7,6 +7,7 @@ use super::chart::{Chart, trip};
 use super::damage::{self, state_color};
 use super::game::{Game, Mode, Screen, step_battle};
 use super::glyphs::{Glyph, of_module};
+use super::keys::{relabel, say};
 use super::online::Online;
 use super::portraits::close_up;
 use super::ui::{
@@ -479,7 +480,7 @@ fn spawn_orders(top: &mut ChildSpawnerCommands, f: &Style) {
                     },
                     BackgroundColor(PLATE),
                     children![
-                        (f.bold(key, 18.0, DIM), OrderInk(index)),
+                        (f.bold(&relabel(key), 18.0, DIM), OrderInk(index)),
                         f.glyph(glyph, 16.0, DIM),
                         (f.bold(name, 18.0, TEXT), OrderInk(index))
                     ],
@@ -500,7 +501,7 @@ fn spawn_orders(top: &mut ChildSpawnerCommands, f: &Style) {
                     },
                     BackgroundColor(PLATE),
                     children![
-                        f.bold(key, 18.0, DIM),
+                        f.bold(&relabel(key), 18.0, DIM),
                         f.glyph(glyph, 16.0, DIM),
                         (f.text("", 18.0, TEXT), word)
                     ],
@@ -849,7 +850,7 @@ fn spawn_slot(bar: &mut ChildSpawnerCommands, f: &Style, me: &Ship, item: Item) 
             },
         ));
         slot.spawn((
-            f.bold(slot_key(item), 18.0, DIM),
+            f.bold(&relabel(slot_key(item)), 18.0, DIM),
             SlotText::Key(item),
             corner(px(8), Val::Auto, px(3), Val::Auto),
         ));
@@ -1069,9 +1070,9 @@ fn slot_reading(me: &Ship, item: Item) -> (String, &'static str, bool) {
         Item::Pdc => {
             let rounds: u32 = me.pdcs.iter().map(|pdc| pdc.ammo).sum();
             let state = match me.controls.pdc_mode {
-                PdcMode::Defend => "R defesa",
-                PdcMode::Free => "R livre",
-                PdcMode::Hold => "R cessar",
+                PdcMode::Defend => "defesa",
+                PdcMode::Free => "livre",
+                PdcMode::Hold => "cessar",
             };
             (
                 rounds.to_string(),
@@ -1215,6 +1216,11 @@ fn update_slots(
             }
             SlotText::State(Item::Wing) => (Item::Wing, Some(FLIGHTS[flight].into())),
             SlotText::Count(item) => (item, Some(slot_reading(me, item).0)),
+            // The one weapon whose caption is a choice, so it names the key that makes it.
+            SlotText::State(Item::Pdc) => {
+                let state = slot_reading(me, Item::Pdc).1;
+                (Item::Pdc, Some(format!("{} {state}", relabel("R"))))
+            }
             SlotText::State(item) => (item, Some(slot_reading(me, item).1.to_string())),
         };
         if let Some(content) = content {
@@ -1400,7 +1406,7 @@ fn spawn_every_key(root: &mut ChildSpawnerCommands, f: &Style) {
         Node {
             position_type: PositionType::Absolute,
             width: percent(100),
-            top: percent(11),
+            top: percent(7),
             justify_content: JustifyContent::Center,
             ..default()
         },
@@ -1599,7 +1605,7 @@ fn notice(game: &Game) -> &'static str {
 /// What somebody without a ship can still do.
 fn spectating(game: &Game, helm: &Helm) -> String {
     let leave = if game.replay {
-        "     , e .: velocidade do tempo"
+        "     {,} e {.}: velocidade do tempo"
     } else if game.online {
         ""
     } else {
@@ -1990,12 +1996,11 @@ fn read(
         }
         Readout::Paused if game.hold.loading => "Preparando as naves".into(),
         Readout::Paused if game.hold.tactical && !chart.open && !game.online => {
-            "Pausa tática. Q continua".into()
+            say("Pausa tática. {Q} continua")
         }
-        Readout::ChartHint if chart.open => {
-            "Arraste: destino e altura     Botão direito: girar     Q: soltar o tempo     M: fechar"
-                .into()
-        }
+        Readout::ChartHint if chart.open => say(
+            "Arraste: destino e altura     Botão direito: girar     {Q}: soltar o tempo     {M}: fechar",
+        ),
         Readout::Target => about(&|target| game.call(target.id)),
         Readout::TargetClass => about(&|target| {
             if game.track(target.id).known == Known::Contact {
@@ -2039,12 +2044,16 @@ fn assistance(game: &Game, helm: &Helm) -> String {
         return "Piloto automático".into();
     }
     if me.controls.retreat {
-        return "Recuando: abra distância de todos os inimigos (J cancela)".into();
+        return say("Recuando: abra distância de todos os inimigos ({J} cancela)");
     }
     match helm.assist {
-        _ if game.is_aside() => format!("Vendo por {}. O volta para a nave", game.watched().name),
-        _ if helm.is_free() => "Câmera livre: solte C para voltar".into(),
-        _ if helm.cruise => "Mantendo o rumo: X freia, W muda o rumo".into(),
+        _ if game.is_aside() => format!(
+            "Vendo por {}. {} volta para a nave",
+            game.watched().name,
+            relabel("O")
+        ),
+        _ if helm.is_free() => say("Câmera livre: solte {C} para voltar"),
+        _ if helm.cruise => say("Mantendo o rumo: {X} freia, {W} muda o rumo"),
         Assist::None => String::new(),
         Assist::Track => "Nariz na solução de tiro".into(),
         Assist::Match => "Igualando velocidade com o alvo".into(),
@@ -2065,7 +2074,10 @@ fn alert(me: &Ship, threats: &[(usize, f64)], clarity: f64) -> (String, Color) {
     match me.core {
         Core::Breaching(left) => {
             return (
-                format!("Reator em falha: {left:.0} s. Segure B para ejetar"),
+                format!(
+                    "Reator em falha: {left:.0} s. Segure {} para ejetar",
+                    relabel("B")
+                ),
                 BAD,
             );
         }

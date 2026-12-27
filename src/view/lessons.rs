@@ -3,6 +3,7 @@
 use super::camera::{Assist, Helm};
 use super::game::{Game, Mode, Plan, Screen, launch, step_battle};
 use super::glyphs;
+use super::keys::say;
 use super::records::Records;
 use super::ui::{GOOD, PLATE, Style, TEXT, TRACK, Tone, column, row, set_text};
 use crate::sim::ai::{Order, Pilot};
@@ -82,38 +83,38 @@ pub const LESSONS: [Lesson; 5] = [
                 done: |a| a.helm.look.angle_between(a.start.look) > 0.9,
             },
             Step {
-                text: "Segure W. A nave vira para onde você olha e só então acelera.",
+                text: "Segure {W}. A nave vira para onde você olha e só então acelera.",
                 done: |a| (a.game.me().vel - a.start.vel).length() > 70.0,
             },
             Step {
-                text: "Aperte W duas vezes rápido. O motor fica ligado nesse rumo e você pode olhar para onde quiser.",
+                text: "Aperte {W} duas vezes rápido. O motor fica ligado nesse rumo e você pode olhar para onde quiser.",
                 done: |a| a.helm.cruise,
             },
             Step {
-                text: "Olhe para o lado enquanto a nave acelera. Segurar C faz o mesmo com W apertado: ao soltar, a vista volta.",
+                text: "Olhe para o lado enquanto a nave acelera. Segurar {C} faz o mesmo com {W} apertado: ao soltar, a vista volta.",
                 done: |a| {
                     let me = a.game.me();
                     a.since > 2.0 && a.helm.look.angle_between(me.forward().as_vec3()) > 0.8
                 },
             },
             Step {
-                text: "Aperte X para parar. A nave vira de costas para o movimento e queima até zerar a velocidade.",
+                text: "Aperte {X} para parar. A nave vira de costas para o movimento e queima até zerar a velocidade.",
                 done: |a| a.game.me().vel.length() < 6.0,
             },
             Step {
-                text: "Shift aumenta a potência e Z diminui. Leve a 100%.",
+                text: "{Shift} aumenta a potência e {Z} diminui. Leve a 100%.",
                 done: |a| a.helm.throttle >= 1.0,
             },
             Step {
-                text: "Aperte M para abrir o mapa. Clique em um ponto, arraste para dar altura e solte: a nave vai até lá.",
+                text: "Aperte {M} para abrir o mapa. Clique em um ponto, arraste para dar altura e solte: a nave vai até lá.",
                 done: |a| matches!(a.helm.assist, Assist::Travel(_)),
             },
             Step {
-                text: "Feche o mapa com M. Ela acelera, vira e freia sozinha até o ponto. Espere andar um pouco.",
+                text: "Feche o mapa com {M}. Ela acelera, vira e freia sozinha até o ponto. Espere andar um pouco.",
                 done: |a| a.since > 6.0 && a.game.me().vel.length() > 40.0,
             },
             Step {
-                text: "Há um cargueiro à deriva por perto. Aperte Y para igualar sua velocidade com a dele.",
+                text: "Há um cargueiro à deriva por perto. Aperte {Y} para igualar sua velocidade com a dele.",
                 done: |a| {
                     let cargo = a.game.battle.ship(ShipId(1));
                     a.since > 1.0 && a.game.me().vel.distance(cargo.vel) < 8.0
@@ -127,15 +128,15 @@ pub const LESSONS: [Lesson; 5] = [
         build: gunnery,
         steps: &[
             Step {
-                text: "O alvo é um casco abandonado. O círculo verde mostra onde mirar. Aperte F para a nave manter o nariz nele.",
+                text: "O alvo é um casco abandonado. O círculo verde mostra onde mirar. Aperte {F} para a nave manter o nariz nele.",
                 done: |a| a.helm.assist == Assist::Track,
             },
             Step {
-                text: "Com a arma 1 selecionada, segure o clique esquerdo para disparar a railgun. Acerte uma vez.",
+                text: "Com a arma {1} selecionada, segure o clique esquerdo para disparar a railgun. Acerte uma vez.",
                 done: |a| a.game.battle.tallies[0].slugs_hit > a.start.hits,
             },
             Step {
-                text: "O painel no canto mostrou por onde o tiro passou. Aperte H até a mira indicar o reator.",
+                text: "O painel no canto mostrou por onde o tiro passou. Aperte {H} até a mira indicar o reator.",
                 done: |a| a.game.me().controls.aim_part == Some(ModuleKind::Reactor),
             },
             Step {
@@ -161,19 +162,19 @@ pub const LESSONS: [Lesson; 5] = [
                 done: |a| a.game.battle.tallies[0].torpedoes_stopped >= a.start.stopped + 2,
             },
             Step {
-                text: "Quando houver um míssil perto, aperte V para soltar iscas.",
+                text: "Quando houver um míssil perto, aperte {V} para soltar iscas.",
                 done: |a| a.game.me().decoys < a.start.decoys,
             },
             Step {
-                text: "Aperte 2 e segure o clique para assumir os canhões no manual. Atire por um instante.",
+                text: "Aperte {2} e segure o clique para assumir os canhões no manual. Atire por um instante.",
                 done: |a| a.game.me().controls.pdc_aim.is_some(),
             },
             Step {
-                text: "Sua vez. Segure G para lançar uma salva: um míssil sozinho raramente passa.",
+                text: "Sua vez. Segure {G} para lançar uma salva: um míssil sozinho raramente passa.",
                 done: |a| a.game.battle.tallies[0].torpedoes_fired >= a.start.launched + 2,
             },
             Step {
-                text: "Seus canhões começam em fogo livre: atiram em mísseis e em naves próximas. Aperte R para deixá-los só na defesa e poupar munição.",
+                text: "Seus canhões começam em fogo livre: atiram em mísseis e em naves próximas. Aperte {R} para deixá-los só na defesa e poupar munição.",
                 done: |a| a.game.me().controls.pdc_mode == PdcMode::Defend,
             },
         ],
@@ -184,7 +185,7 @@ pub const LESSONS: [Lesson; 5] = [
         build: damage_control,
         steps: &[
             Step {
-                text: "Fomos atingidos. Aperte N para abrir o quadro de avarias e clique no motor: os engenheiros vão até ele primeiro.",
+                text: "Fomos atingidos. Aperte {N} para abrir o quadro de avarias e clique no motor: os engenheiros vão até ele primeiro.",
                 done: |a| {
                     let me = a.game.me();
                     let first = me.controls.repair_first;
@@ -192,19 +193,19 @@ pub const LESSONS: [Lesson; 5] = [
                 },
             },
             Step {
-                text: "Feche o quadro com N. Os engenheiros trabalham melhor com ar. Aperte K para pressurizar a cabine. Em combate isso traz risco de fogo.",
+                text: "Feche o quadro com {N}. Os engenheiros trabalham melhor com ar. Aperte {K} para pressurizar a cabine. Em combate isso traz risco de fogo.",
                 done: |a| !a.game.me().controls.vented,
             },
             Step {
-                text: "Espere um sistema voltar a funcionar. O ponto e a vírgula aceleram e desaceleram o tempo.",
+                text: "Espere um sistema voltar a funcionar. {.} acelera e {,} desacelera o tempo.",
                 done: |a| broken(a.game) < a.start.broken,
             },
             Step {
-                text: "Aperte L para recolher os radiadores. Eles ficam protegidos, mas a nave esquenta.",
+                text: "Aperte {L} para recolher os radiadores. Eles ficam protegidos, mas a nave esquenta.",
                 done: |a| !a.game.me().controls.radiators_out,
             },
             Step {
-                text: "Aperte L de novo antes que o calor suba demais.",
+                text: "Aperte {L} de novo antes que o calor suba demais.",
                 done: |a| a.game.me().controls.radiators_out,
             },
         ],
@@ -215,15 +216,15 @@ pub const LESSONS: [Lesson; 5] = [
         build: command,
         steps: &[
             Step {
-                text: "Você tem duas aliadas. Aperte Q para a pausa tática. O tempo para, mas você ainda olha em volta e dá ordens.",
+                text: "Você tem duas aliadas. Aperte {Q} para a pausa tática. O tempo para, mas você ainda olha em volta e dá ordens.",
                 done: |a| a.game.hold.tactical,
             },
             Step {
-                text: "Escolha um alvo com T e aperte F6 para a esquadra inteira atacá-lo.",
+                text: "Escolha um alvo com {T} e aperte {F6} para a esquadra inteira atacá-lo.",
                 done: |a| matches!(a.helm.wing.standing().order, Order::Focus(_)),
             },
             Step {
-                text: "Aperte Q para voltar o tempo e tire uma nave inimiga de ação.",
+                text: "Aperte {Q} para voltar o tempo e tire uma nave inimiga de ação.",
                 done: |a| {
                     a.game
                         .battle
@@ -233,7 +234,7 @@ pub const LESSONS: [Lesson; 5] = [
                 },
             },
             Step {
-                text: "Aperte F7 para a esquadra cobrir sua nave. F5 devolve a liberdade a ela.",
+                text: "Aperte {F7} para a esquadra cobrir sua nave. {F5} devolve a liberdade a ela.",
                 done: |a| matches!(a.helm.wing.standing().order, Order::Cover(_)),
             },
         ],
@@ -540,8 +541,8 @@ fn write(
     };
     let step = LESSONS[index].steps.get(coach.step);
     for mut text in &mut text {
-        let content = step.map_or("Lição concluída", |step| step.text);
-        set_text(&mut text, content.to_string());
+        let content = step.map_or_else(|| "Lição concluída".into(), |step| say(step.text));
+        set_text(&mut text, content);
     }
     for (mark, mut fill) in &mut marks {
         let color = match mark.0.cmp(&coach.step) {

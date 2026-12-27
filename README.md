@@ -97,6 +97,8 @@ A conexão é direta entre os computadores sempre que os roteadores permitem. Qu
 
 No fim de uma batalha, **Rever** no relatório mostra tudo de novo, do começo, de qualquer nave ou com a câmera livre.
 
+Tudo isso pode ser trocado em **Configurações**, **Teclas**. Com um controle: alavanca esquerda move, direita olha, gatilho direito atira e o esquerdo aproxima, `RB` lança mísseis, `LB` solta iscas, o direcional escolhe a arma, `A` para, `B` aponta o nariz, `X` muda os canhões e `Y` troca de alvo. Os menus usam o mouse.
+
 Se a sua nave for destruída, a batalha continua e você assiste:
 
 | Tecla | Ação |

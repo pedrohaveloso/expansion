@@ -102,17 +102,26 @@ pub mod published {
 
     /// The version and the text of each file with this name.
     pub fn saves(name: &str) -> Vec<(String, String)> {
+        let found = saves_since(name, "");
+        assert!(!found.is_empty(), "no published {name}");
+        found
+    }
+
+    /// The same for a file that no version up to `before` had. Until the next one is
+    /// published there is nothing to read; from then on, there has to be.
+    pub fn saves_since(name: &str, before: &str) -> Vec<(String, String)> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/saves");
-        let mut found = Vec::new();
+        let (mut found, mut newer) = (Vec::new(), false);
         for entry in std::fs::read_dir(root).expect("published saves") {
             let folder = entry.expect("entry").path();
+            let version = folder.file_name().expect("version").to_string_lossy();
+            newer |= !before.is_empty() && *version > *before;
             // Not every version had every file.
             if let Ok(text) = std::fs::read_to_string(folder.join(name)) {
-                let version = folder.file_name().expect("version").to_string_lossy();
                 found.push((version.into_owned(), text));
             }
         }
-        assert!(!found.is_empty(), "no published {name}");
+        assert!(!newer || !found.is_empty(), "no published {name}");
         found
     }
 

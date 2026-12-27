@@ -63,6 +63,7 @@ src/
     portraits.rs imagens das naves, embutidas, e das armas, desenhadas na abertura
     campaign.rs  mapa, porto e sinais
     lessons.rs   lições e o instrutor
+    keys.rs      troca de teclas e controle
     settings.rs  preferências
     records.rs   recordes
     camera.rs    câmeras, teclado e mouse
@@ -248,6 +249,10 @@ Para publicar uma versão própria, a partir de uma cópia do projeto:
 
 Compilações comuns não se atualizam. Para ensaiar sem publicar, aponte `EXPANSION_RELEASES` para um servidor local com os mesmos caminhos do GitHub (`latest/download/update.bin` e `download/v…/…`).
 
+## Teclas
+
+O jogo inteiro pergunta pelas teclas originais. `view/keys.rs` fica antes dele e troca a tecla apertada pela que ela significa, só durante a batalha. Um controle faz o mesmo: cada botão aperta uma tecla. Por isso uma ação nova precisa de uma linha em `COLUMNS`, com a tecla, o nome dela e o que faz, e um texto que cite uma tecla a escreve entre chaves, como em "Aperte {M}", e passa por `say`.
+
 ## Ver sem jogar
 
 Estas opções abrem uma tela ou uma batalha direto. Use uma pasta de dados separada, para não mexer nos seus salvamentos:
@@ -271,7 +276,7 @@ cargo run -- --demo --mode 2 --rate 4 --shot /caminho/b.png 8 --burst 6
 | `--distance` | metros entre os lados |
 | `--skill` | habilidade das tripulações inimigas, em porcentagem; abaixo de 35 os sensores revelam tudo |
 | `--rate` | velocidade do tempo |
-| `--page` | página do menu, de 0 (início) a 11 (análise de proteção); 7 é jogar com amigos, 8, carreira, 9, a árvore e 10, oficina |
+| `--page` | página do menu, de 0 (início) a 12 (teclas); 7 é jogar com amigos, 8, carreira, 9, a árvore e 10, oficina |
 | `--shot` | arquivo e segundos de espera |
 | `--album` | pasta onde salvar uma captura de cada página do menu, numa só abertura |
 | `--burst` | número de capturas, com 2 s de intervalo |

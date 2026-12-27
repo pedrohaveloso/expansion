@@ -17,6 +17,7 @@ mod glyphs;
 mod hitcam;
 mod hud;
 mod hulls;
+mod keys;
 mod lessons;
 mod loading;
 mod markings;
@@ -225,7 +226,7 @@ pub fn run(options: Options) -> AppExit {
     })
     .add_plugins((
         (world::WorldPlugin, sky::SkyPlugin),
-        settings::SettingsPlugin,
+        (settings::SettingsPlugin, keys::KeysPlugin),
         session::SessionPlugin,
         (radar::RadarPlugin, loading::LoadingPlugin),
         records::RecordsPlugin,
