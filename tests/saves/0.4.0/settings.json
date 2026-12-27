@@ -1,0 +1,11 @@
+{
+  "effects": 3,
+  "music": 1,
+  "sensitivity": 17,
+  "invert_y": true,
+  "fullscreen": false,
+  "quality": "Low",
+  "adapt": false,
+  "interface": 130,
+  "flight": "Raw"
+}

@@ -4,6 +4,8 @@ O que muda para quem joga, da versão mais nova para a mais antiga.
 
 ## Não publicado
 
+## 0.4.0 (2026-12-26)
+
 - Interface nova em todas as telas. Os menus têm a pintura da nação da sua nave, e a nave aparece inteira ao lado, com ficha e armas.
 - Cada míssil, railgun e canhão tem aparência própria, nos menus e na batalha.
 - Locais, operações, linhas de nave, paradas da campanha e sistemas da nave têm imagem ou símbolo.
