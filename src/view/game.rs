@@ -212,10 +212,9 @@ pub struct Setup {
     pub guests: Vec<Recruit>,
 }
 
-/// Most ships in a custom battle, craft aside. The reference machine still plays it.
+/// Most ships in a custom battle, guests included and craft aside. The reference machine still
+/// plays it, and the reports of the network are written for this many.
 pub const MAX_SHIPS: usize = 64;
-/// The same with guests: every ship travels over the network many times a second.
-pub const MAX_SHARED: usize = 16;
 
 impl Default for Setup {
     fn default() -> Self {
@@ -245,15 +244,6 @@ impl Setup {
         others + 1 + self.guests.len()
     }
 
-    /// How many ships fit in this battle.
-    pub fn most(&self) -> usize {
-        if self.guests.is_empty() {
-            MAX_SHIPS
-        } else {
-            MAX_SHARED
-        }
-    }
-
     /// How many of a class its nation brings.
     pub fn count(&self, class: ShipClass) -> usize {
         self.fleets[class.faction() as usize]
@@ -265,7 +255,7 @@ impl Setup {
 
     /// Adds a ship to the fleet of its nation, or takes one away.
     pub fn change_count(&mut self, class: ShipClass, change: i8) {
-        let full = self.total() >= self.most();
+        let full = self.total() >= MAX_SHIPS;
         let ships = &mut self.fleets[class.faction() as usize].ships;
         if change < 0 {
             if let Some(index) = ships.iter().rposition(|other| *other == class) {
@@ -297,23 +287,9 @@ impl Setup {
         self.fleets[foe as usize].ships = self.peers(foe, &[Branch::Line], 0);
     }
 
-    /// Two factions, four ships each.
-    pub fn apply_fleet_battle(&mut self) {
-        self.clear();
-        let (mine, foe) = (self.nation(0), self.nation(1));
-        let escorts = [Branch::Escort, Branch::Missiles, Branch::Assault];
-        self.fleets[mine as usize].ships = self.peers(mine, &escorts, 0);
-        let line = [
-            Branch::Line,
-            Branch::Escort,
-            Branch::Gunnery,
-            Branch::Missiles,
-        ];
-        self.fleets[foe as usize].ships = self.peers(foe, &line, 0);
-    }
-
-    /// Two whole fleets, with ships of every line around the player's own rank.
-    pub fn apply_armada(&mut self, each: usize) {
+    /// Shares `total` ships equally among our nation and the next ones, `nations` in all, with
+    /// ships of every line around the player's own rank. Whoever is aboard one counts.
+    pub fn apply_even(&mut self, nations: usize, total: usize) {
         const LINES: [Branch; 5] = [
             Branch::Line,
             Branch::Escort,
@@ -322,30 +298,28 @@ impl Setup {
             Branch::Gunnery,
         ];
         self.clear();
-        for shift in 0..2 {
+        let each = (total.min(MAX_SHIPS) / nations).max(1);
+        for shift in 0..nations {
             let nation = self.nation(shift);
-            let ranks: Vec<Vec<ShipClass>> = [0, -1]
-                .map(|below| self.peers(nation, &LINES, below))
-                .into();
-            // Our own ship is one of ours.
-            let others = each - usize::from(shift == 0);
+            let guests = self.guests.iter();
+            let crewed = guests
+                .filter(|guest| usize::from(guest.side.min(2)) == nation as usize)
+                .count()
+                + usize::from(shift == 0);
+            let ranks = [0, -1].map(|below| self.peers(nation, &LINES, below));
             let line = ranks.iter().flatten().copied().cycle();
-            self.fleets[nation as usize].ships = line.take(others).collect();
+            self.fleets[nation as usize].ships = line
+                .skip(crewed)
+                .take(each.saturating_sub(crewed))
+                .collect();
         }
     }
 
-    /// All three factions against each other.
-    pub fn apply_three_way(&mut self) {
-        self.clear();
-        for shift in 0..3 {
-            let nation = self.nation(shift);
-            let lines: &[Branch] = if shift == 0 {
-                &[Branch::Escort, Branch::Gunnery]
-            } else {
-                &[Branch::Line, Branch::Escort, Branch::Missiles]
-            };
-            self.fleets[nation as usize].ships = self.peers(nation, lines, 0);
-        }
+    /// Whether the fleets are still as `apply_even` leaves them.
+    pub fn is_even(&self, nations: usize) -> bool {
+        let mut even = self.clone();
+        even.apply_even(nations, self.total());
+        even.total() == self.total() && even.fleets == self.fleets
     }
 
     fn clear(&mut self) {
@@ -417,14 +391,7 @@ impl Setup {
         if self.sides().len() < 2 {
             return Some("Escolha ao menos uma nave em um lado adversário".into());
         }
-        let most = self.most();
-        (self.total() > most).then(|| {
-            if self.guests.is_empty() {
-                format!("O limite é de {most} naves")
-            } else {
-                format!("Com amigos, o limite é de {most} naves")
-            }
-        })
+        (self.total() > MAX_SHIPS).then(|| format!("O limite é de {MAX_SHIPS} naves"))
     }
 
     pub fn battle(&self, seed: u64) -> Battle {
@@ -677,7 +644,7 @@ mod tests {
     #[test]
     fn leaving_a_campaign_battle_saves_the_ships_that_can_fly() {
         let mut setup = Setup::default();
-        setup.apply_fleet_battle();
+        setup.apply_even(2, 8);
         let mut game = Game::new(setup.battle(4), Mode::Campaign, ShipId(0), false);
         game.battle.ships[0].destroyed = true;
         game.conclude();
@@ -700,7 +667,7 @@ mod tests {
             player: ShipClass::Iapetus,
             ..default()
         };
-        setup.apply_three_way();
+        setup.apply_even(3, 9);
         let battle = setup.battle(1);
         assert_eq!(battle.ships[0].spec.class, ShipClass::Iapetus);
         assert_eq!(battle.ships.len(), setup.total());
@@ -725,7 +692,7 @@ mod tests {
             captain: "Ana".into(),
             ..default()
         };
-        setup.apply_three_way();
+        setup.apply_even(3, 9);
         setup.guests = vec![
             recruit("Beto", ShipClass::Sif, 0),
             recruit("Caio", ShipClass::Atlantic, 2),
@@ -860,7 +827,7 @@ mod tests {
     #[test]
     fn factions_can_share_a_side() {
         let mut setup = Setup::default();
-        setup.apply_three_way();
+        setup.apply_even(3, 9);
         setup.fleets[1].side = 0;
         let battle = setup.battle(1);
         assert_eq!(battle.ships.iter().filter(|s| s.team == 0).count(), 6);
@@ -880,8 +847,7 @@ mod tests {
         assert!(setup.problem().is_none());
         setup.fleets[1].ships = vec![ShipClass::Akna; MAX_SHIPS];
         assert!(setup.problem().is_some());
-        // Alone, whole fleets fit. With friends they would not fit through the network.
-        setup.apply_armada(MAX_SHIPS / 2);
+        setup.apply_even(2, MAX_SHIPS);
         assert_eq!(setup.total(), MAX_SHIPS);
         assert!(setup.problem().is_none());
         let battle = setup.battle(1);
@@ -898,8 +864,55 @@ mod tests {
                 assert_ne!(ship.name, other.name);
             }
         }
-        let mut shared = setup.clone();
-        shared.guests = vec![recruit("Beto", ShipClass::Sif, 0)];
-        assert!(shared.problem().is_some());
+        // One more person would be one ship too many, until the fleets make room.
+        setup.guests = vec![recruit("Beto", ShipClass::Sif, 0)];
+        assert!(setup.problem().is_some());
+        setup.apply_even(2, MAX_SHIPS);
+        assert_eq!(setup.total(), MAX_SHIPS);
+        assert!(setup.problem().is_none());
+    }
+
+    #[test]
+    fn a_total_is_shared_equally_among_the_nations() {
+        let friends = [
+            vec![],
+            vec![recruit("Beto", ShipClass::Sif, 0)],
+            vec![
+                recruit("Beto", ShipClass::Sif, 2),
+                recruit("Caio", ShipClass::Atlantic, 1),
+                recruit("Duda", ShipClass::Themis, 1),
+            ],
+        ];
+        for guests in friends {
+            for (nations, total) in [(2, 8), (2, 32), (2, 64), (3, 9), (3, 30), (3, 63)] {
+                let mut setup = Setup {
+                    player: ShipClass::Iapetus,
+                    guests: guests.clone(),
+                    ..default()
+                };
+                setup.apply_even(nations, total);
+                let battle = setup.battle(1);
+                let mut sides = [0; 3];
+                for ship in &battle.ships {
+                    sides[usize::from(ship.team)] += 1;
+                }
+                let strays = setup.total() - total;
+                let full = sides.iter().filter(|side| **side == total / nations);
+                assert_eq!(full.count(), nations, "{nations} of {total}: {sides:?}");
+                // Only somebody on a side that is not fighting makes it larger.
+                assert_eq!(strays, sides.iter().sum::<usize>() - total);
+                assert!(strays <= if nations == 3 { 0 } else { 2 });
+                assert!(setup.is_even(nations) || strays > 0);
+            }
+        }
+    }
+
+    #[test]
+    fn a_fleet_changed_by_hand_is_no_longer_even() {
+        let mut setup = Setup::default();
+        setup.apply_even(3, 18);
+        assert!(setup.is_even(3) && !setup.is_even(2));
+        setup.change_count(ShipClass::Akna, 1);
+        assert!(!setup.is_even(3));
     }
 }

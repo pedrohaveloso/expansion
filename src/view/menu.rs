@@ -2,7 +2,7 @@
 
 use super::camera::MainCamera;
 use super::campaign::Journey;
-use super::game::{Mode, Plan, Screen, Setup, launch};
+use super::game::{MAX_SHIPS, Mode, Plan, Screen, Setup, launch};
 use super::glyphs::{self, Glyph};
 use super::lessons::LESSONS;
 use super::munitions::{self, Bench, spawn_opener};
@@ -32,19 +32,15 @@ enum Choice {
     Skill(u8),
     Place(Place),
     Distance(u8),
-    Preset(Preset),
+    Duel,
+    /// Fleets of equal size: this many nations, and this many ships in all.
+    Even(usize, usize),
     Rocks(u8),
     Operation(usize),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Preset {
-    Duel,
-    Fleets,
-    ThreeWay,
-    /// Two fleets of this many.
-    Armada(usize),
-}
+/// Totals offered for two and for three nations. The first one is where each mode starts.
+const TOTALS: [(usize, [usize; 5]); 2] = [(2, [8, 16, 32, 48, 64]), (3, [9, 18, 30, 48, 63])];
 
 const SKILLS: [(&str, f64); 3] = [("Recruta", 0.2), ("Regular", 0.5), ("Veterano", 0.9)];
 const DISTANCES: [(&str, f64); 3] = [("Curta", 7_000.0), ("Média", 16_000.0), ("Longa", 28_000.0)];
@@ -156,7 +152,9 @@ fn is_chosen(setup: &Setup, choice: Choice) -> bool {
         Choice::Place(place) => setup.place == place,
         Choice::Distance(step) => near(setup.distance, DISTANCES[usize::from(step)].1),
         Choice::Rocks(step) => setup.rocks == ROCKS[usize::from(step)].1,
-        Choice::Operation(_) | Choice::Preset(_) => false,
+        Choice::Even(nations, total) => setup.is_even(nations) && setup.total() == total,
+        Choice::Duel => setup.is_even(2) && setup.total() == 2,
+        Choice::Operation(_) => false,
     }
 }
 
@@ -167,10 +165,8 @@ fn apply(setup: &mut Setup, choice: Choice) {
         Choice::Distance(step) => setup.distance = DISTANCES[usize::from(step)].1,
         Choice::Rocks(step) => setup.rocks = ROCKS[usize::from(step)].1,
         Choice::Operation(_) => {}
-        Choice::Preset(Preset::Duel) => setup.apply_duel(),
-        Choice::Preset(Preset::Fleets) => setup.apply_fleet_battle(),
-        Choice::Preset(Preset::ThreeWay) => setup.apply_three_way(),
-        Choice::Preset(Preset::Armada(each)) => setup.apply_armada(each),
+        Choice::Duel => setup.apply_duel(),
+        Choice::Even(nations, total) => setup.apply_even(nations, total),
     }
 }
 
@@ -780,24 +776,74 @@ fn spawn_training(page: &mut ChildSpawnerCommands, f: &Style, records: &Records)
     });
 }
 
+/// Ways to fill the fleets, and for the even ones how many ships there are in all.
+fn spawn_modes(line: &mut ChildSpawnerCommands, f: &Style, setup: &Setup) {
+    let node = |side: f32| Node {
+        height: px(42),
+        padding: UiRect::horizontal(px(side)),
+        ..default()
+    };
+    let duel = is_chosen(setup, Choice::Duel);
+    line.spawn(option(Choice::Duel, duel, node(18.0)))
+        .with_child(f.bold("Duelo", 19.0, f.ink(tone_of(duel))));
+    let current = TOTALS
+        .into_iter()
+        .find(|(nations, _)| !duel && setup.is_even(*nations));
+    for ((nations, totals), label) in TOTALS.into_iter().zip(["Esquadras", "Três nações"]) {
+        let chosen = current.is_some_and(|(even, _)| even == nations);
+        // Going from one to the other keeps the size of the battle.
+        let total = setup.total().max(totals[0]) / nations * nations;
+        line.spawn(option(Choice::Even(nations, total), chosen, node(18.0)))
+            .with_child(f.bold(label, 19.0, f.ink(tone_of(chosen))));
+    }
+    let Some((nations, totals)) = current else {
+        return;
+    };
+    let total = setup.total();
+    // One against one is a duel.
+    let least = if nations == 2 { 4 } else { nations };
+    line.spawn((
+        Node {
+            margin: UiRect::left(px(22)),
+            ..default()
+        },
+        children![f.text("Naves no total", 17.0, f.livery.soft)],
+    ));
+    let most = MAX_SHIPS / nations * nations;
+    line.spawn(row(0.0)).with_children(|line| {
+        let step = |glyph: Glyph, next: usize| {
+            (
+                option(Choice::Even(nations, next), false, node(13.0)),
+                children![f.glyph(glyph, 14.0, f.livery.pale)],
+            )
+        };
+        line.spawn(step(Glyph::Minus, total.saturating_sub(nations).max(least)));
+        line.spawn(Node {
+            width: px(48),
+            justify_content: JustifyContent::Center,
+            ..default()
+        })
+        .with_child(f.bold(&total.to_string(), 24.0, f.livery.pale));
+        line.spawn(step(Glyph::Plus, (total + nations).min(most)));
+    });
+    line.spawn(Node {
+        margin: UiRect::left(px(8)),
+        ..row(2.0)
+    })
+    .with_children(|line| {
+        for size in totals {
+            let choice = Choice::Even(nations, size);
+            let chosen = is_chosen(setup, choice);
+            line.spawn(option(choice, chosen, node(13.0)))
+                .with_child(f.bold(&size.to_string(), 19.0, f.ink(tone_of(chosen))));
+        }
+    });
+}
+
 fn spawn_custom(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, rolled: &Rolled) {
     page_title(page, f, "Batalha personalizada");
     page.spawn(row(6.0)).with_children(|line| {
-        for (label, choice) in [
-            ("Duelo", Preset::Duel),
-            ("Esquadras", Preset::Fleets),
-            ("Três nações", Preset::ThreeWay),
-            ("16 contra 16", Preset::Armada(16)),
-            ("32 contra 32", Preset::Armada(32)),
-        ] {
-            let node = Node {
-                height: px(42),
-                padding: UiRect::horizontal(px(18)),
-                ..default()
-            };
-            line.spawn(option(Choice::Preset(choice), false, node))
-                .with_child(f.bold(label, 19.0, f.livery.pale));
-        }
+        spawn_modes(line, f, setup);
     });
     muster::spawn(page, f, setup, rolled);
     place_group(page, f, setup, Places::Row);
@@ -810,11 +856,12 @@ fn spawn_custom(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, rolle
     });
     spawn_foot(page, |line| {
         let ready = setup.problem().map_or(Ok(()), Err);
-        let count = ready.is_ok();
+        // The even fleets already have their total at the top of the page.
+        let by_hand = ready.is_ok() && !TOTALS.iter().any(|(nations, _)| setup.is_even(*nations));
         start_button(line, f, "Iniciar batalha", Mode::Custom, ready);
-        if count {
+        if by_hand {
             line.spawn(f.bold(
-                &format!("{}/{} naves", setup.total(), setup.most()),
+                &format!("{}/{} naves", setup.total(), MAX_SHIPS),
                 20.0,
                 f.livery.soft,
             ));

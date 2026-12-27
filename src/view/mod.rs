@@ -145,10 +145,10 @@ pub fn run(options: Options) -> AppExit {
     };
     match options.preset {
         0 => setup.apply_duel(),
-        1 => setup.apply_fleet_battle(),
-        2 => setup.apply_three_way(),
-        3 => setup.apply_armada(16),
-        _ => setup.apply_armada(32),
+        1 => setup.apply_even(2, 8),
+        2 => setup.apply_even(3, 9),
+        3 => setup.apply_even(2, 32),
+        _ => setup.apply_even(2, 64),
     }
     if let Some(distance) = options.distance {
         setup.distance = distance;

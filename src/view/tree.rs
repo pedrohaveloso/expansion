@@ -1,7 +1,7 @@
 //! The technology trees, one board of ships and eras for each nation. One page serves both to
 //! research ships and to pick one for a battle. What stands where is decided in `lineage`.
 
-use super::game::{Mode, Setup};
+use super::game::{MAX_SHIPS, Mode, Setup};
 use super::glyphs::{Glyph, of_branch};
 use super::menu::{CONTENT, PLATE_WIDTH, Page, page_title_to, sheet_node};
 use super::munitions::{Bench, spawn_opener};
@@ -832,10 +832,9 @@ fn spawn_counter(line: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, clas
         children![f.title(&setup.count(class).to_string(), 40.0, TEXT)],
     ));
     line.spawn(button(Tone::Primary, Glyph::Plus, 1));
-    let most = setup.most();
-    let full = setup.total() >= most;
+    let full = setup.total() >= MAX_SHIPS;
     line.spawn(f.bold(
-        &format!("{}/{most} na batalha", setup.total()),
+        &format!("{}/{MAX_SHIPS} na batalha", setup.total()),
         20.0,
         if full { BAD } else { TEXT },
     ));

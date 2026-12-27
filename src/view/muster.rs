@@ -350,7 +350,7 @@ mod tests {
             player: ShipClass::Atlantic,
             ..default()
         };
-        setup.apply_armada(32);
+        setup.apply_even(2, 64);
         for faction in Faction::ALL {
             let lines = lines(&setup, faction);
             let total: usize = lines.iter().map(|(_, count)| count).sum();
