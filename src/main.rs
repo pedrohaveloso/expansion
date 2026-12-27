@@ -1,5 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+use expansion::view::reel::Reel;
 use expansion::view::{Options, run};
 use mimalloc::MiMalloc;
 
@@ -28,6 +29,17 @@ fn parse(mut args: impl Iterator<Item = String>) -> Options {
             "--board" => options.board = true,
             "--host" => options.host = true,
             "--guests" => options.guests = number(),
+            "--seed" => options.seed = Some(number() as u64),
+            "--film" => {
+                let folder = args.next().unwrap_or_else(|| "film".into());
+                let mut second = || args.next().and_then(|value| value.parse().ok());
+                let (from, to) = (second().unwrap_or(0.0), second().unwrap_or(3.0));
+                options.film = Some(Reel {
+                    folder: folder.into(),
+                    from,
+                    to,
+                });
+            }
             "--meter" => options.meter = true,
             "--join" => options.join = args.next(),
             "--doom" => options.doom = Some(number() as f64),

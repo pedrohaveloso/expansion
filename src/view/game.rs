@@ -44,6 +44,8 @@ pub struct Plan {
     /// As it was before this battle: its ships carry their history into it.
     pub campaign: Option<Campaign>,
     pub seed: u64,
+    /// Seed asked for on the command line, instead of a new one for each battle.
+    pub fixed: Option<u64>,
 }
 
 impl Plan {
@@ -53,6 +55,7 @@ impl Plan {
             setup: setup.clone(),
             campaign: None,
             seed: 1,
+            fixed: None,
         }
     }
 
@@ -148,7 +151,7 @@ pub fn launch(
         .duration_since(UNIX_EPOCH)
         .map_or(1, |now| now.as_nanos() as u64);
     let plan = Plan {
-        seed,
+        seed: plan.fixed.unwrap_or(seed),
         ..plan.clone()
     };
     let (battle, _) = plan.battle();

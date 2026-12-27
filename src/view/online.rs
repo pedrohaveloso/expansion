@@ -748,6 +748,7 @@ impl Visit {
             setup: start.setup,
             campaign: start.campaign,
             seed: start.seed,
+            fixed: None,
         };
         let (mut battle, _) = plan.battle();
         battle.rocks = start.rocks;

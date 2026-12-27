@@ -28,6 +28,7 @@ mod portraits;
 mod radar;
 mod reach;
 mod records;
+pub mod reel;
 mod rocks;
 mod ruins;
 mod session;
@@ -107,6 +108,10 @@ pub struct Options {
     pub join: Option<String>,
     /// Write performance readings to the log every second.
     pub meter: bool,
+    /// Save every frame of a stretch of the battle, then quit.
+    pub film: Option<reel::Reel>,
+    /// Makes a battle happen the same way every time.
+    pub seed: Option<u64>,
 }
 
 impl Options {
@@ -157,6 +162,9 @@ pub fn run(options: Options) -> AppExit {
     setup.place = places[options.place % places.len()];
     let faction = spec(setup.player).faction;
     let mut app = App::new();
+    if options.film.is_some() {
+        app.add_plugins(reel::ReelPlugin);
+    }
     if options.meter {
         app.add_plugins(meter::MeterPlugin);
     }

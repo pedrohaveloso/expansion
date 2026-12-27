@@ -1091,11 +1091,16 @@ fn start_keys(
     mut page: ResMut<Page>,
     mut auto: ResMut<AutoStart>,
     online: Res<Online>,
+    options: Res<super::Options>,
     progress: Res<Progress>,
     next: ResMut<NextState<Screen>>,
 ) {
     if let Some(mode) = auto.0.take() {
-        launch(commands, &Plan::new(mode, &setup), true, next);
+        let plan = Plan {
+            fixed: options.seed,
+            ..Plan::new(mode, &setup)
+        };
+        launch(commands, &plan, true, next);
         return;
     }
     if online.is_typing() {
