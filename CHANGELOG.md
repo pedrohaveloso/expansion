@@ -50,6 +50,7 @@ O que muda para quem joga, da versão mais nova para a mais antiga.
 - Uma partida online rende no máximo 10.000 pontos de pesquisa para quem entrou na sala de outra pessoa.
 - Quem se conecta a uma sala e não entra na partida, ou para de responder, perde o lugar em alguns segundos.
 - Dados inválidos vindos de outro computador não derrubam mais o jogo.
+- Quando o anfitrião fecha a sala ou dispensa alguém, o jogo dessa pessoa avisa na hora, em vez de tentar entrar de novo.
 
 ## 0.3.1 (2026-12-26)
 

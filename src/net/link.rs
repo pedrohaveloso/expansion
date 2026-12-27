@@ -468,8 +468,11 @@ async fn converse(
         () = watch_quality(id, &connection, notices) => {}
         _ = connection.closed() => {}
     }
-    // Whatever broke, there is no going on with half a connection.
-    connection.close(BYE.into(), b"bye");
+    // Whatever broke, there is no going on with half a connection. If the other side closed
+    // it, closing again would erase the reason it gave.
+    if connection.close_reason().is_none() {
+        connection.close(BYE.into(), b"bye");
+    }
 }
 
 async fn write_steady(mut writer: SendStream, mut queue: mpsc::Receiver<Vec<u8>>) {

@@ -1744,7 +1744,7 @@ mod tests {
             guest
         };
 
-        let _outdated = hello(PROTOCOL - 1);
+        let outdated = hello(PROTOCOL - 1);
         serve(&mut room, |room| !room.strangers.is_empty());
         room.dismiss_strangers(Instant::now());
         assert_eq!(room.strangers.len(), 1, "dismissed too soon");
@@ -1762,7 +1762,17 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
 
-        // The only place is free again.
+        // Knowing why, whoever was dismissed doesn't come back for the only place.
+        let start = Instant::now();
+        let mut dismissed = false;
+        while !dismissed {
+            assert!(start.elapsed() < Duration::from_secs(20), "never told");
+            for notice in outdated.notices() {
+                assert!(!matches!(notice, Notice::Retrying), "insisted");
+                dismissed |= matches!(notice, Notice::Failed(Trouble::HostGone));
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
         let _friend = hello(PROTOCOL);
         serve(&mut room, |room| !room.people.is_empty());
         room.dismiss_strangers(Instant::now() + IDLE);
