@@ -447,6 +447,60 @@ impl Builder {
         }
     }
 
+    /// Adds another mesh, moved into place.
+    pub fn append(&mut self, other: &Self, seat: Transform) {
+        let (first, place) = (self.positions.len() as u32, seat.compute_affine());
+        let turned = |v: Vec3| place.transform_vector3(v).normalize_or_zero();
+        self.positions
+            .extend(other.positions.iter().map(|p| place.transform_point3(*p)));
+        self.normals
+            .extend(other.normals.iter().map(|n| turned(*n)));
+        self.tangents
+            .extend(other.tangents.iter().map(|t| turned(t.xyz()).extend(t.w)));
+        self.uvs.extend(&other.uvs);
+        self.colors.extend(&other.colors);
+        self.indices
+            .extend(other.indices.iter().map(|index| first + index));
+    }
+
+    /// Copy without details smaller than `cell`: vertices that share a cell meet at their
+    /// middle, and faces left with no area go away. What remains keeps its shading and texture.
+    pub fn simplified(&self, cell: f32) -> Self {
+        use std::collections::{HashMap, HashSet};
+        let key = |index: u32| (self.positions[index as usize] / cell).floor().as_ivec3();
+        let mut points: HashMap<IVec3, (Vec3, f32)> = HashMap::new();
+        for (index, position) in self.positions.iter().enumerate() {
+            let point = points.entry(key(index as u32)).or_default();
+            *point = (point.0 + *position, point.1 + 1.0);
+        }
+        let mut simple = Self::new();
+        let mut known: HashSet<[[i32; 3]; 3]> = HashSet::new();
+        let mut moved: HashMap<u32, u32> = HashMap::new();
+        for face in self.indices.as_chunks::<3>().0 {
+            let mut keys = face.map(|index| key(index).to_array());
+            if keys[0] == keys[1] || keys[1] == keys[2] || keys[2] == keys[0] {
+                continue;
+            }
+            // Starting from the same corner, equal faces that look the same way are equal.
+            let start = (0..3).min_by_key(|at| keys[*at]).unwrap_or(0);
+            keys.rotate_left(start);
+            if !known.insert(keys) {
+                continue;
+            }
+            for index in face {
+                let place = *moved.entry(*index).or_insert_with(|| {
+                    let (sum, count) = points[&key(*index)];
+                    simple.push_corner(Corner {
+                        position: sum / count,
+                        ..self.corner(*index)
+                    })
+                });
+                simple.indices.push(place);
+            }
+        }
+        simple
+    }
+
     pub fn triangles(&self) -> usize {
         self.indices.len() / 3
     }

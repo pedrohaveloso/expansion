@@ -26,8 +26,47 @@ pub struct ClassMeshes {
     pub nozzles: Vec<(Vec3, f32)>,
     pub surface: Arc<Bvh>,
     radiators: Vec<(usize, Handle<Mesh>)>,
-    /// The whole ship in a couple of thousand triangles, for when it is far away.
+    middle: Parts,
     distant: Handle<Mesh>,
+}
+
+/// A finished model, packed the way the graphics card wants it.
+struct Hull {
+    sections: [[Option<Mesh>; 3]; 3],
+    radiators: Vec<(usize, Mesh)>,
+    /// Guns at rest and everything smaller than a pixel left out, for a ship that covers a
+    /// small part of the screen.
+    middle: [Option<Mesh>; 3],
+    /// The whole ship in a few thousand triangles, for when it is far away.
+    distant: Mesh,
+    flags: Vec<(Transform, Vec2)>,
+    nozzles: Vec<(Vec3, f32)>,
+    surface: Arc<Bvh>,
+}
+
+impl Hull {
+    fn build(class: ShipClass) -> Self {
+        let (ship, model) = (spec(class), hulls::model(class));
+        let radiators = ship.modules_of(ModuleKind::Radiator).map(|index| {
+            let half = ship.modules[index].shape.half.as_vec3();
+            (index, hulls::radiator(half).into_mesh())
+        });
+        Self {
+            radiators: radiators.collect(),
+            middle: middle(ship, &model),
+            distant: distant(ship, &model).into_mesh(),
+            flags: model.flags.iter().map(|f| (f.transform, f.size)).collect(),
+            nozzles: model.nozzles,
+            surface: model.surface,
+            sections: model
+                .sections
+                .map(|section| Skin::ALL.map(|skin| pack(section.mesh(skin).clone()))),
+        }
+    }
+}
+
+fn pack(mesh: Builder) -> Option<Mesh> {
+    (!mesh.is_empty()).then(|| mesh.into_mesh())
 }
 
 /// Meshes of one section, by skin.
@@ -36,7 +75,7 @@ pub type Parts = [Option<Handle<Mesh>>; 3];
 #[derive(Resource)]
 pub struct Shipyard {
     /// Finished models, in main memory.
-    models: HashMap<ShipClass, ShipModel>,
+    models: HashMap<ShipClass, Hull>,
     /// The ones on the graphics card, which could not hold them all.
     pub classes: HashMap<ShipClass, ClassMeshes>,
     /// In the order of `ALL` of each kind; the mines come after the missiles.
@@ -66,16 +105,24 @@ impl Shipyard {
     }
 }
 
-/// A ship on screen. It holds the detailed model, `ShipView`, and the rough one, `Distant`.
+/// One of the bodies of a ship on screen. Each stands on its own instead of hanging from a
+/// common parent, so whatever is hidden costs nothing to move.
 #[derive(Component)]
-struct ShipRoot(ShipId);
+struct Body(ShipId, Role);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Role {
+    /// The model up close, `ShipView`.
+    Whole,
+    Middle,
+    Distant,
+    /// Radiators, flags and flames, which go with the first two.
+    Trim,
+}
 
 /// The model up close, with everything that hangs from it.
 #[derive(Component)]
 pub struct ShipView(pub ShipId);
-
-#[derive(Component)]
-struct Distant(ShipId);
 
 #[derive(Component)]
 struct PdcView {
@@ -133,9 +180,56 @@ pub struct Whole(pub ShipId);
 #[derive(Component)]
 struct Lit(ShipId);
 
-/// Ships too small on screen for anybody to see their turrets turn.
+/// How much of a ship can be told apart from where the camera is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Detail {
+    #[default]
+    Near,
+    Middle,
+    Far,
+}
+
+impl Detail {
+    /// From the share of the height of the screen the ship takes up. It has to grow a little
+    /// past the limit to come back, or a ship right on it would flicker.
+    fn choose(share: f32, now: Self) -> Self {
+        /// Below this, turrets are a few pixels wide.
+        const MIDDLE: f32 = 0.15;
+        const FAR: f32 = 0.065;
+        const SLACK: f32 = 1.08;
+        let (middle, far) = match now {
+            Self::Near => (MIDDLE, FAR),
+            Self::Middle => (MIDDLE * SLACK, FAR),
+            Self::Far => (MIDDLE * SLACK, FAR * SLACK),
+        };
+        if share < far {
+            Self::Far
+        } else if share < middle {
+            Self::Middle
+        } else {
+            Self::Near
+        }
+    }
+
+    fn shows(self, role: Role) -> bool {
+        match role {
+            Role::Whole => self == Self::Near,
+            Role::Middle => self == Self::Middle,
+            Role::Distant => self == Self::Far,
+            Role::Trim => self != Self::Far,
+        }
+    }
+}
+
+/// By number of ship.
 #[derive(Resource, Default)]
-struct Remote(HashSet<ShipId>);
+struct Details(Vec<Detail>);
+
+impl Details {
+    fn of(&self, ship: ShipId) -> Detail {
+        self.0.get(ship.0).copied().unwrap_or_default()
+    }
+}
 
 /// Damage marks per ship, oldest first.
 #[derive(Resource, Default)]
@@ -147,7 +241,7 @@ impl Plugin for ShipsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Wrecks>()
             .init_resource::<Scars>()
-            .init_resource::<Remote>()
+            .init_resource::<Details>()
             .add_systems(Startup, build_shipyard)
             .add_systems(
                 Update,
@@ -161,8 +255,8 @@ impl Plugin for ShipsPlugin {
                 Update,
                 (
                     spawn_ships,
-                    move_ships,
                     choose_detail,
+                    move_ships,
                     (
                         aim_turrets,
                         update_radiators,
@@ -193,7 +287,7 @@ const KEPT: usize = 14;
 #[derive(Resource)]
 struct Slipway {
     orders: Sender<ShipClass>,
-    finished: Mutex<Receiver<(ShipClass, ShipModel)>>,
+    finished: Mutex<Receiver<(ShipClass, Hull)>>,
     ordered: HashSet<ShipClass>,
 }
 
@@ -213,7 +307,7 @@ impl Slipway {
                         // The game was closed.
                         return;
                     };
-                    if sender.send((class, hulls::model(class))).is_err() {
+                    if sender.send((class, Hull::build(class))).is_err() {
                         return;
                     }
                 }
@@ -331,7 +425,7 @@ fn launch_hulls(
         .filter(|class| !classes.contains_key(class))
         .find_map(|class| Some((class, models.get(&class)?)));
     if let Some((class, model)) = next {
-        classes.insert(class, load(&mut meshes, class, model));
+        classes.insert(class, load(&mut meshes, model));
     }
 }
 
@@ -351,25 +445,68 @@ fn distant(ship: &ShipSpec, model: &ShipModel) -> Builder {
     rough
 }
 
-fn load(meshes: &mut Assets<Mesh>, class: ShipClass, model: &ShipModel) -> ClassMeshes {
-    let ship = spec(class);
-    let radiators = ship
-        .modules_of(ModuleKind::Radiator)
-        .map(|index| {
-            let half = ship.modules[index].shape.half.as_vec3();
-            (index, meshes.add(hulls::radiator(half).into_mesh()))
-        })
-        .collect();
+/// Every gun of a ship that turns, at rest.
+fn guns_at_rest(ship: &ShipSpec) -> Vec<(Transform, Arc<Section>)> {
+    let mut guns = Vec::new();
+    // One model serves every mount: its shading takes a moment to work out.
+    let cannon = Arc::new(arsenal::cannon(ship.arms.cannon));
+    for mount in &ship.pdcs {
+        let (seat, axis) = (mount.position.as_vec3(), mount.axis.as_vec3());
+        guns.push((turret_transform(seat, axis, axis), cannon.clone()));
+    }
+    if let Some(special) = ship.arms.special {
+        let model = Arc::new(arsenal::special(special));
+        for mount in &ship.specials {
+            let seat = special_transform(mount, special, mount.axis.as_vec3());
+            guns.push((seat, model.clone()));
+        }
+    }
+    let rail = Arc::new(arsenal::rail(ship.arms.rail));
+    for mount in ship.railguns.iter().filter(|mount| mount.is_turret()) {
+        let side = Vec3::Y * mount.position.y.signum() as f32;
+        let seat = turret_transform(mount.position.as_vec3(), side, Vec3::NEG_Z)
+            .with_scale(Vec3::splat(mount.scale as f32));
+        guns.push((seat, rail.clone()));
+    }
+    guns
+}
+
+/// Copy of a ship without what is smaller than a pixel when it covers `Detail::MIDDLE` of the
+/// screen. Its guns are part of the hull.
+fn middle(ship: &ShipSpec, model: &ShipModel) -> [Option<Mesh>; 3] {
+    let guns = guns_at_rest(ship);
+    Skin::ALL.map(|skin| {
+        let mut whole = Builder::new();
+        for section in &model.sections {
+            whole.append(section.mesh(skin), Transform::IDENTITY);
+        }
+        for (seat, gun) in &guns {
+            whole.append(gun.mesh(skin), *seat);
+        }
+        pack(whole.simplified(ship.length as f32 / 160.0))
+    })
+}
+
+fn load(meshes: &mut Assets<Mesh>, hull: &Hull) -> ClassMeshes {
+    let mut add = |mesh: &Mesh| meshes.add(mesh.clone());
     ClassMeshes {
-        sections: model
+        sections: hull
             .sections
             .each_ref()
-            .map(|section| upload(meshes, section)),
-        flags: model.flags.iter().map(|f| (f.transform, f.size)).collect(),
-        nozzles: model.nozzles.clone(),
-        surface: model.surface.clone(),
-        radiators,
-        distant: meshes.add(distant(ship, model).into_mesh()),
+            .map(|section| section.each_ref().map(|mesh| mesh.as_ref().map(&mut add))),
+        flags: hull.flags.clone(),
+        nozzles: hull.nozzles.clone(),
+        surface: hull.surface.clone(),
+        radiators: hull
+            .radiators
+            .iter()
+            .map(|(index, mesh)| (*index, add(mesh)))
+            .collect(),
+        middle: hull
+            .middle
+            .each_ref()
+            .map(|mesh| mesh.as_ref().map(&mut add)),
+        distant: add(&hull.distant),
     }
 }
 
@@ -556,28 +693,33 @@ fn spawn_ships(
         let faction = ship.spec.faction;
         let index = faction_index(faction);
         let skins = skins(&palette, faction);
-        let whole = commands
-            .spawn((
-                ShipRoot(id),
+        let body = |role: Role| {
+            (
+                Body(id, role),
                 game.ship_transform(ship),
-                Visibility::default(),
-                DespawnOnExit(Screen::Battle),
-            ))
-            .with_child((
-                Distant(id),
-                Mesh3d(entry.distant.clone()),
-                MeshMaterial3d(skins[0].clone()),
                 Visibility::Hidden,
-                NotShadowCaster,
-            ))
-            .id();
+                DespawnOnExit(Screen::Battle),
+            )
+        };
+        commands.spawn((
+            body(Role::Distant),
+            Mesh3d(entry.distant.clone()),
+            MeshMaterial3d(skins[0].clone()),
+            NotShadowCaster,
+        ));
+        commands.spawn(body(Role::Middle)).with_children(|root| {
+            let [shell, machinery, lamps] = &entry.middle;
+            spawn_parts(root, &[shell.clone(), machinery.clone(), None], &skins);
+            if let Some(mesh) = lamps {
+                root.spawn((
+                    Lit(id),
+                    Mesh3d(mesh.clone()),
+                    MeshMaterial3d(skins[2].clone()),
+                ));
+            }
+        });
         commands
-            .spawn((
-                ShipView(id),
-                Transform::default(),
-                Visibility::default(),
-                ChildOf(whole),
-            ))
+            .spawn((ShipView(id), body(Role::Whole)))
             .with_children(|root| {
                 for section in &entry.sections {
                     root.spawn((Whole(id), Transform::default(), Visibility::default()))
@@ -592,15 +734,6 @@ fn spawn_ships(
                                 ));
                             }
                         });
-                }
-                for (transform, size) in &entry.flags {
-                    root.spawn((
-                        Whole(id),
-                        Mesh3d(yard.flag.clone()),
-                        MeshMaterial3d(palette.flag_materials[index].clone()),
-                        transform.with_scale(size.extend(1.0)),
-                        NotShadowCaster,
-                    ));
                 }
                 for (gun, mount) in ship.spec.pdcs.iter().enumerate() {
                     root.spawn((
@@ -637,118 +770,116 @@ fn spawn_ships(
                         spawn_parts(head, &yard.rails[ship.spec.arms.rail as usize], &skins);
                     });
                 }
-                for (module, mesh) in &entry.radiators {
-                    let cold = materials.get(&palette.radiator).cloned();
-                    let material = materials.add(cold.unwrap_or_default());
-                    root.spawn((
-                        RadiatorView {
-                            ship: id,
-                            module: *module,
-                            material: material.clone(),
-                        },
-                        Mesh3d(mesh.clone()),
-                        MeshMaterial3d(material),
-                        Transform::default(),
-                    ));
-                }
-                let color = match faction {
-                    Faction::Earth => LinearRgba::rgb(0.22, 0.50, 1.0),
-                    Faction::Venus => LinearRgba::rgb(0.75, 0.34, 1.0),
-                    Faction::Saturn => LinearRgba::rgb(0.18, 0.85, 0.80),
-                };
-                let mut stern = Vec3::ZERO;
-                for (nozzle, (exit, _)) in entry.nozzles.iter().enumerate() {
-                    stern += *exit / entry.nozzles.len() as f32;
-                    let material = glows.add(GlowMaterial::new(Effect::Plume, color, 0.0));
-                    root.spawn((
-                        PlumeView {
-                            ship: id,
-                            nozzle,
-                            material: material.clone(),
-                        },
-                        Mesh3d(yard.plume.clone()),
-                        MeshMaterial3d(material),
-                        Transform::from_translation(*exit),
-                        Visibility::Hidden,
-                        NotShadowCaster,
-                        NotShadowReceiver,
-                    ));
-                }
-                root.spawn((
-                    DriveLight(id),
-                    PointLight {
-                        color: Color::srgb(0.7, 0.84, 1.0),
-                        intensity: 0.0,
-                        range: ship.spec.length as f32 * 2.0,
-                        ..default()
-                    },
-                    Transform::from_translation(stern + Vec3::Z * ship.spec.length as f32 * 0.12),
-                ));
             });
+        commands.spawn(body(Role::Trim)).with_children(|root| {
+            for (transform, size) in &entry.flags {
+                root.spawn((
+                    Whole(id),
+                    Mesh3d(yard.flag.clone()),
+                    MeshMaterial3d(palette.flag_materials[index].clone()),
+                    transform.with_scale(size.extend(1.0)),
+                    NotShadowCaster,
+                ));
+            }
+            for (module, mesh) in &entry.radiators {
+                let cold = materials.get(&palette.radiator).cloned();
+                let material = materials.add(cold.unwrap_or_default());
+                root.spawn((
+                    RadiatorView {
+                        ship: id,
+                        module: *module,
+                        material: material.clone(),
+                    },
+                    Mesh3d(mesh.clone()),
+                    MeshMaterial3d(material),
+                    Transform::default(),
+                ));
+            }
+            let color = match faction {
+                Faction::Earth => LinearRgba::rgb(0.22, 0.50, 1.0),
+                Faction::Venus => LinearRgba::rgb(0.75, 0.34, 1.0),
+                Faction::Saturn => LinearRgba::rgb(0.18, 0.85, 0.80),
+            };
+            let mut stern = Vec3::ZERO;
+            for (nozzle, (exit, _)) in entry.nozzles.iter().enumerate() {
+                stern += *exit / entry.nozzles.len() as f32;
+                let material = glows.add(GlowMaterial::new(Effect::Plume, color, 0.0));
+                root.spawn((
+                    PlumeView {
+                        ship: id,
+                        nozzle,
+                        material: material.clone(),
+                    },
+                    Mesh3d(yard.plume.clone()),
+                    MeshMaterial3d(material),
+                    Transform::from_translation(*exit),
+                    Visibility::Hidden,
+                    NotShadowCaster,
+                    NotShadowReceiver,
+                ));
+            }
+            root.spawn((
+                DriveLight(id),
+                PointLight {
+                    color: Color::srgb(0.7, 0.84, 1.0),
+                    intensity: 0.0,
+                    range: ship.spec.length as f32 * 2.0,
+                    ..default()
+                },
+                Transform::from_translation(stern + Vec3::Z * ship.spec.length as f32 * 0.12),
+            ));
+        });
     }
 }
 
+/// Puts in place the bodies of each ship that show, and leaves the others alone.
 fn move_ships(
     game: Res<Game>,
     wrecks: Res<Wrecks>,
-    mut views: Query<(&ShipRoot, &mut Transform, &mut Visibility)>,
+    details: Res<Details>,
+    mut bodies: Query<(&Body, &mut Transform, &mut Visibility)>,
 ) {
-    for (view, mut transform, mut visibility) in &mut views {
-        let ship = game.battle.ship(view.0);
-        let gone = !ship.is_present() || wrecks.0.get(&view.0).is_some_and(|age| *age > 75.0);
-        visibility.set_if_neq(if gone {
-            Visibility::Hidden
-        } else {
-            Visibility::Inherited
-        });
+    for (Body(id, role), mut transform, mut visibility) in &mut bodies {
+        let ship = game.battle.ship(*id);
+        let gone = !ship.is_present() || wrecks.0.get(id).is_some_and(|age| *age > 75.0);
+        if gone || !details.of(*id).shows(*role) {
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        }
+        visibility.set_if_neq(Visibility::Inherited);
         *transform = game.ship_transform(ship);
     }
 }
 
-/// Shows the detailed model only of ships large enough on screen to tell the difference.
 fn choose_detail(
     game: Res<Game>,
     camera: Single<(&Transform, &Projection), With<MainCamera>>,
-    mut remote: ResMut<Remote>,
-    mut near: Query<(&ShipView, &mut Visibility), Without<Distant>>,
-    mut far: Query<(&Distant, &mut Visibility), Without<ShipView>>,
+    mut details: ResMut<Details>,
 ) {
-    /// Share of the height of the screen below which a ship is drawn roughly.
-    const SMALL: f32 = 0.065;
     let (camera, lens) = *camera;
     let fov = match lens {
         Projection::Perspective(lens) => lens.fov,
         Projection::Orthographic(_) | Projection::Custom(_) => 1.0,
     };
-    remote.0.clear();
+    let before = std::mem::take(&mut details.0);
     for ship in &game.battle.ships {
+        let now = before.get(ship.id.0).copied().unwrap_or_default();
         // The telescope is always on the target, and a wreck is made of the detailed parts.
-        if ship.destroyed || game.target == Some(ship.id) || game.watched().id == ship.id {
-            continue;
-        }
-        let away = game.place(game.position(ship)).distance(camera.translation);
-        if (ship.spec.length as f32) < SMALL * away * 2.0 * (fov / 2.0).tan() {
-            remote.0.insert(ship.id);
-        }
-    }
-    let shown = |on: bool| {
-        if on {
-            Visibility::Inherited
+        let special =
+            ship.destroyed || game.target == Some(ship.id) || game.watched().id == ship.id;
+        details.0.push(if special {
+            Detail::Near
         } else {
-            Visibility::Hidden
-        }
-    };
-    for (view, mut visibility) in &mut near {
-        visibility.set_if_neq(shown(!remote.0.contains(&view.0)));
-    }
-    for (view, mut visibility) in &mut far {
-        visibility.set_if_neq(shown(remote.0.contains(&view.0)));
+            let away = game.place(game.position(ship)).distance(camera.translation);
+            let share = ship.spec.length as f32 / (away * 2.0 * (fov / 2.0).tan()).max(1e-3);
+            Detail::choose(share, now)
+        });
     }
 }
 
 fn aim_turrets(
     game: Res<Game>,
-    remote: Res<Remote>,
+    details: Res<Details>,
     mut pdcs: Query<(&PdcView, &mut Transform, &mut Visibility), Without<RailView>>,
     mut rails: Query<(&RailView, &mut Transform, &mut Visibility)>,
     mut specials: Query<
@@ -764,7 +895,7 @@ fn aim_turrets(
         }
     };
     for (view, mut transform, mut visibility) in &mut pdcs {
-        if remote.0.contains(&view.ship) {
+        if details.of(view.ship) != Detail::Near {
             continue;
         }
         let ship = game.battle.ship(view.ship);
@@ -784,7 +915,7 @@ fn aim_turrets(
         visibility.set_if_neq(shown(intact));
     }
     for (view, mut transform, mut visibility) in &mut specials {
-        if remote.0.contains(&view.ship) {
+        if details.of(view.ship) != Detail::Near {
             continue;
         }
         let ship = game.battle.ship(view.ship);
@@ -797,7 +928,7 @@ fn aim_turrets(
         visibility.set_if_neq(shown(intact));
     }
     for (view, mut transform, mut visibility) in &mut rails {
-        if remote.0.contains(&view.ship) {
+        if details.of(view.ship) != Detail::Near {
             continue;
         }
         let ship = game.battle.ship(view.ship);
@@ -818,12 +949,12 @@ fn aim_turrets(
 
 fn update_radiators(
     game: Res<Game>,
-    remote: Res<Remote>,
+    details: Res<Details>,
     mut views: Query<(&RadiatorView, &mut Transform, &mut Visibility)>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     for (view, mut transform, mut visibility) in &mut views {
-        if remote.0.contains(&view.ship) {
+        if details.of(view.ship) == Detail::Far {
             continue;
         }
         let ship = game.battle.ship(view.ship);
@@ -865,14 +996,14 @@ fn update_plumes(
     time: Res<Time>,
     game: Res<Game>,
     yard: Res<Shipyard>,
-    remote: Res<Remote>,
+    details: Res<Details>,
     mut plumes: Query<(&PlumeView, &mut Transform, &mut Visibility)>,
     mut lights: Query<(&DriveLight, &mut PointLight)>,
     mut glows: ResMut<Assets<GlowMaterial>>,
 ) {
     let flicker = 1.0 + 0.04 * (time.elapsed_secs() * 47.0).sin();
     for (view, mut transform, mut visibility) in &mut plumes {
-        if remote.0.contains(&view.ship) {
+        if details.of(view.ship) == Detail::Far {
             continue;
         }
         let ship = game.battle.ship(view.ship);
@@ -910,7 +1041,7 @@ fn update_plumes(
         }
     }
     for (light, mut point) in &mut lights {
-        if remote.0.contains(&light.0) {
+        if details.of(light.0) == Detail::Far {
             continue;
         }
         let ship = game.battle.ship(light.0);
@@ -1019,5 +1150,60 @@ pub fn add_scar(
     marks.push(scar);
     if marks.len() > MAX_SCARS {
         commands.entity(marks.remove(0)).despawn();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detail_follows_size_without_flickering() {
+        use Detail::{Far, Middle, Near};
+        let mut now = Near;
+        let mut seen = Vec::new();
+        for share in [
+            0.4, 0.151, 0.149, 0.155, 0.149, 0.163, 0.05, 0.068, 0.071, 0.9,
+        ] {
+            now = Detail::choose(share, now);
+            seen.push(now);
+        }
+        // Barely over the limit is not enough to come back.
+        assert_eq!(
+            seen,
+            [
+                Near, Near, Middle, Middle, Middle, Near, Far, Far, Middle, Near
+            ]
+        );
+    }
+
+    #[test]
+    fn every_level_shows_the_ship_exactly_once() {
+        for detail in [Detail::Near, Detail::Middle, Detail::Far] {
+            let hulls = [Role::Whole, Role::Middle, Role::Distant];
+            let shown = hulls.iter().filter(|role| detail.shows(**role)).count();
+            assert_eq!(shown, 1, "{detail:?}");
+        }
+    }
+
+    #[test]
+    fn a_middle_model_is_lighter_and_just_as_large() {
+        for class in [ShipClass::Dover, ShipClass::Tellus, ShipClass::Titan] {
+            let (ship, model) = (spec(class), hulls::assemble(class));
+            let cell = ship.length as f32 / 160.0;
+            let (mut full, mut light) = (0, 0);
+            for section in &model.sections {
+                let simple = section.hull.simplified(cell);
+                full += section.hull.triangles();
+                light += simple.triangles();
+                let reach = |mesh: &Builder| {
+                    let points = mesh.positions.iter().copied();
+                    points.fold(Vec3::ZERO, |far, point| far.max(point.abs()))
+                };
+                let gap = (reach(&section.hull) - reach(&simple)).abs().max_element();
+                assert!(gap < cell * 1.5, "{class:?} is off by {gap} m");
+            }
+            assert!(light * 10 < full * 8, "{class:?}: {light} of {full}");
+        }
     }
 }
