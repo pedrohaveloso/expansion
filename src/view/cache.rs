@@ -1,7 +1,7 @@
 //! Painted textures kept on disk, so only the first launch has to paint them. Losing the
 //! files costs a few seconds and nothing else.
 
-use super::textures::assembled;
+use super::textures::{assembled, repeating};
 use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use std::io;
@@ -79,11 +79,12 @@ fn save(path: &Path, images: &[Image]) -> io::Result<()> {
 }
 
 /// Formats the painters use, by the number written in the file.
-const FORMATS: [TextureFormat; 4] = [
+const FORMATS: [TextureFormat; 5] = [
     TextureFormat::Bc1RgbaUnormSrgb,
     TextureFormat::Bc1RgbaUnorm,
     TextureFormat::Bc5RgUnorm,
     TextureFormat::Rgba8UnormSrgb,
+    TextureFormat::Rgba8Unorm,
 ];
 
 fn pack(images: &[Image]) -> Option<Vec<u8>> {
@@ -97,6 +98,7 @@ fn pack(images: &[Image]) -> Option<Vec<u8>> {
             shape.size.height,
             shape.mip_level_count,
             format as u32,
+            u32::from(image.sampler == repeating()),
             data.len() as u32,
         ] {
             body.extend(number.to_le_bytes());
@@ -115,22 +117,20 @@ fn open(file: &[u8]) -> Option<Vec<Image>> {
     }
     let mut images = Vec::new();
     while !body.is_empty() {
-        let mut numbers = [0u32; 5];
+        let mut numbers = [0u32; 6];
         for number in &mut numbers {
             let (bytes, rest) = body.split_first_chunk()?;
             (*number, body) = (u32::from_le_bytes(*bytes), rest);
         }
-        let [width, height, levels, format, size] = numbers.map(|number| number as usize);
+        let [width, height, levels, format, repeats, size] = numbers.map(|number| number as usize);
         let (data, rest) = body.split_at_checked(size)?;
         body = rest;
         let format = *FORMATS.get(format)?;
-        images.push(assembled(
-            data.to_vec(),
-            width,
-            height,
-            levels as u32,
-            format,
-        ));
+        let mut image = assembled(data.to_vec(), width, height, levels as u32, format);
+        if repeats == 1 {
+            image.sampler = repeating();
+        }
+        images.push(image);
     }
     Some(images)
 }
@@ -141,10 +141,12 @@ mod tests {
     use crate::view::textures::with_mips;
 
     fn sample(shade: u8) -> [Image; 2] {
-        [(8, 4), (16, 16)].map(|(w, h)| {
+        let mut images = [(8, 4), (16, 16)].map(|(w, h)| {
             let texels = vec![shade; w * h * 4];
             with_mips(texels, w, h, TextureFormat::Rgba8UnormSrgb)
-        })
+        });
+        images[1].sampler = repeating();
+        images
     }
 
     fn folder(name: &str) -> PathBuf {
@@ -163,6 +165,7 @@ mod tests {
             assert_eq!(a.data, b.data);
             assert_eq!(a.texture_descriptor, b.texture_descriptor);
             assert_eq!(a.asset_usage, b.asset_usage);
+            assert_eq!(a.sampler, b.sampler);
         }
         std::fs::remove_dir_all(folder).expect("cleaned");
     }

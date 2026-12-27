@@ -573,13 +573,18 @@ fn squeezed(data: Vec<u8>, width: usize, height: usize, format: TextureFormat) -
 /// Repeating surface map.
 fn tiled(data: Vec<u8>, format: TextureFormat) -> Image {
     let mut image = squeezed(data, SIZE, SIZE, format);
-    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+    image.sampler = repeating();
+    image
+}
+
+/// For textures that cover a surface over and over.
+pub fn repeating() -> ImageSampler {
+    ImageSampler::Descriptor(ImageSamplerDescriptor {
         address_mode_u: ImageAddressMode::Repeat,
         address_mode_v: ImageAddressMode::Repeat,
         anisotropy_clamp: 8,
         ..trilinear()
-    });
-    image
+    })
 }
 
 fn trilinear() -> ImageSamplerDescriptor {
