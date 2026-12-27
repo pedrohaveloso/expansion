@@ -344,6 +344,9 @@ struct Soot {
 /// A tear that shows the inside of the ship.
 struct Pit {
     patch: Patch,
+    point: Vec3,
+    radius: f32,
+    lift: f32,
     /// Its own up and side, for the shader to look through.
     normal: Vec3,
     side: Vec3,
@@ -352,6 +355,10 @@ struct Pit {
 }
 
 const MAX_PITS: usize = 40;
+/// How far off the plate marks are laid, metres, so that they do not flicker with it.
+pub const LIFT: f32 = 0.04;
+/// Between a mark and whatever is laid over it.
+const LAYER: f32 = 0.025;
 
 pub struct ShipsPlugin;
 
@@ -1375,13 +1382,28 @@ impl Scars {
         let normal = normal.normalize_or(Vec3::Y);
         let side = normal.any_orthonormal_vector();
         let axes = [side, normal.cross(side), normal];
-        let patch = stamp(surface, point + normal * 0.03, axes, Vec2::splat(radius));
+        let soot = self.0.entry(ship).or_default();
+        // A smaller tear in the middle of this one is gone with the plate it was in.
+        soot.pits.retain(|old| {
+            let gap = old.point.distance(point);
+            old.normal.dot(normal) < 0.5 || old.radius > radius || gap > radius * 0.45
+        });
+        let beside = soot.pits.iter().filter(|old| {
+            let near = old.point.distance(point) < old.radius + radius;
+            near && old.normal.dot(normal) > 0.5
+        });
+        // Each goes over the ones it touches, and all of them over the soot.
+        let over = beside.map(|old| old.lift).fold(LIFT, f32::max);
+        let lift = (over + LAYER).min(LIFT + LAYER * 8.0);
+        let patch = stamp(surface, point, axes, Vec2::splat(radius), lift);
         if patch.is_empty() {
             return;
         }
-        let soot = self.0.entry(ship).or_default();
         soot.pits.push(Pit {
             patch,
+            point,
+            radius,
+            lift,
             normal,
             side,
             born,
@@ -1425,15 +1447,25 @@ fn patch(surface: &Bvh, point: Vec3, normal: Vec3, radius: f32) -> Patch {
     let turn = Quat::from_axis_angle(normal, point.x * 12.7 + point.z * 5.1);
     let side = turn * normal.any_orthonormal_vector();
     let up = normal.cross(side);
-    stamp(surface, point, [side, up, normal], Vec2::splat(radius))
+    stamp(
+        surface,
+        point,
+        [side, up, normal],
+        Vec2::splat(radius),
+        LIFT,
+    )
 }
 
 /// The same for a stamp of any proportions, whose sides follow `side` and `up`.
-pub fn stamp(surface: &Bvh, point: Vec3, [side, up, normal]: [Vec3; 3], half: Vec2) -> Patch {
+pub fn stamp(
+    surface: &Bvh,
+    point: Vec3,
+    [side, up, normal]: [Vec3; 3],
+    half: Vec2,
+    lift: f32,
+) -> Patch {
     /// Faces that look further away than this are around a corner.
     const FACING: f32 = 0.2;
-    /// Off the plate, so that it does not flicker.
-    const LIFT: f32 = 0.04;
     let deep = half.min_element();
     let mut pieces = Vec::new();
     // The corners are further than the sides.
@@ -1460,7 +1492,7 @@ pub fn stamp(surface: &Bvh, point: Vec3, [side, up, normal]: [Vec3; 3], half: Ve
         }
         let corner = |at: Vec3| {
             let place = point + side * at.x * half.x + up * at.y * half.y + normal * at.z * deep;
-            (place + face * LIFT, at.truncate())
+            (place + face * lift, at.truncate())
         };
         for index in 2..shape.len() {
             pieces.push([shape[0], shape[index - 1], shape[index]].map(corner));
@@ -1603,6 +1635,36 @@ mod tests {
             }
             assert!(marks > 60, "{class:?}: {marks} marks");
         }
+    }
+
+    #[test]
+    fn no_two_marks_share_the_same_height() {
+        let surface = hulls::assemble(ShipClass::Tasman).surface;
+        let length = spec(ShipClass::Tasman).length as f32;
+        let from = Vec3::new(length, 0.0, -20.0);
+        let (distance, normal) = surface
+            .cast(from, Vec3::NEG_X, length * 2.0)
+            .expect("a side");
+        let point = from + Vec3::NEG_X * distance;
+        let (mut scars, ship) = (Scars::default(), ShipId(0));
+        for shift in [0.0, 1.5, 3.0, 1.0] {
+            let at = point + Vec3::Z * shift;
+            scars.burn(&surface, ship, at, normal, 1.9);
+            scars.pierce(&surface, ship, (at, normal), 1.7, 0.0);
+        }
+        let soot = &scars.0[&ship];
+        assert!(soot.pits.len() >= 2);
+        for (index, pit) in soot.pits.iter().enumerate() {
+            assert!(pit.lift > LIFT + 0.01, "level with the soot");
+            for other in &soot.pits[index + 1..] {
+                let apart = pit.point.distance(other.point) >= pit.radius + other.radius;
+                assert!(apart || (pit.lift - other.lift).abs() > 0.01);
+            }
+        }
+        // One right on top of another takes its place.
+        let before = soot.pits.len();
+        scars.pierce(&surface, ship, (point, normal), 2.4, 1.0);
+        assert!(scars.0[&ship].pits.len() <= before);
     }
 
     #[test]

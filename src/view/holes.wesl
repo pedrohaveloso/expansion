@@ -34,6 +34,8 @@ fn tear(at: vec2<f32>, seed: f32) -> f32 {
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let seed = in.color.g;
+    // Size of a pixel on the stamp: anything finer is averaged, or it would crawl.
+    let foot = max(fwidth(in.uv.x), fwidth(in.uv.y));
     let edge = tear(in.uv, seed);
     let spot = length(in.uv);
     if spot > edge {
@@ -47,7 +49,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let b = cross(n, t);
     let ray = normalize(in.world_position.xyz - view.world_position.xyz);
     // Along the plate, across it, and into the ship.
-    let way = vec3<f32>(dot(ray, t), dot(ray, b), max(-dot(ray, n), 0.04));
+    let way = vec3<f32>(dot(ray, t), dot(ray, b), max(-dot(ray, n), 0.24));
     let sun = normalize(vec3<f32>(0.62, 0.38, 0.69));
     let lit = max(dot(n, sun), 0.0);
 
@@ -62,24 +64,29 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     }
 
     // Frames, pipes and bulkheads, each layer darker than the one before.
-    var color = vec3<f32>(0.004, 0.004, 0.005);
+    var color = vec3<f32>(0.0);
+    var open = 1.0;
     for (var layer = 0; layer < 4; layer++) {
         let depth = plate + 0.42 + f32(layer) * 0.62;
         let at = in.uv + way.xy / way.z * depth;
         let shift = vec2<f32>(hash(vec2<f32>(seed, f32(layer))), hash(vec2<f32>(f32(layer), seed)));
         let cell = at * (1.5 - f32(layer) * 0.16) + shift * 7.0;
+        let soft = foot * 1.5 + 0.012;
         let bars = abs(fract(cell) - 0.5);
-        let beam = step(0.40, bars.x) + step(0.43, bars.y) * step(0.35, shift.x);
-        let duct = step(0.86, noise(vec2<f32>(cell.y * 0.35, floor(cell.x * 2.0))));
-        if beam + duct > 0.0 {
-            // Sunlight gets in through the hole and no further than the first frames.
-            let reach = lit * exp(-f32(layer) * 1.1) * 0.36;
-            let grain = 0.7 + 0.5 * hash(floor(cell * 6.0));
-            let tint = mix(vec3<f32>(0.42, 0.42, 0.44), vec3<f32>(0.46, 0.33, 0.18), duct);
-            color = tint * grain * (reach + 0.018);
-            break;
-        }
+        let across = smoothstep(0.43 - soft, 0.43 + soft, bars.y) * step(0.35, shift.x);
+        let beam = max(smoothstep(0.40 - soft, 0.40 + soft, bars.x), across);
+        let pipes = noise(vec2<f32>(cell.y * 0.35, floor(cell.x * 2.0)));
+        let duct = smoothstep(0.86 - soft, 0.86 + soft, pipes);
+        // Sunlight gets in through the hole and no further than the first frames.
+        let reach = lit * exp(-f32(layer) * 1.1) * 0.36;
+        let rough = 0.7 + 0.5 * hash(floor(cell * 6.0));
+        let grain = mix(rough, 0.95, smoothstep(0.03, 0.10, foot));
+        let tint = mix(vec3<f32>(0.42, 0.42, 0.44), vec3<f32>(0.46, 0.33, 0.18), duct);
+        let cover = max(beam, duct);
+        color += tint * grain * (reach + 0.018) * cover * open;
+        open *= 1.0 - cover;
     }
+    color += vec3<f32>(0.004, 0.004, 0.005) * open;
     let flicker = 0.6 + 0.4 * noise(vec2<f32>(globals.time * 9.0, seed * 50.0));
     color += vec3<f32>(2.2, 0.55, 0.08) * hot * flicker * (1.0 - spot * 0.6);
     return vec4<f32>(color, 1.0);

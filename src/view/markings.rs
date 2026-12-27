@@ -4,7 +4,7 @@
 
 use super::hulls::Coat;
 use super::meshes::Bvh;
-use super::ships::stamp;
+use super::ships::{LIFT, stamp};
 use super::textures;
 use crate::sim::spec::ShipSpec;
 use ab_glyph::{Font, FontRef, GlyphId, PxScale, ScaleFont};
@@ -141,7 +141,7 @@ pub fn lay(ship: &ShipSpec, surface: &Bvh, flags: &[(Transform, Vec2)], wide: f3
                 let half = Vec2::new(size.y * share * aspect, size.y * share) * 0.5;
                 let gap = size.x * 0.5 + half.x + size.y * 0.18;
                 let center = flag.translation + along * gap * way;
-                let patch = stamp(surface, center, [along, up, normal], half);
+                let patch = stamp(surface, center, [along, up, normal], half, LIFT);
                 let area: f32 = patch.iter().map(spread).sum();
                 let room = ship.length as f32 * 0.5 - center.z.abs() > half.x * 0.6;
                 (room && area / 4.0 > LEAST_COVER).then_some(patch)
