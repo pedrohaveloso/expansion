@@ -4,6 +4,7 @@ use super::camera::{MainCamera, Shake};
 use super::game::{Game, Screen, step_battle};
 use super::hulls::{pod_nozzles, pod_scale};
 use super::noise::hash;
+use super::settings::Settings;
 use super::ships::{Scars, Shipyard};
 use super::sprites::{Batches, Kind, Page, Sheet, Spot, SpriteMaterial};
 use super::world::Palette;
@@ -107,6 +108,8 @@ pub struct Fx {
     fuses: Vec<Fuse>,
     /// Where the picture is taken from. What is far away is made of fewer pieces.
     eye: DVec3,
+    /// Share of the pieces left out, by choice of whoever plays.
+    thrift: f32,
     dice: i32,
 }
 
@@ -153,7 +156,7 @@ impl Fx {
 
     /// Share of the pieces worth showing for something of this size.
     fn detail(&self, pos: DVec3, size: f32) -> f32 {
-        (size * 45.0 / self.eye.distance(pos) as f32).clamp(0.12, 1.0)
+        (size * 45.0 / self.eye.distance(pos) as f32).clamp(0.12, 1.0) * (1.0 - self.thrift)
     }
 
     /// Drops of molten metal: a few fly very fast and most of them do not.
@@ -397,8 +400,12 @@ fn react(
     mut fx: ResMut<Fx>,
     mut scars: ResMut<Scars>,
     mut shake: ResMut<Shake>,
+    time: Res<Time>,
+    settings: Res<Settings>,
 ) {
+    let clock = time.elapsed_secs_wrapped();
     let fx = &mut *fx;
+    fx.thrift = 1.0 - settings.effects_share();
     fx.eye = game.origin;
     for event in &game.events {
         match event {
@@ -508,7 +515,7 @@ fn react(
                 shake.add((260.0 / distance.max(60.0)).min(2.2));
             }
             Event::Impact { ship, impact, .. } => {
-                show_impact(&game, &yard, fx, &mut scars, *ship, impact);
+                show_impact(&game, &yard, fx, &mut scars, clock, *ship, impact);
                 if *ship == game.watched().id {
                     shake.add(match impact.weapon {
                         Weapon::Laser => 0.0,
@@ -625,6 +632,7 @@ fn show_impact(
     yard: &Shipyard,
     fx: &mut Fx,
     scars: &mut Scars,
+    clock: f32,
     id: ShipId,
     impact: &Impact,
 ) {
@@ -674,6 +682,19 @@ fn show_impact(
         }
     }
     scars.burn(&entry.surface, id, point, normal, size);
+    // What is strong enough opens the plate instead of only burning it.
+    let tear = match impact.weapon {
+        _ if impact.outcome == Outcome::Ricochet => 0.0,
+        Weapon::Slug => 1.7,
+        Weapon::Rocket => 1.3,
+        Weapon::Torpedo => 3.4,
+        Weapon::Shell | Weapon::Pdc | Weapon::Fragment | Weapon::Laser => 0.0,
+    };
+    // Small hulls would be all hole.
+    let tear = f32::min(tear, ship.spec.length as f32 * 0.022);
+    if tear > 0.3 {
+        scars.pierce(&entry.surface, id, (point, normal), tear, clock);
+    }
     if let Some(exit) = impact.exit {
         let (point, normal) = surface(exit, -dir).unwrap_or((exit.as_vec3(), impact.dir.as_vec3()));
         let world = game.on_screen(ship.to_world(point.as_dvec3()), ship.vel);
@@ -684,6 +705,9 @@ fn show_impact(
         };
         fx.embers(world, ship.vel, throw);
         scars.burn(&entry.surface, id, point, normal, size * 1.35);
+        if tear > 0.3 {
+            scars.pierce(&entry.surface, id, (point, normal), tear * 1.4, clock);
+        }
         if !matches!(impact.weapon, Weapon::Pdc | Weapon::Laser) {
             fx.leaks.push(Leak {
                 ship: id,

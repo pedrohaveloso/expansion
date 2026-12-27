@@ -22,6 +22,8 @@ struct Surface {
     color: Vec<[f32; 3]>,
     rough: Vec<f32>,
     metal: Vec<f32>,
+    /// Where something seeps out, for the stains it leaves further back.
+    leak: Vec<f32>,
 }
 
 #[derive(Clone)]
@@ -71,7 +73,7 @@ fn plating(faction: Faction) -> Plating {
             smallest: 176,
             largest: 760,
             aspect: 2.2,
-            tint_spread: 0.10,
+            tint_spread: 0.045,
             wear: 0.35,
             grime: 0.22,
             roughness: 0.52,
@@ -81,7 +83,7 @@ fn plating(faction: Faction) -> Plating {
             smallest: 112,
             largest: 840,
             aspect: 5.0,
-            tint_spread: 0.06,
+            tint_spread: 0.03,
             wear: 0.22,
             grime: 0.14,
             roughness: 0.36,
@@ -91,7 +93,7 @@ fn plating(faction: Faction) -> Plating {
             smallest: 120,
             largest: 600,
             aspect: 1.9,
-            tint_spread: 0.34,
+            tint_spread: 0.16,
             wear: 0.95,
             grime: 0.52,
             roughness: 0.68,
@@ -340,7 +342,7 @@ fn paint_panel(surface: &mut Surface, panel: &Panel, style: &Plating) {
     let level = roll(4) * 0.9;
     let riveted = roll(5) < 0.62 && w > 96 && h > 96;
     let kind = roll(6);
-    let louvre = kind < 0.10 && w > 120 && h > 80;
+    let louvre = kind < 0.06 && w > 120 && h > 80;
     let hatch = (0.10..0.17).contains(&kind) && w > 160 && h > 160;
     let mark = match roll(8) {
         _ if louvre || hatch || w < 130 || h < 90 => Stencil::None,
@@ -389,7 +391,7 @@ fn paint_panel(surface: &mut Surface, panel: &Panel, style: &Plating) {
             if louvre && edge > 20 {
                 let slat = (y % 18) as f32 / 18.0;
                 height += slat * 2.8 - 1.7;
-                tint *= 0.5 + 0.35 * slat;
+                tint *= 0.74 + 0.22 * slat;
             }
             if hatch {
                 let inner = edge as i32 - 36;
@@ -421,6 +423,17 @@ fn paint_panel(surface: &mut Surface, panel: &Panel, style: &Plating) {
             }
             let ink = stencil(mark, x, y, w, h, seed);
             tint *= 1.0 - 0.62 * ink;
+            // Vents soot, hatches weep and now and then a seam does too.
+            let seeps = if louvre {
+                0.85
+            } else if hatch {
+                0.55 * hash((y / 5) as i32, seed, 41)
+            } else {
+                0.9 * f32::from(u8::from(hash((y / 7) as i32, seed, 42) > 0.93))
+            };
+            if x + 4 >= w && edge < 4 && y > 8 && y + 8 < h {
+                surface.leak[index] = seeps;
+            }
             surface.height[index] = height;
             surface.color[index] = [tint * (1.0 + warm), tint, tint * (1.0 - warm)];
             surface.rough[index] += gloss + 0.10 * ink;
@@ -428,8 +441,24 @@ fn paint_panel(surface: &mut Surface, panel: &Panel, style: &Plating) {
     }
 }
 
+/// Carries what seeps out along each row, thinner and thinner, round the edge of the tile.
+fn trail(leak: &mut [f32], seed: u32) {
+    for (y, row) in leak.chunks_mut(SIZE).enumerate() {
+        // Each row runs for a different length, so a stain ends in a ragged fringe.
+        let fade = 0.985 + 0.0105 * hash(y as i32, 7, seed);
+        let mut carried = 0.0f32;
+        for lap in 0..2 {
+            for spot in row.iter_mut() {
+                carried = carried.max(if lap == 0 { *spot } else { 0.0 }) * fade;
+                *spot = spot.max(carried);
+            }
+        }
+    }
+}
+
 /// Edge wear, scratches, streaks along the direction of thrust, and general dirt.
 fn weather(surface: &mut Surface, style: &Plating) {
+    trail(&mut surface.leak, style.seed + 700);
     let size = SIZE as f32;
     let height = &surface.height;
     let threads = std::thread::available_parallelism().map_or(4, usize::from);
@@ -485,6 +514,8 @@ fn weather(surface: &mut Surface, style: &Plating) {
         for channel in 0..3 {
             let brown = [1.0, 0.94, 0.86][channel];
             surface.color[index][channel] *= (1.0 - grime * 0.75) * (1.0 - grime * (1.0 - brown));
+            let stain = surface.leak[index] * (0.26 + style.grime * 0.6);
+            surface.color[index][channel] *= 1.0 - stain * (0.72 + 0.28 * (1.0 - brown) * 6.0);
         }
         surface.rough[index] += grime * 0.32 - style.grime * 0.12;
         if bare > 0.0 {
@@ -506,6 +537,7 @@ impl Surface {
             color: vec![color; count],
             rough: vec![rough; count],
             metal: vec![metal; count],
+            leak: vec![0.0; count],
         }
     }
 
@@ -542,8 +574,8 @@ impl Surface {
         SurfaceImages {
             color: tiled(color, TextureFormat::Bc1RgbaUnormSrgb),
             // The third component follows from the other two.
+            orm: tiled_with(steadied(orm, &normal), TextureFormat::Bc1RgbaUnorm),
             normal: tiled(normal, TextureFormat::Bc5RgUnorm),
-            orm: tiled(orm, TextureFormat::Bc1RgbaUnorm),
         }
     }
 }
@@ -554,7 +586,15 @@ fn byte(value: f32) -> u8 {
 
 /// Texture and its smaller copies in the layout the graphics card reads directly.
 fn squeezed(data: Vec<u8>, width: usize, height: usize, format: TextureFormat) -> Image {
-    let (levels, all) = mip_chain(data, width, height);
+    squeezed_chain(mip_chain(data, width, height), width, height, format)
+}
+
+fn squeezed_chain(
+    (levels, all): (u32, Vec<u8>),
+    width: usize,
+    height: usize,
+    format: TextureFormat,
+) -> Image {
     let mut packed = Vec::new();
     let mut start = 0;
     for level in 0..levels {
@@ -568,6 +608,40 @@ fn squeezed(data: Vec<u8>, width: usize, height: usize, format: TextureFormat) -
         start += w * h * 4;
     }
     assembled(packed, width, height, levels, format)
+}
+
+/// Roughness for each smaller copy, raised by however much the relief it can no longer show
+/// used to scatter the light. Without it, distant plating glitters as the ship moves.
+fn steadied(orm: Vec<u8>, normal: &[u8]) -> (u32, Vec<u8>) {
+    let (levels, mut all) = mip_chain(orm, SIZE, SIZE);
+    let (_, normals) = mip_chain(normal.to_vec(), SIZE, SIZE);
+    // The full size shows its own relief.
+    let first = SIZE * SIZE * 4;
+    for (texel, normal) in all[first..]
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(normals[first..].as_chunks::<4>().0)
+    {
+        let mean = Vec3::new(
+            f32::from(normal[0]),
+            f32::from(normal[1]),
+            f32::from(normal[2]),
+        ) / 127.5
+            - Vec3::ONE;
+        // Normals that disagree average to a shorter one.
+        let length = mean.length().clamp(0.05, 1.0);
+        let scatter = ((1.0 - length) / length * 2.0).min(0.35);
+        let rough = f32::from(texel[1]) / 255.0;
+        texel[1] = byte((rough.powi(4) + scatter).powf(0.25).min(1.0));
+    }
+    (levels, all)
+}
+
+fn tiled_with(chain: (u32, Vec<u8>), format: TextureFormat) -> Image {
+    let mut image = squeezed_chain(chain, SIZE, SIZE, format);
+    image.sampler = repeating();
+    image
 }
 
 /// Repeating surface map.

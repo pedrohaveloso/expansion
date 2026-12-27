@@ -68,6 +68,28 @@ impl Material for GlowMaterial {
     }
 }
 
+/// Window into a torn hull; `holes.wesl` works out what is behind it.
+#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+pub struct HoleMaterial {
+    #[uniform(0)]
+    params: Vec4,
+}
+
+impl Material for HoleMaterial {
+    fn fragment_shader() -> ShaderRef {
+        "embedded://expansion/view/holes.wesl".into()
+    }
+
+    /// It is cut out by the shader itself, which the depth pass would not know.
+    fn enable_prepass() -> bool {
+        false
+    }
+
+    fn enable_shadows() -> bool {
+        false
+    }
+}
+
 /// Handles every other view module draws with.
 #[derive(Resource, Clone)]
 pub struct Palette {
@@ -87,6 +109,7 @@ pub struct Palette {
     pub noise: Handle<Image>,
     pub sprites_add: Handle<StandardMaterial>,
     pub sprites_blend: Handle<StandardMaterial>,
+    pub hole: Handle<HoleMaterial>,
     pub rock: Handle<StandardMaterial>,
     /// The same stone, frozen.
     pub ice: Handle<StandardMaterial>,
@@ -110,7 +133,9 @@ pub struct WorldPlugin;
 impl Plugin for WorldPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "glow.wesl");
+        embedded_asset!(app, "holes.wesl");
         app.add_plugins(MaterialPlugin::<GlowMaterial>::default())
+            .add_plugins(MaterialPlugin::<HoleMaterial>::default())
             .insert_resource(ClearColor(Color::BLACK))
             .insert_resource(DirectionalLightShadowMap { size: 2048 })
             .add_systems(PreStartup, load_palette)
@@ -134,12 +159,16 @@ pub fn load_palette(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut holes: ResMut<Assets<HoleMaterial>>,
     server: Res<AssetServer>,
     mut drafts: ResMut<Drafts>,
 ) {
     // Keeps the shader loaded even while nothing glows.
     let shader: Handle<Shader> = load_embedded_asset!(&*server, "glow.wesl");
-    commands.insert_resource(ShaderKeeper { _shader: shader });
+    let hollow: Handle<Shader> = load_embedded_asset!(&*server, "holes.wesl");
+    commands.insert_resource(ShaderKeeper {
+        _shaders: [shader, hollow],
+    });
 
     let mut surface = |maps: Option<SurfaceImages>, reflectance: f32| {
         let maps = maps.map(|m| [m.color, m.normal, m.orm].map(|image| images.add(image)));
@@ -231,6 +260,9 @@ pub fn load_palette(
         noise,
         sprites_add,
         sprites_blend,
+        hole: holes.add(HoleMaterial {
+            params: Vec4::new(4.0, 0.0, 0.0, 0.0),
+        }),
         rock,
         ice,
         ring,
@@ -239,7 +271,7 @@ pub fn load_palette(
 
 #[derive(Resource)]
 struct ShaderKeeper {
-    _shader: Handle<Shader>,
+    _shaders: [Handle<Shader>; 2],
 }
 
 fn spawn_sun(mut commands: Commands) {

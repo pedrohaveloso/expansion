@@ -10,6 +10,7 @@ use bevy::prelude::*;
 use bevy::ui_widgets::{Activate, observe};
 use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode};
 use serde::{Deserialize, Serialize};
+use std::time::{Duration, Instant};
 
 const FILE: &str = "settings.json";
 
@@ -18,6 +19,40 @@ pub enum Quality {
     Low,
     Medium,
     High,
+}
+
+/// How much the edges are smoothed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Edges {
+    Rough,
+    Smooth,
+    Smoothest,
+}
+
+/// Frames per second nobody needs to go beyond.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Pace {
+    /// As many as the screen shows.
+    #[default]
+    Screen,
+    Sixty,
+    Forty,
+    Thirty,
+}
+
+impl Pace {
+    const ALL: [Self; 4] = [Self::Screen, Self::Sixty, Self::Forty, Self::Thirty];
+
+    /// Shortest time a frame may take.
+    fn frame(self) -> Option<Duration> {
+        let rate = match self {
+            Self::Screen => return None,
+            Self::Sixty => 60,
+            Self::Forty => 40,
+            Self::Thirty => 30,
+        };
+        Some(Duration::from_secs(1) / rate)
+    }
 }
 
 /// How much of the drift the ship handles on its own.
@@ -42,7 +77,13 @@ pub struct Settings {
     pub sensitivity: u8,
     pub invert_y: bool,
     pub fullscreen: bool,
+    /// What the three below follow until somebody changes one of them.
     pub quality: Quality,
+    pub shadows: Option<bool>,
+    pub edges: Option<Edges>,
+    /// Every spark and wisp of smoke, or half of them.
+    pub lavish: Option<bool>,
+    pub pace: Pace,
     /// Draw the scene with fewer pixels while the graphics card cannot keep up.
     pub adapt: bool,
     /// Interface size, percent.
@@ -59,6 +100,10 @@ impl Default for Settings {
             invert_y: false,
             fullscreen: true,
             quality: Quality::High,
+            shadows: None,
+            edges: None,
+            lavish: None,
+            pace: Pace::Screen,
             adapt: true,
             interface: 100,
             flight: Flight::Steady,
@@ -67,6 +112,27 @@ impl Default for Settings {
 }
 
 impl Settings {
+    fn has_shadows(&self) -> bool {
+        self.shadows.unwrap_or(self.quality != Quality::Low)
+    }
+
+    pub fn edges(&self) -> Edges {
+        self.edges.unwrap_or(match self.quality {
+            Quality::Low => Edges::Rough,
+            Quality::Medium => Edges::Smooth,
+            Quality::High => Edges::Smoothest,
+        })
+    }
+
+    fn is_lavish(&self) -> bool {
+        self.lavish.unwrap_or(self.quality != Quality::Low)
+    }
+
+    /// Share of the pieces of an explosion that are drawn.
+    pub fn effects_share(&self) -> f32 {
+        if self.is_lavish() { 1.0 } else { 0.5 }
+    }
+
     pub fn effects_volume(&self) -> f32 {
         f32::from(self.effects) / 10.0
     }
@@ -85,7 +151,15 @@ impl Settings {
             Entry::Music => self.music = shift(self.music, 1, 0, 10),
             Entry::Sensitivity => self.sensitivity = shift(self.sensitivity, 1, 2, 30),
             Entry::Interface => self.interface = shift(self.interface, 10, 70, 160),
-            Entry::InvertY | Entry::Fullscreen | Entry::Flight | Entry::Quality | Entry::Adapt => {}
+            Entry::InvertY
+            | Entry::Fullscreen
+            | Entry::Flight
+            | Entry::Quality
+            | Entry::Shadows
+            | Entry::Edges
+            | Entry::Lavish
+            | Entry::Pace
+            | Entry::Adapt => {}
         }
     }
 
@@ -100,9 +174,15 @@ impl Settings {
             Entry::Music => level(self.music, 0, 10, u32::from(self.music) * 10),
             Entry::Sensitivity => level(self.sensitivity, 2, 30, u32::from(self.sensitivity) * 10),
             Entry::Interface => level(self.interface, 70, 160, u32::from(self.interface)),
-            Entry::InvertY | Entry::Fullscreen | Entry::Flight | Entry::Quality | Entry::Adapt => {
-                (0.0, String::new())
-            }
+            Entry::InvertY
+            | Entry::Fullscreen
+            | Entry::Flight
+            | Entry::Quality
+            | Entry::Shadows
+            | Entry::Edges
+            | Entry::Lavish
+            | Entry::Pace
+            | Entry::Adapt => (0.0, String::new()),
         }
     }
 
@@ -113,6 +193,10 @@ impl Settings {
             Entry::Fullscreen => usize::from(self.fullscreen),
             Entry::Flight => self.flight as usize,
             Entry::Quality => self.quality as usize,
+            Entry::Shadows => usize::from(self.has_shadows()),
+            Entry::Edges => self.edges() as usize,
+            Entry::Lavish => usize::from(self.is_lavish()),
+            Entry::Pace => self.pace as usize,
             Entry::Adapt => usize::from(self.adapt),
             Entry::Effects | Entry::Music | Entry::Sensitivity | Entry::Interface => 0,
         }
@@ -126,7 +210,14 @@ impl Settings {
             Entry::Flight => self.flight = [Flight::Steady, Flight::Assisted, Flight::Raw][option],
             Entry::Quality => {
                 self.quality = [Quality::Low, Quality::Medium, Quality::High][option];
+                (self.shadows, self.edges, self.lavish) = (None, None, None);
             }
+            Entry::Shadows => self.shadows = Some(option == 1),
+            Entry::Edges => {
+                self.edges = Some([Edges::Rough, Edges::Smooth, Edges::Smoothest][option]);
+            }
+            Entry::Lavish => self.lavish = Some(option == 1),
+            Entry::Pace => self.pace = Pace::ALL[option],
             Entry::Effects | Entry::Music | Entry::Sensitivity | Entry::Interface => {}
         }
     }
@@ -140,6 +231,10 @@ enum Entry {
     InvertY,
     Fullscreen,
     Quality,
+    Shadows,
+    Edges,
+    Lavish,
+    Pace,
     Adapt,
     Interface,
     Flight,
@@ -168,6 +263,10 @@ impl Entry {
             &[
                 (Self::Fullscreen, "Tela cheia"),
                 (Self::Quality, "Qualidade gráfica"),
+                (Self::Shadows, "Sombras"),
+                (Self::Edges, "Serrilhado"),
+                (Self::Lavish, "Efeitos"),
+                (Self::Pace, "Quadros por segundo"),
                 (Self::Adapt, "Resolução automática"),
                 (Self::Interface, "Tamanho da interface"),
             ],
@@ -177,9 +276,12 @@ impl Entry {
     /// Names of the options; empty for what is set along a scale.
     fn options(self) -> &'static [&'static str] {
         match self {
-            Self::InvertY | Self::Fullscreen | Self::Adapt => &["Não", "Sim"],
+            Self::InvertY | Self::Fullscreen | Self::Shadows | Self::Adapt => &["Não", "Sim"],
             Self::Flight => &["Estabilizada", "Assistida", "Inércia pura"],
             Self::Quality => &["Baixa", "Média", "Alta"],
+            Self::Edges => &["Normal", "Suave", "Mais suave"],
+            Self::Lavish => &["Metade", "Todos"],
+            Self::Pace => &["Tela", "60", "40", "30"],
             Self::Effects | Self::Music | Self::Sensitivity | Self::Interface => &[],
         }
     }
@@ -210,8 +312,29 @@ impl Plugin for SettingsPlugin {
                     keep.run_if(resource_changed::<Settings>),
                     show_values,
                 ),
-            );
+            )
+            .add_systems(Last, hold_pace);
     }
+}
+
+/// Waits out the rest of a frame that ended too soon. Sleeping alone wakes up late, so the
+/// last stretch is spent awake.
+fn hold_pace(settings: Res<Settings>, mut last: Local<Option<Instant>>) {
+    const AWAKE: Duration = Duration::from_micros(1_500);
+    if let (Some(frame), Some(before)) = (settings.pace.frame(), *last) {
+        let due = before + frame;
+        if let Some(rest) = due.checked_duration_since(Instant::now() + AWAKE) {
+            std::thread::sleep(rest);
+        }
+        while Instant::now() < due {
+            std::thread::yield_now();
+        }
+        // Counting from when it was due keeps the rate even; a long frame starts it anew.
+        let now = Instant::now();
+        *last = Some(if now - due < frame { due } else { now });
+        return;
+    }
+    *last = Some(Instant::now());
 }
 
 fn keep(settings: Res<Settings>) {
@@ -244,13 +367,13 @@ fn apply(
     if window.mode != mode {
         window.mode = mode;
     }
-    let (samples, shadows) = match settings.quality {
-        Quality::Low => (Msaa::Off, false),
-        Quality::Medium => (Msaa::Sample2, true),
-        Quality::High => (Msaa::Sample4, true),
+    let samples = match settings.edges() {
+        Edges::Rough => Msaa::Off,
+        Edges::Smooth => Msaa::Sample2,
+        Edges::Smoothest => Msaa::Sample4,
     };
     for mut sun in &mut suns {
-        sun.shadow_maps_enabled = shadows;
+        sun.shadow_maps_enabled = settings.has_shadows();
     }
     let (camera, mut bloom) = main.into_inner();
     bloom.intensity = if settings.quality == Quality::Low {
@@ -439,6 +562,36 @@ mod tests {
     use crate::store::published;
 
     #[test]
+    fn the_quality_rules_whatever_nobody_changed() {
+        let mut settings = Settings::default();
+        settings.choose(Entry::Quality, 0);
+        assert_eq!(
+            (settings.has_shadows(), settings.edges()),
+            (false, Edges::Rough)
+        );
+        assert!(settings.effects_share() < 1.0);
+        settings.choose(Entry::Shadows, 1);
+        assert_eq!(
+            (settings.has_shadows(), settings.edges()),
+            (true, Edges::Rough)
+        );
+        // Asking for a quality again starts over.
+        settings.choose(Entry::Quality, 1);
+        assert_eq!(
+            (settings.has_shadows(), settings.edges()),
+            (true, Edges::Smooth)
+        );
+    }
+
+    #[test]
+    fn a_pace_is_the_length_of_a_frame() {
+        assert_eq!(Pace::Screen.frame(), None);
+        for (pace, millis) in [(Pace::Sixty, 16), (Pace::Forty, 25), (Pace::Thirty, 33)] {
+            assert_eq!(pace.frame().map(|frame| frame.as_millis()), Some(millis));
+        }
+    }
+
+    #[test]
     fn every_entry_stays_in_range() {
         let entries = Entry::GROUPS.iter().flat_map(|(_, entries)| *entries);
         for &(entry, _) in entries {
@@ -500,6 +653,10 @@ mod tests {
             invert_y: true,
             fullscreen: false,
             quality: Quality::Low,
+            shadows: Some(true),
+            edges: Some(Edges::Rough),
+            lavish: Some(false),
+            pace: Pace::Forty,
             adapt: false,
             interface: 130,
             flight: Flight::Raw,

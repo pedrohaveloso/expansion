@@ -419,3 +419,7 @@ Uma arma que decide a batalha com um tiro acabaria com as outras se estivesse na
 ## 2026-12-27: `ab_glyph` para escrever no casco
 
 O nome da nave é pintado em uma textura pequena e assentado sobre as chapas, como as queimaduras. O texto do Bevy só sabe desenhar na interface. `ab_glyph` já era compilado por causa das janelas do Linux e lê a mesma fonte dos menus.
+
+## 2026-12-27: sem sombras de contato
+
+O Bevy 0.20 traz sombras de contato calculadas na tela. Testadas na qualidade alta, elas cobriram rochas e cascos com um pontilhado, porque o cálculo conta com um filtro temporal para juntar os quadros, e o jogo usa MSAA para manter nítidos os traçantes e os textos do casco. Ficaram de fora.

@@ -4,6 +4,7 @@ use super::game::Game;
 use super::sharpness::{Sharpness, recent};
 use bevy::diagnostic::DiagnosticsStore;
 use bevy::prelude::*;
+use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::time::Instant;
 
@@ -50,15 +51,23 @@ fn report(
     let mut passes: Vec<(f64, String)> = store
         .iter()
         .filter(|entry| entry.path().as_str().ends_with("elapsed_gpu"))
-        .filter_map(|entry| Some((entry.smoothed()?, entry.path().as_str().to_owned())))
+        .flat_map(|entry| {
+            let path = entry.path().as_str();
+            let readings = entry
+                .measurements()
+                .map(|reading| (reading.time, reading.value));
+            let [main, telescope] = by_camera(readings);
+            [
+                (main, path.to_owned()),
+                (telescope, format!("telescope:{path}")),
+            ]
+        })
         .filter(|(cost, _)| *cost > 0.05)
         .collect();
     passes.sort_by(|a, b| b.0.total_cmp(&a.0));
     let mut detail = String::new();
     for (cost, path) in &passes {
-        let name = path
-            .trim_start_matches("render/")
-            .trim_end_matches("/elapsed_gpu");
+        let name = path.replace("render/", "").replace("/elapsed_gpu", "");
         // Writing to a string never fails.
         let _ = write!(detail, " {name} {cost:.1}");
     }
@@ -75,6 +84,25 @@ fn report(
     );
 }
 
+/// Average cost of a pass for the main camera and for the telescope. Both write under the same
+/// name, and the telescope, which draws first, comes first among the readings of a frame.
+fn by_camera(readings: impl Iterator<Item = (Instant, f64)>) -> [f64; 2] {
+    let mut frames: BTreeMap<Instant, Vec<f64>> = BTreeMap::new();
+    for (time, cost) in readings {
+        frames.entry(time).or_default().push(cost);
+    }
+    let (mut main, mut telescope) = ((0.0, 0u32), (0.0, 0u32));
+    for costs in frames.values() {
+        if let Some((last, rest)) = costs.split_last() {
+            main = (main.0 + last, main.1 + 1);
+            if let Some(first) = rest.first() {
+                telescope = (telescope.0 + first, telescope.1 + 1);
+            }
+        }
+    }
+    [main, telescope].map(|(sum, count)| sum / f64::from(count.max(1)))
+}
+
 /// Main memory in use, in megabytes; zero where the system does not say it this way.
 fn resident() -> u64 {
     std::fs::read_to_string("/proc/self/status")
@@ -84,4 +112,21 @@ fn resident() -> u64 {
             line.split_whitespace().nth(1)?.parse::<u64>().ok()
         })
         .map_or(0, |kilobytes| kilobytes / 1024)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn the_last_reading_of_a_frame_is_the_main_camera() {
+        let start = Instant::now();
+        let next = start + Duration::from_millis(16);
+        // The telescope sits out the second frame.
+        let readings = [(start, 0.2), (start, 1.0), (next, 3.0)];
+        let [main, telescope] = by_camera(readings.into_iter());
+        assert!((main - 2.0).abs() < 1e-9 && (telescope - 0.2).abs() < 1e-9);
+        assert_eq!(by_camera(std::iter::empty()), [0.0, 0.0]);
+    }
 }

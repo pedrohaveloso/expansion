@@ -100,6 +100,7 @@ src/
     sheet.rs     ficha de uma nave, com armas e números
     tour.rs      passeio automático por todas as telas
     glow.wesl    shader de pluma, atmosfera e holograma
+    holes.wesl   shader do que se vê por dentro de um furo no casco
 ```
 
 ## Fluxo de um quadro
@@ -120,6 +121,9 @@ Com 64 naves há até 15 mil projéteis no ar. Medido em uma GTX 1050 com um Ryz
 - Cada nave tem três modelos (`Detail`, em `view/ships.rs`). Abaixo de 15% da altura da tela, o casco perde o que é menor que um ponto e as torres viram parte dele. Abaixo de 6,5%, sobram poucos milhares de triângulos, sem chamas nem radiadores. A nave seguida, o alvo e os destroços têm sempre o modelo completo. Cada modelo é uma entidade sem pai comum, para que os escondidos não precisem acompanhar a nave.
 - Traçantes, faíscas, fumaça e clarões vão para a placa como registros de 48 bytes, e `sprites.wesl` calcula os cantos de cada um e desenha fogo, gás, cascas e clarões a partir de uma textura de ruído (`cloud_noise`). Refazer as malhas no processador custava 8 ms por quadro, somadas a linha principal e a do desenho.
 - `sharpness.rs` reduz a cena a até 70% da largura e da altura quando a placa passa do tempo de um quadro, e `upscale.wesl` a espalha de volta antes do brilho. A interface fica fora disso. Se o atraso for do processador, nada muda, porque desenhar menos pontos não ajudaria.
+- O telescópio é desenhado um quadro sim, outro não. No `--meter`, o custo dele aparece separado, com `telescope:` na frente.
+- As cópias menores das texturas guardam a aspereza do relevo que elas perderam (`steadied`, em `textures.rs`), para as chapas distantes não cintilarem.
+- Um furo é um pedaço de malha plana sobre o casco. O shader segue o olhar para dentro e desenha a borda rasgada e as cavernas atrás dela, então não há geometria a mais. Cada nave guarda os 40 mais recentes.
 - As malhas vão comprimidas para a placa: 28 bytes por vértice, contra 64. As posições ficam de fora, porque com elas comprimidas os cascos somem da tela.
 - Os pedaços de uma nave destruída só vão para a placa quando a primeira daquela classe explode. Três classes são cortadas por vez.
 

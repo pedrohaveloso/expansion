@@ -1090,9 +1090,13 @@ pub fn follow(
 fn aim_telescope(
     game: Res<Game>,
     camera: Single<(&mut Transform, &mut Camera), With<TelescopeCamera>>,
+    mut turn: Local<u32>,
 ) {
+    /// The picture is small and the ship in it is far: one frame in this many is enough.
+    const EVERY: u32 = 2;
     let (mut transform, mut camera) = camera.into_inner();
-    let Some(target) = game.target else {
+    *turn = turn.wrapping_add(1);
+    let Some(target) = game.target.filter(|_| turn.is_multiple_of(EVERY)) else {
         camera.is_active = false;
         return;
     };

@@ -15,6 +15,7 @@ use crate::sim::spec::{Faction, ModuleKind, Mount, ShipClass, ShipSpec, spec};
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
+use bevy::mesh::PrimitiveTopology;
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -334,8 +335,23 @@ struct Soot {
     /// Oldest first, each with its radius.
     patches: Vec<(f32, Patch)>,
     mesh: Option<Handle<Mesh>>,
+    /// Oldest first.
+    pits: Vec<Pit>,
+    hollow: Option<Handle<Mesh>>,
     stale: bool,
 }
+
+/// A tear that shows the inside of the ship.
+struct Pit {
+    patch: Patch,
+    /// Its own up and side, for the shader to look through.
+    normal: Vec3,
+    side: Vec3,
+    /// Moment it was made, on the clock the shaders read.
+    born: f32,
+}
+
+const MAX_PITS: usize = 40;
 
 pub struct ShipsPlugin;
 
@@ -1174,8 +1190,12 @@ fn update_radiators(
         transform.scale = scale;
         // In steps: every change sends the material to the graphics card again.
         let heat = ((ship.heat as f32).clamp(0.0, 1.3) * 60.0).round() / 60.0;
-        // Dull red through orange as the coolant gets hotter.
-        let glow = LinearRgba::rgb(heat * heat * 1.5, heat.powi(4) * 0.8, heat.powi(7) * 0.3);
+        // From a red that is hardly there to an orange that lights up the hull.
+        let glow = LinearRgba::rgb(
+            heat.powf(2.4) * 3.4,
+            heat.powf(4.6) * 1.5,
+            heat.powi(9) * 0.42,
+        );
         let stale = |material: &StandardMaterial| material.emissive != glow;
         if materials.get(&view.material).is_some_and(stale)
             && let Some(mut material) = materials.get_mut(&view.material)
@@ -1338,6 +1358,60 @@ impl Scars {
         soot.trim();
         soot.stale = true;
     }
+
+    /// Tears the plating open around a point. `born` is on the clock the shaders read.
+    pub fn pierce(
+        &mut self,
+        surface: &Bvh,
+        ship: ShipId,
+        (point, normal): (Vec3, Vec3),
+        radius: f32,
+        born: f32,
+    ) {
+        let normal = normal.normalize_or(Vec3::Y);
+        let side = normal.any_orthonormal_vector();
+        let axes = [side, normal.cross(side), normal];
+        let patch = stamp(surface, point + normal * 0.03, axes, Vec2::splat(radius));
+        if patch.is_empty() {
+            return;
+        }
+        let soot = self.0.entry(ship).or_default();
+        soot.pits.push(Pit {
+            patch,
+            normal,
+            side,
+            born,
+        });
+        if soot.pits.len() > MAX_PITS {
+            soot.pits.remove(0);
+        }
+        soot.stale = true;
+    }
+}
+
+/// Every tear of a ship in one mesh. The colour carries what the shader wants to know of each.
+fn hollows(pits: &[Pit]) -> Mesh {
+    let (mut positions, mut normals, mut uvs) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut tangents, mut colors) = (Vec::new(), Vec::new());
+    for pit in pits {
+        let seed = (pit.normal.x * 12.9 + pit.born * 3.7).sin().abs();
+        for (position, place) in pit.patch.iter().flatten() {
+            positions.push(*position);
+            normals.push(pit.normal);
+            uvs.push(*place);
+            tangents.push(pit.side.extend(1.0));
+            colors.push(Vec4::new(pit.born, seed, 0.0, 1.0));
+        }
+    }
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_TANGENT, tangents)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
 }
 
 /// The part of a surface under a square stamp, with the place of each corner on the stamp,
@@ -1429,6 +1503,25 @@ fn paint_soot(
             continue;
         };
         soot.stale = false;
+        if !soot.pits.is_empty() {
+            let mesh = hollows(&soot.pits);
+            if let Some(handle) = &soot.hollow {
+                // Fails only for a handle that is gone, and this one is ours.
+                let _ = meshes.insert(handle, mesh);
+            } else {
+                let handle = meshes.add(mesh);
+                soot.hollow = Some(handle.clone());
+                commands.spawn((
+                    Mesh3d(handle),
+                    MeshMaterial3d(palette.hole.clone()),
+                    NotShadowCaster,
+                    NotShadowReceiver,
+                    NoFrustumCulling,
+                    Whole(view.0),
+                    ChildOf(entity),
+                ));
+            }
+        }
         let mut batch = SpriteBatch::default();
         let black = Vec4::new(0.012, 0.011, 0.01, 0.94);
         for piece in soot.patches.iter().flat_map(|(_, patch)| patch) {
