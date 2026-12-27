@@ -216,17 +216,35 @@ impl Online {
         }
     }
 
-    /// State of the connection for the battle display.
-    pub fn connection(&self) -> String {
+    /// Who is in this battle, whoever hosts it first; empty for a battle of one. `class` is
+    /// our own ship.
+    pub fn players(&self, class: ShipClass) -> Vec<Companion> {
+        let companion = |(index, player): (usize, &Player)| Companion {
+            name: player.name.clone(),
+            class: player.class,
+            // Guests only know how far they are from the host.
+            line: (index == 0).then_some(0),
+        };
         match &self.role {
-            Role::Alone => String::new(),
-            Role::Guest(visit) => line(visit.line),
-            Role::Host(room) => room
-                .people
-                .iter()
-                .map(|person| format!("{}: {}", person.name, line(person.line)))
-                .collect::<Vec<_>>()
-                .join("     "),
+            Role::Alone => Vec::new(),
+            Role::Guest(visit) => {
+                let players = visit.lobby.iter().flat_map(|lobby| &lobby.players);
+                players.enumerate().map(companion).collect()
+            }
+            Role::Host(room) => {
+                let me = Companion {
+                    name: self.profile.name.clone(),
+                    class,
+                    line: None,
+                };
+                let people = room.people.iter().enumerate();
+                let guests = people.map(|(index, person)| Companion {
+                    name: person.name.clone(),
+                    class: person.class,
+                    line: Some(index),
+                });
+                std::iter::once(me).chain(guests).collect()
+            }
         }
     }
 
@@ -292,7 +310,10 @@ impl Plugin for OnlinePlugin {
         )
         .add_systems(
             Update,
-            (type_name, refresh_page, write_lines).run_if(in_state(Screen::Menu)),
+            (
+                (type_name, refresh_page).run_if(in_state(Screen::Menu)),
+                write_lines,
+            ),
         );
     }
 }
@@ -1002,6 +1023,50 @@ fn share_room(
             }
         }
     }
+}
+
+/// Somebody in the same battle.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Companion {
+    pub name: String,
+    pub class: ShipClass,
+    /// Which connection leads to them, if we know it.
+    line: Option<usize>,
+}
+
+/// List of who is playing and how each one is connected, for the menu of the battle.
+pub fn spawn_companions(page: &mut ChildSpawnerCommands, f: &Style, players: &[Companion]) {
+    page.spawn(Node {
+        width: percent(100),
+        ..column(2.0)
+    })
+    .with_children(|list| {
+        for player in players {
+            list.spawn((
+                Node {
+                    width: percent(100),
+                    height: px(36),
+                    padding: UiRect::horizontal(px(12)),
+                    ..row(12.0)
+                },
+                BackgroundColor(f.livery.lift),
+            ))
+            .with_children(|line| {
+                line.spawn(f.glyph(Glyph::Crew, 18.0, f.livery.pale));
+                line.spawn(f.bold(&player.name, 19.0, f.livery.pale));
+                line.spawn((
+                    Node {
+                        flex_grow: 1.0,
+                        ..default()
+                    },
+                    children![f.text(spec(player.class).name, 17.0, f.livery.soft)],
+                ));
+                if let Some(index) = player.line {
+                    line.spawn((f.text("", 17.0, GOOD), Label::Line(index)));
+                }
+            });
+        }
+    });
 }
 
 #[derive(Component)]

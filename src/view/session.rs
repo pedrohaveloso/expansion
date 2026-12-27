@@ -3,6 +3,7 @@
 use super::camera::grab;
 use super::game::{Game, Mode, Plan, Screen, Setup, launch, step_battle};
 use super::glyphs::Glyph;
+use super::online::{Companion, Online, spawn_companions};
 use super::portraits::close_up;
 use super::settings::spawn_form;
 use super::ui::{BAD, FOE, FRIEND, GOOD, Style, TEXT, Tone, WARN, column, row};
@@ -21,7 +22,7 @@ const REPORT_DELAY: f32 = 4.0;
 const RATES: [f64; 5] = [0.25, 0.5, 1.0, 2.0, 4.0];
 
 #[derive(Component)]
-struct PauseMenu;
+struct PauseMenu(Vec<Companion>);
 
 #[derive(Component)]
 struct ReportScreen;
@@ -150,28 +151,33 @@ fn toggle_pause_menu(
     mut commands: Commands,
     game: Res<Game>,
     style: Res<Style>,
-    menus: Query<Entity, With<PauseMenu>>,
+    online: Res<Online>,
+    menus: Query<(Entity, &PauseMenu)>,
 ) {
-    if game.hold.menu != menus.is_empty() {
-        return;
-    }
-    if !game.hold.menu {
-        for menu in &menus {
-            commands.entity(menu).despawn();
+    let players = online.players(game.me().spec.class);
+    let mut open = false;
+    for (entity, menu) in &menus {
+        // Somebody may come or go while it is open.
+        if game.hold.menu && menu.0 == players {
+            open = true;
+        } else {
+            commands.entity(entity).despawn();
         }
+    }
+    if open || !game.hold.menu {
         return;
     }
     let f = &*style;
     let guest = game.battle.is_replica();
     let campaign = game.mode == Mode::Campaign && !guest;
     commands
-        .spawn((PauseMenu, curtain()))
+        .spawn((PauseMenu(players.clone()), curtain()))
         .with_children(|screen| {
             screen.spawn(sheet(f, 800.0)).with_children(|page| {
                 let title = if game.online { "Menu" } else { "Pausa" };
                 page.spawn(f.title(title, 56.0, f.livery.pale));
                 if game.online {
-                    page.spawn(f.bold("A batalha continua para todos", 21.0, WARN));
+                    spawn_companions(page, f, &players);
                 }
                 spawn_form(page, f, 712.0, 44.0);
                 page.spawn(row(8.0)).with_children(|line| {

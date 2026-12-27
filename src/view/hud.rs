@@ -1842,8 +1842,8 @@ fn read(
             .to_string(),
         Readout::Verdict => notice(game).into(),
         Readout::Objective => objective(&game.battle, me),
-        Readout::Rate if game.online => online.connection(),
-        Readout::Rate if (game.rate - 1.0).abs() > 0.01 => {
+        // Online, the rate only keeps both computers in step.
+        Readout::Rate if !game.online && (game.rate - 1.0).abs() > 0.01 => {
             format!("Tempo {}×", game.rate).replace('.', ",")
         }
         Readout::Paused | Readout::ChartHint | Readout::Rate => String::new(),
