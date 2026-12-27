@@ -406,7 +406,7 @@ mod tests {
         });
         clock("rock texture", &mut || drop(textures::rock_surface()));
         clock("planet", &mut || {
-            drop(textures::planet(textures::Planet::Saturn));
+            drop(textures::planet(textures::Planet::Saturn, None));
         });
         clock("flag", &mut || drop(textures::flag(faction)));
         clock("pictograms", &mut || {

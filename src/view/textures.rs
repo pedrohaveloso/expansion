@@ -878,11 +878,57 @@ pub fn planet_map(planet: Planet) -> Option<(UVec2, Vec<u8>)> {
     unpack(map(planet), "jpg")
 }
 
-/// Map of a planet, ready for the graphics card.
-pub fn planet(planet: Planet) -> Image {
-    let Some((size, texels)) = planet_map(planet) else {
+/// Where the rings of Saturn begin and end, in radii of the planet.
+pub const RINGS: [f32; 2] = [1.24, 2.27];
+
+/// Darkens a map where the rings stand between it and the sun, seen from the planet. Each
+/// texel follows its own sunbeam, so the edge is as fine as the map.
+fn shade_by_rings(texels: &mut [u8], size: UVec2, sun: Vec3) {
+    const STEPS: usize = 1024;
+    if sun.z.abs() < 1e-3 {
+        return;
+    }
+    // How much light is left behind each band, in the scale of the map, which is not linear.
+    let left: Vec<f32> = (0..=STEPS)
+        .map(|step| {
+            let [.., alpha] = ring_band(step as f32 / STEPS as f32);
+            (1.0 - 0.72 * alpha).powf(1.0 / 2.2)
+        })
+        .collect();
+    let [inner, outer] = RINGS;
+    let around: Vec<Vec2> = (0..size.x)
+        .map(|x| Vec2::from_angle((x as f32 + 0.5) / size.x as f32 * std::f32::consts::TAU))
+        .collect();
+    let row = size.x as usize * 4;
+    for (y, line) in texels.chunks_exact_mut(row).enumerate() {
+        let north = (0.5 - (y as f32 + 0.5) / size.y as f32) * std::f32::consts::PI;
+        let (height, width) = north.sin_cos();
+        let reach = -height / sun.z;
+        if reach <= 0.0 {
+            continue;
+        }
+        for (way, texel) in around.iter().zip(line.as_chunks_mut::<4>().0) {
+            let crossing = (*way * width + sun.truncate() * reach).length();
+            let band = (crossing - inner) / (outer - inner);
+            if (0.0..1.0).contains(&band) {
+                let light = left[(band * STEPS as f32) as usize];
+                for channel in &mut texel[..3] {
+                    *channel = (f32::from(*channel) * light) as u8;
+                }
+            }
+        }
+    }
+}
+
+/// Map of a planet, ready for the graphics card. `rings` is where the sun is as seen from a
+/// planet that has them.
+pub fn planet(planet: Planet, rings: Option<Vec3>) -> Image {
+    let Some((size, mut texels)) = planet_map(planet) else {
         return Image::default();
     };
+    if let Some(sun) = rings {
+        shade_by_rings(&mut texels, size, sun);
+    }
     let mut image = squeezed(
         texels,
         size.x as usize,
@@ -904,28 +950,47 @@ pub fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
 
 /// Radial profile of the rings: u runs from the inner to the outer edge.
 pub fn ring_profile() -> Image {
-    painted(1024, 4, |u, _| {
-        let grain = fbm(u, 0.2, 60, 4, 90);
-        let broad = fbm(u, 0.7, 9, 3, 91);
-        let mut alpha = match u {
-            u if u < 0.24 => 0.10 + 0.25 * u / 0.24,
-            u if u < 0.62 => 0.78 + 0.2 * broad,
-            u if u < 0.68 => 0.05,
-            u if u < 0.96 => 0.58 + 0.15 * broad,
-            _ => 0.12,
-        };
-        if (u - 0.895).abs() < 0.006 {
-            alpha = 0.03;
-        }
-        alpha *= 0.62 + 0.6 * grain;
-        let color = mix(rgb(0x9C8765), rgb(0xE6D6B4), grain * 0.7 + broad * 0.4);
-        [color[0], color[1], color[2], alpha.clamp(0.0, 1.0)]
-    })
+    painted(1024, 4, |u, _| ring_band(u))
+}
+
+/// Colour and density of the rings at a share of the way out.
+fn ring_band(u: f32) -> [f32; 4] {
+    let grain = fbm(u, 0.2, 60, 4, 90);
+    let broad = fbm(u, 0.7, 9, 3, 91);
+    let mut alpha = match u {
+        u if u < 0.24 => 0.10 + 0.25 * u / 0.24,
+        u if u < 0.62 => 0.78 + 0.2 * broad,
+        u if u < 0.68 => 0.05,
+        u if u < 0.96 => 0.58 + 0.15 * broad,
+        _ => 0.12,
+    };
+    if (u - 0.895).abs() < 0.006 {
+        alpha = 0.03;
+    }
+    alpha *= 0.62 + 0.6 * grain;
+    let color = mix(rgb(0x9C8765), rgb(0xE6D6B4), grain * 0.7 + broad * 0.4);
+    [color[0], color[1], color[2], alpha.clamp(0.0, 1.0)]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rings_shade_only_the_side_away_from_the_sun() {
+        let size = UVec2::new(64, 64);
+        let mut texels = vec![200u8; 64 * 64 * 4];
+        shade_by_rings(&mut texels, size, Vec3::new(0.8, 0.0, 0.6));
+        let row = 64 * 4;
+        let dark = |line: &[u8]| line.iter().any(|channel| *channel < 200);
+        // The sun is over the north: beams reach the north without crossing the plane.
+        assert!(!texels[..32 * row].chunks(row).any(dark));
+        assert!(texels[32 * row..].chunks(row).any(dark));
+        assert!(
+            texels.chunks(4).all(|texel| texel[3] == 200),
+            "opacity stays"
+        );
+    }
 
     #[test]
     fn panels_cover_the_tile_exactly_once() {

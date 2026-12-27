@@ -33,6 +33,17 @@ struct Globe {
     among_rings: Option<f32>,
 }
 
+impl Globe {
+    /// How the planet is turned, poles and longitude.
+    fn turn(&self) -> Quat {
+        let turn = Quat::from_rotation_z(self.tilt) * Quat::from_rotation_x(-FRAC_PI_2 + 0.16);
+        // Maps begin at the far side of Greenwich.
+        let shown = turn.inverse() * -self.dir;
+        let spin = shown.y.atan2(shown.x) - (self.facing + 180.0).to_radians();
+        turn * Quat::from_rotation_z(spin)
+    }
+}
+
 struct Sky {
     globe: Option<Globe>,
     sunlight: [f32; 3],
@@ -165,13 +176,31 @@ fn sky(place: Place) -> Sky {
 #[derive(Component)]
 struct SkyRoot;
 
+/// What a planet is painted with: its map and, on Saturn, where the sun stands as the planet
+/// sees it, because the shadow of the rings is part of the picture.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Canvas {
+    planet: Planet,
+    rings: Option<Vec3>,
+}
+
+impl Canvas {
+    fn of(globe: &Globe) -> Self {
+        let sun = globe.turn().inverse() * SUN.normalize();
+        Self {
+            planet: globe.planet,
+            rings: (globe.planet == Planet::Saturn).then_some(sun),
+        }
+    }
+}
+
 /// The sky on display and the painting of the next one.
 #[derive(Resource, Default)]
 struct Skies {
     shown: Option<Place>,
     /// Texture of the last planet, kept while the next place uses it too.
-    painted: Option<(Planet, Handle<StandardMaterial>)>,
-    painting: Option<(Planet, Mutex<Receiver<Image>>)>,
+    painted: Option<(Canvas, Handle<StandardMaterial>)>,
+    painting: Option<(Canvas, Mutex<Receiver<Image>>)>,
 }
 
 pub struct SkyPlugin;
@@ -209,20 +238,22 @@ fn show_sky(
         && skies
             .painted
             .as_ref()
-            .is_none_or(|(planet, _)| *planet != globe.planet)
+            .is_none_or(|(canvas, _)| *canvas != Canvas::of(globe))
     {
-        let planet = globe.planet;
+        let canvas = Canvas::of(globe);
         if skies
             .painting
             .as_ref()
-            .is_none_or(|(other, _)| *other != planet)
+            .is_none_or(|(other, _)| *other != canvas)
         {
             let (sender, receiver) = channel();
             std::thread::spawn(move || {
                 // Nobody waits for it any more if the game is closing.
-                sender.send(textures::planet(planet)).ok();
+                sender
+                    .send(textures::planet(canvas.planet, canvas.rings))
+                    .ok();
             });
-            skies.painting = Some((planet, Mutex::new(receiver)));
+            skies.painting = Some((canvas, Mutex::new(receiver)));
         }
         let arrived = skies
             .painting
@@ -239,7 +270,7 @@ fn show_sky(
             unlit: true,
             ..default()
         });
-        skies.painted = Some((planet, material));
+        skies.painted = Some((canvas, material));
     }
     skies.shown = Some(place);
     for root in &roots {
@@ -285,11 +316,7 @@ fn spawn_globe(
     meshes: &mut Assets<Mesh>,
     glows: &mut Assets<GlowMaterial>,
 ) {
-    let turn = Quat::from_rotation_z(globe.tilt) * Quat::from_rotation_x(-FRAC_PI_2 + 0.16);
-    // Maps begin at the far side of Greenwich.
-    let shown = turn.inverse() * -globe.dir;
-    let spin = shown.y.atan2(shown.x) - (globe.facing + 180.0).to_radians();
-    let turn = turn * Quat::from_rotation_z(spin);
+    let turn = globe.turn();
     let sphere = meshes.add(planet_mesh(turn, globe.planet));
     let mut position = globe.dir.normalize() * FAR;
     if let Some(height) = globe.among_rings {
@@ -318,7 +345,7 @@ fn spawn_globe(
     }
     if globe.planet == Planet::Saturn {
         root.spawn((
-            Mesh3d(meshes.add(ring_mesh(1.24, 2.27, turn))),
+            Mesh3d(meshes.add(ring_mesh(textures::RINGS, turn))),
             MeshMaterial3d(palette.ring.clone()),
             center.with_scale(Vec3::splat(globe.radius)),
             far_away,
@@ -392,15 +419,7 @@ fn planet_mesh(turn: Quat, planet: Planet) -> Mesh {
             let u = column as f32 / COLUMNS as f32;
             let around = Vec2::from_angle(u * std::f32::consts::TAU) * cos;
             let point = around.extend(sin);
-            let mut light = ((point.dot(sun) + softness) / (1.0 + softness)).max(0.0);
-            if planet == Planet::Saturn && sun.z.abs() > 1e-3 {
-                // Shadow of the rings: follow the sunbeam back to the ring plane.
-                let reach = -point.z / sun.z;
-                let crossing = (point + sun * reach).truncate().length();
-                if reach > 0.0 && (1.5..2.2).contains(&crossing) {
-                    light *= 0.35;
-                }
-            }
+            let light = ((point.dot(sun) + softness) / (1.0 + softness)).max(0.0);
             positions.push(point);
             normals.push(point);
             uvs.push(Vec2::new(u, v));
@@ -424,7 +443,7 @@ fn planet_mesh(turn: Quat, planet: Planet) -> Mesh {
 }
 
 /// Flat annulus in the local XY plane, darkened where the planet's shadow falls.
-fn ring_mesh(inner: f32, outer: f32, turn: Quat) -> Mesh {
+fn ring_mesh([inner, outer]: [f32; 2], turn: Quat) -> Mesh {
     const SIDES: u32 = 240;
     const BANDS: u32 = 14;
     let sun = turn.inverse() * SUN.normalize();
