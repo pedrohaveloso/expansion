@@ -24,7 +24,7 @@ Precisa de uma placa de vídeo com Vulkan. A referência de desempenho é uma GT
 - **Campanha:** duas naves longe de casa, quatro setores hostis. Dano, munição e gente perdida continuam de uma batalha para outra. Portos vendem reparos, reformas e naves. O progresso é salvo sozinho.
 - **Operações:** oito missões com objetivos próprios, como escoltar um comboio, fugir de uma emboscada ou tomar um entreposto.
 - **Sobrevivência:** ondas cada vez maiores, com recorde salvo.
-- **Batalha personalizada:** qualquer nave das três árvores, até 64 de uma vez, em até três lados, com dez lugares, distância e obstáculos à escolha.
+- **Batalha personalizada:** qualquer nave das três árvores, até 64 de uma vez, em até três lados, com dez lugares, distância e obstáculos à escolha. Para uma luta equilibrada, escolha o total em "Esquadras" ou "Três nações", e o jogo divide as naves por igual.
 
 ## Árvore de tecnologia
 
@@ -44,11 +44,11 @@ Até quatro pessoas na mesma batalha, no Linux ou no Windows, sem instalar mais 
 2. Os outros copiam o código e clicam em **Entrar com o código copiado**.
 3. Quem criou escolhe o modo e inicia. A batalha abre para todos.
 
-Com amigos, a batalha personalizada tem até 16 naves. Cada um escolhe a nave e o lado: dá para lutar uns contra os outros ou juntos. Em carreira, operações e sobrevivência todos ficam do mesmo lado. Na campanha, os convidados comandam naves da esquadra de quem criou a sala, e o progresso fica com essa pessoa.
+A batalha personalizada aceita as mesmas 64 naves com amigos, e a de cada pessoa entra na conta. Cada um escolhe a nave e o lado: dá para lutar uns contra os outros ou juntos. Em carreira, operações e sobrevivência todos ficam do mesmo lado. Na campanha, os convidados comandam naves da esquadra de quem criou a sala, e o progresso fica com essa pessoa.
 
 Todos precisam da mesma versão do jogo, e a atualização automática cuida disso. Online não há pausa nem mudança na velocidade do tempo. Se alguém cair, o piloto automático assume a nave até a pessoa voltar. Se quem criou a sala sair, a partida acaba.
 
-A conexão é direta entre os computadores sempre que os roteadores permitem. Quando não permitem, ela passa, criptografada, por servidores públicos da iroh, com mais atraso. O topo da tela mostra qual das duas está em uso e o tempo de resposta.
+A conexão é direta entre os computadores sempre que os roteadores permitem. Quando não permitem, ela passa, criptografada, por servidores públicos da iroh, com mais atraso. A sala e a lista de jogadores do menu do `Esc` mostram qual das duas está em uso e o tempo de resposta.
 
 ## Controles
 
@@ -88,7 +88,7 @@ A conexão é direta entre os computadores sempre que os roteadores permitem. Qu
 | `,` `.` | tempo mais lento, mais rápido |
 | `P` | piloto automático |
 | `F1` | lista de teclas |
-| `Esc` | fecha o mapa, o quadro ou a lista que estiver aberta; sem nada aberto, menu de pausa |
+| `Esc` | fecha o mapa, o quadro, a lista ou a câmera do caça; sem nada aberto, abre o menu, que online também lista os jogadores |
 
 Se a sua nave for destruída, a batalha continua e você assiste:
 
@@ -99,7 +99,7 @@ Se a sua nave for destruída, a batalha continua e você assiste:
 | `W` `A` `S` `D` `Espaço` `Ctrl` | voar com a câmera livre; `Shift` acelera e a roda muda a velocidade |
 | `Enter` | encerrar a batalha |
 
-No mapa, clicar em um inimigo o seleciona ou, com `5` na mão, manda a esquadrilha até ele. O botão direito gira a vista e a roda aproxima. O tempo para ao abrir, e `Q` o solta.
+No mapa, clicar em um inimigo o seleciona ou, com `5` na mão, manda a esquadrilha até ele. O botão direito gira a vista e a roda aproxima. Fora das partidas com amigos, o tempo para ao abrir, e `Q` o solta.
 
 A nave tem inércia, mas os propulsores gastam sozinhos a deriva lateral: ao soltar o `W`, ela segue para a frente e para de escorregar em alguns segundos. Em Configurações, "Pilotagem" muda isso para assistida, em que o motor também corrige o rumo, ou para inércia pura.
 
