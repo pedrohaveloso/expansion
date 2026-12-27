@@ -3,6 +3,7 @@
 
 mod audio;
 mod blocks;
+mod cache;
 mod camera;
 mod campaign;
 mod chart;

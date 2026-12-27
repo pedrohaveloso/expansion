@@ -32,6 +32,17 @@ pub struct SurfaceImages {
     pub orm: Image,
 }
 
+impl SurfaceImages {
+    /// The same maps from the last launch, if the way they are painted has not changed.
+    pub fn kept(name: &str, paint: impl FnOnce() -> Self) -> Self {
+        let [color, normal, orm] = super::cache::kept(name, || {
+            let maps = paint();
+            [maps.color, maps.normal, maps.orm]
+        });
+        Self { color, normal, orm }
+    }
+}
+
 struct Panel {
     x: usize,
     y: usize,
@@ -620,7 +631,7 @@ pub fn with_mips(data: Vec<u8>, w: usize, h: usize, format: TextureFormat) -> Im
     assembled(all, w, h, levels, format)
 }
 
-fn assembled(data: Vec<u8>, w: usize, h: usize, levels: u32, format: TextureFormat) -> Image {
+pub fn assembled(data: Vec<u8>, w: usize, h: usize, levels: u32, format: TextureFormat) -> Image {
     let mut image = Image::new_uninit(
         Extent3d {
             width: w as u32,

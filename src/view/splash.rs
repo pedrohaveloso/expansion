@@ -3,6 +3,7 @@
 //! threads, a small loop shows the name of the game meanwhile, and only then does the engine
 //! start in earnest.
 
+use super::cache::kept;
 use super::glyphs::{self, Glyph};
 use super::portraits::{Armory, armory, cards};
 use super::textures::{self, SurfaceImages};
@@ -36,11 +37,18 @@ impl Drafts {
     /// Each one is independent, so they use all cores.
     fn paint() -> Self {
         std::thread::scope(|scope| {
-            let hulls = Faction::ALL.map(|f| scope.spawn(move || textures::hull_surface(f)));
-            let flags = Faction::ALL.map(|f| scope.spawn(move || textures::flag(f)));
-            let machinery = scope.spawn(textures::machinery_surface);
-            let rock = scope.spawn(textures::rock_surface);
-            let sprites = scope.spawn(textures::sprite_atlas);
+            let hulls = Faction::ALL.map(|f| {
+                let paint = move || textures::hull_surface(f);
+                scope.spawn(move || SurfaceImages::kept(&format!("hull-{f:?}"), paint))
+            });
+            let flags = Faction::ALL.map(|f| {
+                let paint = move || [textures::flag(f)];
+                scope.spawn(move || kept(&format!("flag-{f:?}"), paint))
+            });
+            let machinery =
+                scope.spawn(|| SurfaceImages::kept("machinery", textures::machinery_surface));
+            let rock = scope.spawn(|| SurfaceImages::kept("rock", textures::rock_surface));
+            let sprites = scope.spawn(|| kept("sprites", || [textures::sprite_atlas()]));
             let glyphs = scope.spawn(|| Glyph::ALL.iter().map(|g| glyphs::draw(*g)).collect());
             let (ships, views) = (scope.spawn(cards), scope.spawn(vistas::views));
             Self {
@@ -48,8 +56,8 @@ impl Drafts {
                 hulls: hulls.map(|job| job.join().ok()),
                 machinery: machinery.join().ok(),
                 rock: rock.join().ok(),
-                flags: flags.map(|job| job.join().ok()),
-                sprites: sprites.join().ok(),
+                flags: flags.map(|job| job.join().ok().map(|[image]| image)),
+                sprites: sprites.join().ok().map(|[image]| image),
                 glyphs: glyphs.join().unwrap_or_default(),
                 ships: ships.join().unwrap_or_default(),
                 views: views.join().unwrap_or_default(),
