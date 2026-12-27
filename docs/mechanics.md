@@ -246,7 +246,7 @@ A faixa no painel do alvo mostra se o míssil chega: verde é a distância em qu
 
 #### Interceptadores
 
-Terral, Caninana e Tacha só servem contra outros mísseis. Saem sozinhos dos tubos, um para cada míssil que chega, e acertam 80% das vezes em que passam perto. Obedecem à tecla `R`: em "cessar", ficam a bordo. Ocupam o mesmo paiol dos outros, e a quantidade se escolhe na aba "Munição".
+Terral, Caninana e Tacha só servem contra outros mísseis. Saem sozinhos dos tubos, um para cada míssil que chega, e acertam 80% das vezes em que passam perto. Sem ameaça própria e com mais de um a bordo, a nave também responde aos mísseis que vão contra uma aliada a menos de 6 km (`to_intercept`, em `src/sim/ordnance.rs`). Obedecem à tecla `R`: em "cessar", ficam a bordo. Ocupam o mesmo paiol dos outros, e a quantidade se escolhe na aba "Munição".
 
 #### Iscas ativas
 

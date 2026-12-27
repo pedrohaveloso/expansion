@@ -13,7 +13,7 @@ O que muda para quem joga, da versão mais nova para a mais antiga.
 - Sensores: de longe, uma nave inimiga é só um contato numerado. A classe e o nome aparecem conforme ela se aproxima, acelera ou esquenta, e o painel do alvo mostra o rastreio. O quadro de uma nave mal rastreada é quebrado e apagado, com a distância aproximada. Quanto pior o rastreio, mais espalhado sai o tiro. Contra recrutas e nas lições, tudo continua à mostra.
 - Interferidor, uma arma especial nova por nação: cega os sensores de quem está na frente e denuncia quem o liga.
 - Canhão de bobinas, outra arma especial nova por nação: um projétil lento e pesado que corrige o rumo no caminho. Quem muda de direção várias vezes escapa.
-- Interceptadores: mísseis que saem sozinhos contra os mísseis que chegam. A quantidade se escolhe na aba "Munição".
+- Interceptadores: mísseis que saem sozinhos contra os mísseis que chegam na nave ou em uma aliada próxima. A quantidade se escolhe na aba "Munição".
 - `8` escolhe como os mísseis voam: direto, em leque, por vários lados, ou silencioso, com o motor desligado até chegar perto.
 - Iscas ativas: drones que se passam pela nave por 30 segundos.
 - Seis naves novas nas árvores: uma de guerra eletrônica e uma de apoio por nação. A de apoio conserta e reabastece quem voa ao lado dela.

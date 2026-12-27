@@ -21,6 +21,8 @@ const PDC_LIFE: f64 = 3.0;
 const RAIL_SLEW: f64 = 0.9;
 /// Distance from the target at which a carrier lets its load go, metres.
 const RELEASE: f64 = 5_200.0;
+/// How near a friend has to be for our interceptors to cover it, metres.
+const SHELTER: f64 = 6_000.0;
 
 #[derive(Debug, Clone)]
 pub struct Round {
@@ -591,6 +593,37 @@ impl Battle {
         });
     }
 
+    /// Missile that this ship should answer: one of its own first, and then, while it has more
+    /// than one interceptor left, one after somebody close by.
+    fn to_intercept(&self, index: usize) -> Option<u64> {
+        let open = |ship: usize| {
+            self.inbound(ShipId(ship))
+                .into_iter()
+                .find_map(|(at, time)| {
+                    let id = self.torpedoes[at].id;
+                    let answered = |other: &Torpedo| other.seek == Seek::Missile(id);
+                    let free = (2.4..15.0).contains(&time)
+                        && !self.torpedoes[at].is_waiting()
+                        && !self.torpedoes.iter().any(answered);
+                    free.then_some(id)
+                })
+        };
+        let ship = &self.ships[index];
+        open(index).or_else(|| {
+            let spare = ship.interceptors > 1;
+            let mut wing = Vec::new();
+            for (at, other) in self.ships.iter().enumerate().filter(|_| spare) {
+                let gap = other.pos.distance(ship.pos);
+                let friend = at != index && other.team == ship.team;
+                if friend && gap < SHELTER && other.is_present() && !other.destroyed {
+                    wing.push((gap, at));
+                }
+            }
+            wing.sort_by(|a, b| a.0.total_cmp(&b.0));
+            wing.into_iter().find_map(|(_, at)| open(at))
+        })
+    }
+
     /// Sends an interceptor after each missile nobody has answered yet.
     pub(super) fn launch_interceptors(&mut self, index: usize) {
         // Not at every step: finding who is coming takes a look at every missile.
@@ -613,14 +646,7 @@ impl Battle {
         let Some(tube) = tube else {
             return;
         };
-        let prey = self.inbound(ShipId(index)).into_iter().find(|(at, time)| {
-            let id = self.torpedoes[*at].id;
-            let answered = |other: &Torpedo| other.seek == Seek::Missile(id);
-            (2.4..15.0).contains(time)
-                && !self.torpedoes[*at].is_waiting()
-                && !self.torpedoes.iter().any(answered)
-        });
-        let Some(prey) = prey.map(|(at, _)| self.torpedoes[at].id) else {
+        let Some(prey) = self.to_intercept(index) else {
             return;
         };
         let ship = &mut self.ships[index];
@@ -1063,6 +1089,27 @@ mod tests {
             stopped += battle.tallies[id.0].torpedoes_stopped;
         }
         assert!((14..=24).contains(&stopped), "{stopped} of 24");
+    }
+
+    #[test]
+    fn a_neighbour_answers_for_a_ship_that_cannot() {
+        for (gap, stock, spent) in [(2_000.0, 4, true), (12_000.0, 4, false)] {
+            let (mut battle, id) = duel(ShipClass::Adriatic);
+            let at = DVec3::Y * gap;
+            let class = ShipClass::Adriatic;
+            let guard = battle.add_ship(class, "Guarda".into(), battle.ships[id.0].team, at, None);
+            for ship in &mut battle.ships {
+                ship.interceptors = 0;
+                for pdc in &mut ship.pdcs {
+                    pdc.ammo = 0;
+                }
+            }
+            battle.ships[guard.0].interceptors = stock;
+            incoming(&mut battle, id, DVec3::X * 14_000.0, 3);
+            arrivals(&mut battle);
+            let left = battle.ships[guard.0].interceptors;
+            assert_eq!(left < stock, spent, "{gap} m away with {stock}");
+        }
     }
 
     #[test]
