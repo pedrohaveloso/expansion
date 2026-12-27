@@ -42,6 +42,10 @@ src/
     update.rs    tela que cobre o menu durante uma atualização
     online.rs    sala, convites e ligação entre a rede e a batalha
     menu.rs      páginas do menu
+    sprites.rs   traçantes, fumaça e clarões, desenhados pela placa
+    sharpness.rs resolução automática da cena
+    cache.rs     texturas guardadas em disco
+    meter.rs     medidas de desempenho no log
     muster.rs    frotas da batalha personalizada
     tree.rs      árvore de tecnologia, carreira e nave em exibição
     munitions.rs página de munição
@@ -95,11 +99,13 @@ A simulação não conhece a tela. O mesmo `Battle` roda em testes sem janela.
 
 ## Batalhas grandes
 
-Com 64 naves há até 15 mil projéteis no ar. Medido em uma GTX 1050 com um Ryzen 7 1800X, o jogo fica entre 40 e 60 quadros por segundo e cai a 31 no pior momento. `cargo test --lib fleet_report -- --ignored --nocapture` mostra quanto custa um passo da simulação.
+Com 64 naves há até 15 mil projéteis no ar. Medido em uma GTX 1050 com um Ryzen 7 1800X, o jogo fica em 60 quadros por segundo, com cerca de 14 ms de trabalho na linha principal no pior momento, 1,2 GB de memória e de 680 a 870 MB na placa. A folga maior é da placa: o que costuma atrasar é o processador. `--meter` escreve essas medidas no log a cada segundo, e `cargo test --lib fleet_report -- --ignored --nocapture` mostra quanto custa um passo da simulação.
 
 - Cada projétil só é comparado com o que está na mesma faixa do campo (`Lane`, em `sim/mod.rs`).
-- As decisões dos capitães, a mira dos canhões e a triagem dos projéteis são divididas entre núcleos (`sim/share.rs`). Essas partes só leem o campo de batalha, e as respostas voltam em ordem, então a batalha é a mesma em qualquer computador.
-- Naves pequenas na tela usam um modelo aproximado, de poucos milhares de triângulos, e param de atualizar torres, chamas e radiadores (`choose_detail`, em `view/ships.rs`). A nave seguida, o alvo e os destroços têm sempre o modelo completo.
+- As decisões dos capitães, a mira dos canhões e a triagem dos projéteis são divididas entre núcleos (`sim/share.rs`), em threads que ficam abertas. Essas partes só leem o campo de batalha, e as respostas voltam em ordem, então a batalha é a mesma em qualquer computador.
+- Cada nave tem três modelos (`Detail`, em `view/ships.rs`). Abaixo de 15% da altura da tela, o casco perde o que é menor que um ponto e as torres viram parte dele. Abaixo de 6,5%, sobram poucos milhares de triângulos, sem chamas nem radiadores. A nave seguida, o alvo e os destroços têm sempre o modelo completo. Cada modelo é uma entidade sem pai comum, para que os escondidos não precisem acompanhar a nave.
+- Traçantes, faíscas, fumaça e clarões vão para a placa como registros de 48 bytes, e `sprites.wesl` calcula os cantos de cada um. Refazer as malhas no processador custava 8 ms por quadro, somadas a linha principal e a do desenho.
+- `sharpness.rs` reduz a cena a até 70% da largura e da altura quando a placa passa do tempo de um quadro, e `upscale.wesl` a espalha de volta antes do brilho. A interface fica fora disso. Se o atraso for do processador, nada muda, porque desenhar menos pontos não ajudaria.
 - As malhas vão comprimidas para a placa: 28 bytes por vértice, contra 64. As posições ficam de fora, porque com elas comprimidas os cascos somem da tela.
 - Os pedaços de uma nave destruída só vão para a placa quando a primeira daquela classe explode. Três classes são cortadas por vez.
 
@@ -130,7 +136,6 @@ No espaço da nave, a proa aponta para -Z, a popa para +Z e o dorso para +Y, em 
 - Três câmeras: principal, telescópio do alvo e câmera de impacto. As duas últimas desenham em texturas exibidas na interface.
 - Camadas: 0 é o mundo, 1 são os hologramas da câmera de impacto, 2 são os brilhos aumentados para serem vistos de longe. O telescópio não vê a camada 2.
 - Efeitos aditivos em `glow.wesl` devolvem alfa 0. O Bevy usa mistura pré-multiplicada, e qualquer alfa escurece o fundo.
-- Partículas e traçantes vão em três malhas refeitas a cada quadro.
 - Os quadros caem entre dois passos da simulação. Um efeito criado a partir de uma posição da simulação precisa passar por `Game::on_screen`, ou aparece deslocado alguns metros da nave.
 - Os jatos de manobra em `fx.rs` são deduzidos do giro e do deslocamento da nave: acende o bocal cujo empurrão ajuda o movimento.
 - O mapa é a câmera principal vista de fora, com linhas de `Gizmos` na camada 2. Não há uma segunda cena.
@@ -174,7 +179,7 @@ A imagem dos menus e da barra de armas sai do mesmo modelo.
 
 ## Inicialização
 
-`splash.rs` põe o agendamento `Boot` no lugar do `Main`. Ele só desenha a primeira tela e, depois que ela aparece, manda pintar as texturas e as imagens fora da linha principal. Quando os `Drafts` chegam, o `Main` começa, e só aí rodam os sistemas de `PreStartup` e `Startup`. Um trabalho novo e demorado na abertura deve entrar em `Drafts::paint`. O que roda em `First`, `PreUpdate`, `PostUpdate` ou `Last` já é chamado durante a primeira tela, antes de existirem `Style` e `Palette`.
+`splash.rs` põe o agendamento `Boot` no lugar do `Main`. Ele só desenha a primeira tela e, depois que ela aparece, manda pintar as texturas e as imagens fora da linha principal. `cache.rs` guarda as texturas dos cascos, das rochas e das bandeiras em `~/.cache/expansion`, ou em `%LOCALAPPDATA%\expansion\cache` no Windows, e um arquivo só vale se o código que pinta for o mesmo. Quando os `Drafts` chegam, o `Main` começa, e só aí rodam os sistemas de `PreStartup` e `Startup`. Um trabalho novo e demorado na abertura deve entrar em `Drafts::paint`. O que roda em `First`, `PreUpdate`, `PostUpdate` ou `Last` já é chamado durante a primeira tela, antes de existirem `Style` e `Palette`.
 
 `loading.rs` cobre a tela enquanto faltam modelos e enquanto a placa de vídeo prepara materiais (`Unready`). Na batalha, ele segura o relógio por `hold.loading`, e o convidado de uma partida pela rede só avisa que está pronto depois disso.
 
@@ -245,6 +250,7 @@ cargo run -- --demo --mode 2 --rate 4 --shot /caminho/b.png 8 --burst 6
 | `--board` | abre o quadro de avarias |
 | `--pause` | abre o menu de pausa |
 | `--keys` | abre a lista completa de teclas |
+| `--meter` | escreve no log, a cada segundo, quadros, tempo da linha principal e da placa, memória e resolução |
 | `--host` | abre uma sala e escreve o código no log; com `--demo`, inicia quando alguém entra |
 | `--guests` | com `--host --demo`, quantas pessoas esperar |
 | `--join` | entra na sala do código |

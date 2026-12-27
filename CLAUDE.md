@@ -47,7 +47,7 @@ O computador pode estar em uso: não envie teclado nem mouse sintéticos para te
 
 ## Código
 
-- `src/sim/` é a simulação: Rust puro, sem ECS, determinística por semente, passo fixo de 1/60 s, `f64`. Do Bevy usa só os tipos de matemática. Nada de renderização, tempo real ou entrada aqui.
+- `src/sim/` é a simulação: Rust puro, sem ECS, determinística por semente, passo fixo de 1/60 s, `f64`. Do Bevy usa só os tipos de matemática e, em `share.rs`, o grupo de threads. Nada de renderização, tempo real ou entrada aqui.
 - `src/net/` são as partidas pela rede. Mudou uma mensagem, uma nave ou uma regra de combate? Aumente `PROTOCOL` em `net/wire.rs`: os dois lados montam a batalha por conta própria.
 - Um campo novo em `Ship` que muda durante a batalha precisa entrar em `Condition` ou `Motion` (`sim/replica.rs`), ou os convidados não o veem.
 - `src/career.rs` são as regras da carreira, e `src/lineage.rs`, o tabuleiro de cada nação. Um campo novo no salvamento precisa de valor padrão.

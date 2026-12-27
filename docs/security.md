@@ -49,6 +49,12 @@ O anfitrião decide a batalha, mas nenhum dos lados confia no outro.
 
 O anfitrião ainda pode trapacear dentro desses limites, por exemplo inventando acertos. Isso é aceito, porque quem joga escolhe em que sala entra.
 
+## Disco
+
+| Proteção | Onde | Teste |
+| --- | --- | --- |
+| Uma textura guardada só é usada se o arquivo estiver íntegro e tiver sido pintada pelo mesmo código | `open`, em `view/cache.rs` | `a_damaged_or_foreign_file_is_painted_again` |
+
 ## Repositório
 
 - `gitleaks` roda no prek a cada commit e procura chaves e senhas.

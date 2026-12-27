@@ -105,7 +105,7 @@ A nave tem inércia, mas os propulsores gastam sozinhos a deriva lateral: ao sol
 
 Com um alvo selecionado, a faixa no painel dele, no canto superior esquerdo, mostra se o míssil chega até ele: no verde acerta mesmo que o alvo fuja, no amarelo só se ele não fugir.
 
-Volume, velocidade do mouse, qualidade gráfica e tamanho da interface ficam em Configurações, também disponível na pausa.
+Volume, velocidade do mouse, qualidade gráfica e tamanho da interface ficam em Configurações, também disponível na pausa. Com "Resolução automática", o jogo desenha a cena com menos pontos enquanto a placa de vídeo não dá conta.
 
 Configurações, recordes, carreira e campanha ficam em `~/.local/share/expansion`, ou em `%APPDATA%\expansion` no Windows. Se o jogo não conseguir ler um desses arquivos, ele começa do zero e guarda o antigo na mesma pasta, com um nome como `career.old-1.json`.
 

@@ -343,3 +343,17 @@ Completa "som só dentro do casco": quem perdeu a nave ouve o casco da nave que 
 ## 2026-12-26: `Esc` fecha antes de abrir
 
 `Esc` abria o menu por cima do mapa e do quadro de avarias. Ele passou a fechar primeiro o que estiver aberto, um de cada vez, e só então chega ao menu.
+
+## 2026-12-26: medir antes de otimizar
+
+A queda para 31 quadros com 64 naves parecia ser da placa de vídeo. A medição mostrou o contrário: a placa trabalhava cerca de 5 ms por quadro, e a linha principal, 28. O que mais pesava era refazer as malhas de partículas, que passaram a ser montadas na placa. A resolução automática entrou assim mesmo, para placas mais fracas e para quando outro programa disputa a placa.
+
+Compilar o nosso código com otimização total quase não mudou o tempo, então a versão de desenvolvimento serve para medir.
+
+## 2026-12-26: `mimalloc` no lugar do alocador do sistema
+
+No Linux, o alocador padrão guarda para cada thread a memória que ela usou, e o jogo faz modelos e texturas em muitas. Uma batalha de 64 naves ocupava 2,2 GB, dos quais pouco mais de 1 GB em uso. O `mimalloc` devolve o resto ao sistema. A opção `no_thp` evita as páginas de 2 MB, que levavam a conta de volta a 1,5 GB.
+
+## 2026-12-26: threads do Bevy na simulação
+
+A simulação criava threads novas três vezes por passo, o que levava mais tempo do que algumas das contas divididas entre elas. Ela passou a usar o `ComputeTaskPool`, que já existe no jogo. É a única peça do Bevy em `sim/` além da matemática, e não muda o resultado: batalhas inteiras, comparadas antes e depois, terminaram iguais em cada posição, peça e tripulante.

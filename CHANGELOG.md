@@ -22,7 +22,9 @@ O que muda para quem joga, da versão mais nova para a mais antiga.
 - Quem perde a nave pode acompanhar as naves aliadas com `Tab`, ouvindo o que cada uma ouve, ou voar pelo espaço com a câmera livre, na tecla `C`. Funciona também nas partidas com amigos.
 - `Esc` fecha o mapa, o quadro de avarias, a lista de teclas ou a câmera do caça. O menu só abre se não houver nada disso na tela.
 - Radiadores e canhões arrancados não tremem mais enquanto se afastam.
-- Batalhas grandes ficaram bem mais leves, tanto na simulação quanto no desenho.
+- Batalhas grandes ficaram bem mais leves. Com 64 naves em combate, o computador de referência mantém 60 quadros por segundo, e a memória usada caiu quase pela metade.
+- O jogo abre em cerca de metade do tempo a partir da segunda vez, porque guarda em disco as texturas que pinta.
+- "Resolução automática", em Configurações, desenha a cena com um pouco menos de pontos enquanto a placa de vídeo não dá conta. Os textos e painéis continuam nítidos.
 - Propulsores, torres e lâmpadas que flutuavam ao lado de 46 naves agora estão presos ao casco.
 - Armas novas em 75 naves: lasers que queimam mísseis, obuseiros, foguetes e minas, com a tecla `4`.
 - Você escolhe quais mísseis e projéteis cada nave leva, na página "Munição". Na batalha, apertar de novo a tecla da arma troca o que ela dispara.
