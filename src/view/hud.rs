@@ -1,31 +1,25 @@
-//! Battle interface: markers over the world, ship status, weapons, target and event log.
+//! What a battle writes over the world: marks on ships and shots, the goal and the warnings on
+//! top, the log above the console, and the list of keys. The console itself is `console.rs`.
 
-use super::camera::{
-    Assist, Helm, MainCamera, TELESCOPE_SIZE, TelescopeImage, Trigger, concerns, has,
-};
+use super::camera::{Assist, Helm, MainCamera, TelescopeImage, Trigger, concerns};
 use super::chart::{Chart, trip};
+use super::console::{self, HOT, Names};
 use super::damage::{self, state_color};
 use super::game::{Game, Mode, Screen, step_battle};
 use super::glyphs::{Glyph, of_module};
-use super::keys::{relabel, say};
+use super::keys::say;
 use super::online::Online;
-use super::portraits::close_up;
 use super::ui::{
-    BAD, DIM, FOE, FRIEND, GOOD, INK, PLATE, RIM, SIDE, SIDE_INNER, SIDE_PAD, Style, TEXT, TRACK,
-    WARN, column, distance, photo, row, set_text, side_color, speed,
+    BAD, CONSOLE, DIM, FOE, FRIEND, GOOD, INK, PLATE, RIM, Style, TEXT, WARN, column, distance,
+    row, set_text, side_color,
 };
-use crate::sim::ai::Order;
-use crate::sim::arms::Special;
-use crate::sim::fit::Bay;
 use crate::sim::hangar::{FLIGHTS, Sortie};
-use crate::sim::math::{G, lead_direction};
+use crate::sim::math::lead_direction;
 use crate::sim::mission::{Fate, Objective};
 use crate::sim::navigation::{AT_REST, stopping_distance};
-use crate::sim::ordnance::{Course, Decoy, rail_solution};
-use crate::sim::sense::Known;
-use crate::sim::ship::{Core, Health, ModuleState, PdcMode, Power, SINK_ROOM, Ship};
-use crate::sim::spec::{ModuleKind, ShipClass};
-use crate::sim::stores::Store;
+use crate::sim::ordnance::{Decoy, rail_solution};
+use crate::sim::ship::{Core, Health, ModuleState, Ship};
+use crate::sim::spec::ModuleKind;
 use crate::sim::{Battle, ESCAPE_RANGE, Event, Loss, ShipId, Verdict};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
@@ -33,11 +27,7 @@ use bevy::prelude::*;
 const TORPEDO_MARKERS: usize = 32;
 const SHIP_MARKERS: usize = 100;
 const PHANTOM_MARKERS: usize = 4;
-/// With more ships than this around, only the ones being looked at show their names.
-const CROWD: usize = 14;
 const LOG_LINES: usize = 5;
-/// Broken parts named on the target panel.
-const BROKEN: usize = 4;
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum Marker {
@@ -58,12 +48,17 @@ enum Marker {
 struct MarkerLabel;
 
 /// Tracking below which a ship is a guess: a broken frame, and about how far it is.
-const VAGUE: f64 = 0.35;
+pub const VAGUE: f64 = 0.35;
 /// Tracking above which it is as plain as it gets.
 const PLAIN: f64 = 0.70;
 
+/// Side of the frame around a ship, around the target and around a craft.
+const FRAME: f32 = 28.0;
+const AIMED: f32 = 42.0;
+const CRAFT: f32 = 15.0;
+
 /// How strong the frame of a ship is drawn, from how well it is tracked.
-fn firmness(quality: f64) -> f32 {
+pub fn firmness(quality: f64) -> f32 {
     let share = ((quality - VAGUE) / (PLAIN - VAGUE)).clamp(0.0, 1.0) as f32;
     0.55 + 0.45 * share
 }
@@ -77,150 +72,19 @@ fn range_of(metres: f64, quality: f64) -> String {
     }
 }
 
-/// Readings that would only show through a panel opened over them.
-#[derive(Component)]
-struct Beneath;
-
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum Readout {
     Alert,
     Assist,
     Paused,
-    /// How to use the chart, while it is open.
-    ChartHint,
     Objective,
     Rate,
-    Speed,
-    /// Speed relative to the target.
-    Relative,
-    Load,
-    Throttle,
-    Target,
-    TargetClass,
-    Distance,
-    Closing,
-    Aim,
     Verdict,
 }
 
 /// Plate that shows only while its reading has something to say.
 #[derive(Component)]
 struct Framed(Readout);
-
-#[derive(Component, Clone, Copy, PartialEq, Eq)]
-enum Gauge {
-    /// How well our sensors hold the target.
-    Track,
-    Heat,
-    DeltaV,
-    Strain,
-    Pressure,
-    Throttle,
-}
-
-/// Number beside a gauge.
-#[derive(Component)]
-struct GaugeText(Gauge);
-
-/// What the weapon bar holds, in order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Item {
-    Railgun,
-    Pdc,
-    Torpedo,
-    Special,
-    Wing,
-    Decoy,
-    Radiator,
-    Cabin,
-    Power,
-    Bay,
-}
-
-impl Item {
-    const ALL: [Self; 10] = [
-        Self::Railgun,
-        Self::Pdc,
-        Self::Torpedo,
-        Self::Special,
-        Self::Wing,
-        Self::Decoy,
-        Self::Radiator,
-        Self::Cabin,
-        Self::Power,
-        Self::Bay,
-    ];
-
-    /// What the key of the slot takes in hand.
-    fn trigger(self) -> Option<Trigger> {
-        match self {
-            Self::Railgun => Some(Trigger::Railgun),
-            Self::Pdc => Some(Trigger::Pdc),
-            Self::Torpedo => Some(Trigger::Torpedo),
-            Self::Special => Some(Trigger::Special),
-            Self::Wing => Some(Trigger::Wing),
-            Self::Decoy | Self::Radiator | Self::Cabin | Self::Power | Self::Bay => None,
-        }
-    }
-
-    /// Whether the ship has something to put in the slot.
-    fn is_aboard(self, me: &Ship) -> bool {
-        match (self, self.trigger()) {
-            (_, Some(trigger)) => has(me, trigger),
-            (Self::Bay, _) => matches!(me.spec.fit.bay, Bay::Sink | Bay::Phantoms),
-            _ => true,
-        }
-    }
-}
-
-/// Plate of one box in the weapon bar, and the frame it gets while it is in hand.
-#[derive(Component)]
-struct Slot(Item);
-
-#[derive(Component)]
-struct SlotFrame(Item);
-
-#[derive(Component)]
-struct SlotImage(Item);
-
-#[derive(Component, Clone, Copy)]
-enum SlotText {
-    Key(Item),
-    /// Interceptors ready to leave by themselves.
-    Interceptors,
-    Count(Item),
-    State(Item),
-}
-
-/// Shade that drains as the weapon reloads.
-#[derive(Component)]
-struct SlotShade(Item);
-
-/// One lamp per gun, turret or tube.
-#[derive(Component)]
-struct SlotLamp(Item, usize);
-
-/// One dot for each kind of munition in a slot.
-#[derive(Component)]
-struct SlotLot(Item, usize);
-
-/// One order for the squadron: its plate, and what is written on it.
-#[derive(Component)]
-struct OrderPlate(usize);
-
-#[derive(Component)]
-struct OrderInk(usize);
-
-#[derive(Component)]
-struct OrderBar;
-
-/// What is in force and changes with a key of its own.
-#[derive(Component)]
-enum OrderWord {
-    To,
-    Stance,
-    Shape,
-}
 
 /// One line of the log.
 #[derive(Component)]
@@ -232,18 +96,16 @@ struct LogMark(usize);
 #[derive(Component)]
 struct LogText(usize);
 
-/// One broken part of the target.
-#[derive(Component)]
-struct BrokenPart(usize);
-
-#[derive(Component)]
-struct BrokenMark(usize);
-
-#[derive(Component)]
-struct BrokenName(usize);
-
 #[derive(Component)]
 struct HudRoot;
+
+/// Cross in the middle of the view.
+#[derive(Component)]
+struct Reticle;
+
+/// What the flight computer says, under the ship.
+#[derive(Component)]
+struct Bay;
 
 /// The list of keys, or the way to it.
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
@@ -251,13 +113,6 @@ enum HelpPanel {
     Every,
     Hint,
 }
-
-#[derive(Component)]
-struct TelescopePanel;
-
-/// Panels that only make sense with a ship to command.
-#[derive(Component)]
-pub struct Commanding;
 
 struct Note {
     glyph: Glyph,
@@ -301,15 +156,7 @@ impl Plugin for HudPlugin {
             .add_systems(OnEnter(Screen::Battle), spawn_hud)
             .add_systems(
                 Update,
-                (
-                    write_log,
-                    update_readouts,
-                    update_orders,
-                    update_target,
-                    update_gauges,
-                    update_slots,
-                    update_panels,
-                )
+                (write_log, update_readouts, update_panels)
                     .after(step_battle)
                     .run_if(in_state(Screen::Battle)),
             )
@@ -319,39 +166,6 @@ impl Plugin for HudPlugin {
                     .after(TransformSystems::Propagate)
                     .run_if(in_state(Screen::Battle)),
             );
-    }
-}
-
-fn panel(node: Node) -> impl Bundle {
-    (
-        Node {
-            width: px(SIDE),
-            padding: UiRect::all(px(SIDE_PAD)),
-            flex_direction: FlexDirection::Column,
-            row_gap: px(7),
-            ..node
-        },
-        BackgroundColor(PLATE),
-    )
-}
-
-/// Column of panels in one corner of the screen.
-fn corner(left: bool, top: bool) -> Node {
-    let edge = |here: bool| if here { px(RIM) } else { Val::Auto };
-    Node {
-        position_type: PositionType::Absolute,
-        left: edge(left),
-        right: edge(!left),
-        top: edge(top),
-        bottom: edge(!top),
-        ..column(8.0)
-    }
-}
-
-fn column_of_readings() -> Node {
-    Node {
-        align_items: AlignItems::Center,
-        ..column(8.0)
     }
 }
 
@@ -381,6 +195,79 @@ fn framed(f: &Style, readout: Readout, size: f32, color: Color) -> impl Bundle +
     )
 }
 
+fn spawn_markers(root: &mut ChildSpawnerCommands, f: &Style) {
+    let mut marker = |kind: Marker, size: f32, border: f32, color: Color, radius: BorderRadius| {
+        root.spawn((
+            kind,
+            Node {
+                position_type: PositionType::Absolute,
+                width: px(size),
+                height: px(size),
+                border: UiRect::all(px(border)),
+                border_radius: radius,
+                ..default()
+            },
+            BorderColor::all(color),
+            ImageNode::new(f.glyph_image(Glyph::Bracket)).with_color(Color::NONE),
+            Visibility::Hidden,
+        ))
+        .with_children(|parent| {
+            parent.spawn((
+                f.bold("", 18.0, color),
+                shadow(),
+                MarkerLabel,
+                Node {
+                    position_type: PositionType::Absolute,
+                    ..default()
+                },
+            ));
+        });
+    };
+    for slot in 0..SHIP_MARKERS {
+        marker(Marker::Ship(slot), FRAME, 0.0, FOE, BorderRadius::ZERO);
+    }
+    for slot in 0..TORPEDO_MARKERS {
+        marker(Marker::Torpedo(slot), 9.0, 2.0, WARN, BorderRadius::ZERO);
+    }
+    for slot in 0..PHANTOM_MARKERS {
+        marker(Marker::Phantom(slot), FRAME, 0.0, FOE, BorderRadius::ZERO);
+    }
+    marker(Marker::Nose, 18.0, 1.5, TEXT, BorderRadius::MAX);
+    marker(Marker::Lead, 26.0, 2.5, TEXT, BorderRadius::MAX);
+    marker(Marker::PdcLead, 14.0, 2.0, WARN, BorderRadius::MAX);
+    marker(Marker::SpecialLead, 26.0, 2.5, TEXT, BorderRadius::MAX);
+    marker(Marker::Prograde, 12.0, 1.5, FRIEND, BorderRadius::MAX);
+    marker(Marker::Own, 14.0, 2.0, FRIEND, BorderRadius::MAX);
+    // Fixed reticle.
+    for (w, h) in [(18.0, 1.5), (1.5, 18.0)] {
+        root.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: percent(50),
+                top: percent(50),
+                width: px(w),
+                height: px(h),
+                margin: UiRect {
+                    left: px(-w / 2.0),
+                    top: px(-h / 2.0),
+                    ..default()
+                },
+                ..default()
+            },
+            Reticle,
+            BackgroundColor(TEXT.with_alpha(0.85)),
+        ));
+    }
+}
+
+/// Words over the world, readable on a bright planet too.
+fn shadow() -> TextShadow {
+    TextShadow {
+        offset: Vec2::splat(1.5),
+        color: Color::BLACK.with_alpha(0.9),
+    }
+}
+
 fn spawn_hud(
     mut commands: Commands,
     style: Res<Style>,
@@ -404,40 +291,40 @@ fn spawn_hud(
         ))
         .with_children(|root| {
             spawn_markers(root, f);
-            // The enemy on the left and our ship on the right: how each one is stands above,
-            // and what we do about it below.
-            root.spawn(corner(true, true)).with_children(|side| {
-                spawn_target(side, f, &telescope, me);
-            });
-            root.spawn(corner(false, true)).with_children(|side| {
-                spawn_status(side, f, me);
+            root.spawn(Node {
+                position_type: PositionType::Absolute,
+                left: px(24),
+                bottom: px(CONSOLE + 14.0),
+                ..column(12.0)
+            })
+            .with_children(|side| {
                 spawn_log(side, f);
-            });
-            root.spawn(corner(true, false)).with_children(|side| {
-                super::radar::spawn(side, f);
                 super::flights::spawn(side, f, &game.battle, me);
             });
-            spawn_weapons(root, f, me);
+            console::spawn(root, f, &telescope, me);
+            super::squad::spawn(root, f);
             root.spawn(middle(Node {
                 top: px(RIM),
                 ..default()
             }))
             .with_children(|top| {
-                top.spawn((Beneath, column_of_readings()))
-                    .with_children(|top| {
-                        top.spawn(framed(f, Readout::Objective, 22.0, TEXT));
-                        spawn_orders(top, f);
-                        top.spawn(framed(f, Readout::Rate, 18.0, WARN));
-                    });
+                top.spawn((f.bold("", 24.0, TEXT), shadow(), Readout::Objective));
+                top.spawn((f.bold("", 20.0, WARN), shadow(), Readout::Rate));
                 // Whatever else is open, this one stays on top.
                 top.spawn((GlobalZIndex(7), Node::default()))
-                    .with_child(framed(f, Readout::Alert, 28.0, INK));
+                    .with_child(framed(f, Readout::Alert, 26.0, INK));
             });
             root.spawn(middle(Node {
                 top: percent(38),
                 ..default()
             }))
-            .with_child(framed(f, Readout::Paused, 30.0, WARN));
+            .with_child(framed(f, Readout::Paused, 28.0, TEXT));
+            // In the bay of the console, under the ship.
+            root.spawn((Bay, middle(Node::default()))).with_child((
+                f.bold("", 20.0, TEXT),
+                shadow(),
+                Readout::Assist,
+            ));
             spawn_key_hint(root, f);
             spawn_every_key(root, f);
             damage::spawn_board(root, f, me);
@@ -446,877 +333,21 @@ fn spawn_hud(
 }
 
 fn spawn_log(side: &mut ChildSpawnerCommands, f: &Style) {
-    side.spawn(column(2.0)).with_children(|list| {
+    side.spawn(column(4.0)).with_children(|list| {
         for line in 0..LOG_LINES {
             list.spawn((
                 LogLine(line),
                 Node {
-                    width: px(SIDE),
-                    padding: UiRect::axes(px(SIDE_PAD), px(4)),
                     display: Display::None,
-                    ..row(8.0)
+                    ..row(9.0)
                 },
-                BackgroundColor(PLATE),
                 children![
-                    (f.glyph(Glyph::Fire, 15.0, TEXT), LogMark(line)),
-                    (
-                        Node {
-                            width: px(SIDE_INNER - 23.0),
-                            ..default()
-                        },
-                        children![(f.paragraph("", 18.0, TEXT), LogText(line))],
-                    )
+                    (f.glyph(Glyph::Fire, 19.0, TEXT), LogMark(line)),
+                    (f.text("", 20.0, TEXT), shadow(), LogText(line))
                 ],
             ));
         }
     });
-}
-
-const ORDERS: [(&str, Glyph, &str); 4] = [
-    ("F5", Glyph::Decoy, "Livre"),
-    ("F6", Glyph::Operations, "Atacar alvo"),
-    ("F7", Glyph::Escort, "Me cobrir"),
-    ("F8", Glyph::Escape, "Recuar"),
-];
-
-fn spawn_orders(top: &mut ChildSpawnerCommands, f: &Style) {
-    top.spawn((
-        OrderBar,
-        Node {
-            display: Display::None,
-            align_items: AlignItems::Center,
-            ..column(2.0)
-        },
-    ))
-    .with_children(|lines| {
-        lines.spawn(row(2.0)).with_children(|bar| {
-            for (index, (key, glyph, name)) in ORDERS.into_iter().enumerate() {
-                bar.spawn((
-                    OrderPlate(index),
-                    Node {
-                        height: px(30),
-                        padding: UiRect::horizontal(px(10)),
-                        ..row(7.0)
-                    },
-                    BackgroundColor(PLATE),
-                    children![
-                        (f.bold(&relabel(key), 18.0, DIM), OrderInk(index)),
-                        f.glyph(glyph, 16.0, DIM),
-                        (f.bold(name, 18.0, TEXT), OrderInk(index))
-                    ],
-                ));
-            }
-        });
-        lines.spawn(row(2.0)).with_children(|bar| {
-            for (key, glyph, word) in [
-                ("F4", Glyph::Online, OrderWord::To),
-                ("F3", Glyph::Range, OrderWord::Stance),
-                ("F2", Glyph::Follow, OrderWord::Shape),
-            ] {
-                bar.spawn((
-                    Node {
-                        height: px(28),
-                        padding: UiRect::horizontal(px(10)),
-                        ..row(7.0)
-                    },
-                    BackgroundColor(PLATE),
-                    children![
-                        f.bold(&relabel(key), 18.0, DIM),
-                        f.glyph(glyph, 16.0, DIM),
-                        (f.text("", 18.0, TEXT), word)
-                    ],
-                ));
-            }
-        });
-    });
-}
-
-fn spawn_markers(root: &mut ChildSpawnerCommands, f: &Style) {
-    let mut marker = |kind: Marker, size: f32, border: f32, color: Color, radius: BorderRadius| {
-        root.spawn((
-            kind,
-            Node {
-                position_type: PositionType::Absolute,
-                width: px(size),
-                height: px(size),
-                border: UiRect::all(px(border)),
-                border_radius: radius,
-                ..default()
-            },
-            BorderColor::all(color),
-            ImageNode::new(f.glyph_image(Glyph::Contact)).with_color(Color::NONE),
-            Visibility::Hidden,
-        ))
-        .with_children(|parent| {
-            parent.spawn((
-                f.bold("", 18.0, color),
-                // Names also pass over bright planets.
-                TextBackgroundColor(PLATE.with_alpha(0.42)),
-                MarkerLabel,
-                Node {
-                    position_type: PositionType::Absolute,
-                    ..default()
-                },
-            ));
-        });
-    };
-    for slot in 0..SHIP_MARKERS {
-        marker(Marker::Ship(slot), 30.0, 1.5, FOE, BorderRadius::ZERO);
-    }
-    for slot in 0..TORPEDO_MARKERS {
-        marker(Marker::Torpedo(slot), 9.0, 2.0, WARN, BorderRadius::ZERO);
-    }
-    for slot in 0..PHANTOM_MARKERS {
-        marker(Marker::Phantom(slot), 30.0, 1.5, FOE, BorderRadius::ZERO);
-    }
-    marker(Marker::Nose, 18.0, 1.5, TEXT, BorderRadius::MAX);
-    marker(Marker::Lead, 22.0, 2.0, GOOD, BorderRadius::MAX);
-    marker(Marker::PdcLead, 14.0, 2.0, WARN, BorderRadius::MAX);
-    marker(Marker::SpecialLead, 26.0, 2.0, GOOD, BorderRadius::MAX);
-    marker(Marker::Prograde, 12.0, 1.5, FRIEND, BorderRadius::MAX);
-    marker(Marker::Own, 14.0, 2.0, GOOD, BorderRadius::MAX);
-    // Fixed reticle.
-    for (w, h) in [(18.0, 1.5), (1.5, 18.0)] {
-        root.spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                left: percent(50),
-                top: percent(50),
-                width: px(w),
-                height: px(h),
-                margin: UiRect {
-                    left: px(-w / 2.0),
-                    top: px(-h / 2.0),
-                    ..default()
-                },
-                ..default()
-            },
-            BackgroundColor(Color::srgba(0.9, 0.95, 1.0, 0.8)),
-        ));
-    }
-}
-
-/// Name and number over a bar, two to a line.
-fn gauge(parent: &mut ChildSpawnerCommands, f: &Style, glyph: Glyph, name: &str, kind: Gauge) {
-    let width = (SIDE_INNER - 16.0) / 2.0;
-    parent
-        .spawn(Node {
-            width: px(width),
-            ..column(4.0)
-        })
-        .with_children(|cell| {
-            cell.spawn(row(6.0)).with_children(|line| {
-                line.spawn(f.glyph(glyph, 15.0, DIM));
-                line.spawn((
-                    Node {
-                        flex_grow: 1.0,
-                        ..default()
-                    },
-                    children![f.text(name, 18.0, DIM)],
-                ));
-                line.spawn((f.bold("", 18.0, TEXT), GaugeText(kind)));
-            });
-            cell.spawn((
-                Node {
-                    width: percent(100),
-                    height: px(5),
-                    ..default()
-                },
-                BackgroundColor(TRACK),
-                children![(
-                    kind,
-                    Node {
-                        height: percent(100),
-                        width: percent(0),
-                        ..default()
-                    },
-                    BackgroundColor(TEXT),
-                )],
-            ));
-        });
-}
-
-fn spawn_status(side: &mut ChildSpawnerCommands, f: &Style, me: &Ship) {
-    side.spawn((Commanding, panel(Node::default())))
-        .with_children(|column| {
-            column.spawn(row(8.0)).with_children(|name| {
-                name.spawn(f.bold(&me.name, 18.0, TEXT));
-                name.spawn(f.text(me.spec.name, 18.0, DIM));
-            });
-            damage::spawn_plan(column, f, me, damage::SMALL);
-            damage::spawn_crew(column, f, me);
-            column
-                .spawn(Node {
-                    width: px(SIDE_INNER),
-                    flex_wrap: FlexWrap::Wrap,
-                    column_gap: px(16),
-                    row_gap: px(10),
-                    margin: UiRect::top(px(4)),
-                    ..default()
-                })
-                .with_children(|grid| {
-                    gauge(grid, f, Glyph::Heat, "Calor", Gauge::Heat);
-                    gauge(grid, f, Glyph::Fuel, "Δv", Gauge::DeltaV);
-                    gauge(grid, f, Glyph::Strain, "Esforço", Gauge::Strain);
-                    gauge(grid, f, Glyph::Pressure, "Pressão", Gauge::Pressure);
-                });
-        });
-}
-
-/// Height of the weapon bar.
-const BAR: f32 = 88.0;
-
-/// How many separate units a slot stands for.
-fn units(me: &Ship, item: Item) -> usize {
-    match item {
-        Item::Railgun => me.railguns.len(),
-        Item::Pdc => me.pdcs.len(),
-        Item::Torpedo => me.tubes.len(),
-        Item::Special => me.gadgets.len(),
-        Item::Wing | Item::Decoy | Item::Radiator | Item::Cabin | Item::Power | Item::Bay => 0,
-    }
-}
-
-fn slot_key(item: Item) -> &'static str {
-    match item {
-        Item::Railgun => "1",
-        Item::Pdc => "2",
-        Item::Torpedo => "3",
-        Item::Special => "4",
-        Item::Wing => "5",
-        Item::Decoy => "V",
-        Item::Radiator => "L",
-        Item::Cabin => "K",
-        Item::Power => "I",
-        Item::Bay => "7",
-    }
-}
-
-fn spawn_weapons(root: &mut ChildSpawnerCommands, f: &Style, me: &Ship) {
-    root.spawn(middle(Node {
-        bottom: px(RIM),
-        ..default()
-    }))
-    .with_children(|column| {
-        column.spawn(framed(f, Readout::ChartHint, 18.0, WARN));
-        column
-            .spawn((Beneath, Node::default()))
-            .with_child(framed(f, Readout::Assist, 18.0, GOOD));
-        column
-            .spawn((
-                Commanding,
-                Node {
-                    column_gap: px(6),
-                    ..default()
-                },
-            ))
-            .with_children(|bar| {
-                spawn_flight(bar, f);
-                for item in Item::ALL {
-                    if item == Item::Decoy {
-                        // Weapons to the left, ship systems to the right.
-                        bar.spawn(Node {
-                            width: px(4),
-                            ..default()
-                        });
-                    }
-                    if item.is_aboard(me) {
-                        spawn_slot(bar, f, me, item);
-                    }
-                }
-            });
-    });
-}
-
-/// Speed, load and the throttle.
-fn spawn_flight(bar: &mut ChildSpawnerCommands, f: &Style) {
-    bar.spawn((
-        Node {
-            height: px(BAR),
-            padding: UiRect::axes(px(12), px(8)),
-            column_gap: px(8),
-            ..default()
-        },
-        BackgroundColor(PLATE),
-    ))
-    .with_children(|plate| {
-        plate
-            .spawn(Node {
-                width: px(130),
-                justify_content: JustifyContent::SpaceBetween,
-                ..column(0.0)
-            })
-            .with_children(|words| {
-                words.spawn((f.title("", 36.0, TEXT), Readout::Speed));
-                words.spawn(row(6.0)).with_children(|line| {
-                    line.spawn((f.text("", 18.0, DIM), Readout::Relative));
-                });
-            });
-        plate
-            .spawn(Node {
-                width: px(52),
-                align_items: AlignItems::FlexEnd,
-                justify_content: JustifyContent::SpaceBetween,
-                ..column(0.0)
-            })
-            .with_children(|words| {
-                words.spawn((f.bold("", 22.0, TEXT), Readout::Throttle));
-                words.spawn((f.text("", 18.0, DIM), Readout::Load));
-            });
-        plate
-            .spawn((
-                Node {
-                    width: px(12),
-                    height: percent(100),
-                    ..default()
-                },
-                BackgroundColor(TRACK),
-            ))
-            .with_children(|track| {
-                track.spawn((
-                    Gauge::Throttle,
-                    Node {
-                        position_type: PositionType::Absolute,
-                        bottom: px(0),
-                        width: percent(100),
-                        height: percent(0),
-                        ..default()
-                    },
-                    BackgroundColor(FRIEND),
-                ));
-                // Cruise limit; anything above strains the crew.
-                track.spawn((
-                    Node {
-                        position_type: PositionType::Absolute,
-                        bottom: percent(50),
-                        left: px(-4),
-                        width: px(20),
-                        height: px(2),
-                        ..default()
-                    },
-                    BackgroundColor(WARN),
-                ));
-            });
-    });
-}
-
-fn spawn_slot(bar: &mut ChildSpawnerCommands, f: &Style, me: &Ship, item: Item) {
-    let arms = me.spec.arms;
-    let (width, picture) = match item {
-        Item::Railgun => (132.0, f.rail(arms.rail, 108.0)),
-        Item::Pdc => (136.0, f.cannon(arms.cannon, 108.0)),
-        Item::Torpedo => (132.0, f.missile(arms.missile, 108.0)),
-        Item::Special => {
-            let special = arms.special.unwrap_or(Special::Farol);
-            (108.0, f.special(special, 92.0))
-        }
-        Item::Wing => (108.0, close_up(f, wing_class(me, 0), 88.0)),
-        Item::Decoy => (72.0, photo(f.glyph_image(Glyph::Decoy), 30.0, 30.0)),
-        Item::Radiator => (72.0, photo(f.glyph_image(Glyph::Radiator), 30.0, 30.0)),
-        Item::Cabin => (72.0, photo(f.glyph_image(Glyph::Cabin), 30.0, 30.0)),
-        Item::Power => (72.0, photo(f.glyph_image(Glyph::Power), 30.0, 30.0)),
-        Item::Bay => {
-            let glyph = match me.spec.fit.bay {
-                Bay::Phantoms => Glyph::Phantom,
-                Bay::Sink | Bay::Workshop | Bay::Flares | Bay::Empty => Glyph::Heat,
-            };
-            (72.0, photo(f.glyph_image(glyph), 30.0, 30.0))
-        }
-    };
-    let corner = |left: Val, right: Val, top: Val, bottom: Val| Node {
-        position_type: PositionType::Absolute,
-        left,
-        right,
-        top,
-        bottom,
-        ..default()
-    };
-    bar.spawn((
-        Slot(item),
-        Node {
-            width: px(width),
-            height: px(BAR),
-            overflow: Overflow::clip(),
-            ..default()
-        },
-        BackgroundColor(PLATE),
-    ))
-    .with_children(|slot| {
-        slot.spawn((
-            SlotShade(item),
-            Node {
-                width: percent(100),
-                height: percent(0),
-                ..corner(px(0), Val::Auto, Val::Auto, px(0))
-            },
-            BackgroundColor(FRIEND.with_alpha(0.24)),
-        ));
-        let (image, size) = picture;
-        slot.spawn((
-            SlotImage(item),
-            image,
-            Node {
-                width: size.width,
-                height: size.height,
-                ..corner(
-                    if item.trigger().is_some() {
-                        px(8)
-                    } else {
-                        px((width - 30.0) / 2.0)
-                    },
-                    Val::Auto,
-                    px(22),
-                    Val::Auto,
-                )
-            },
-        ));
-        slot.spawn((
-            f.bold(&relabel(slot_key(item)), 18.0, DIM),
-            SlotText::Key(item),
-            corner(px(8), Val::Auto, px(3), Val::Auto),
-        ));
-        slot.spawn((
-            f.bold("", 24.0, TEXT),
-            SlotText::Count(item),
-            corner(Val::Auto, px(8), Val::Auto, px(3)),
-        ));
-        if item == Item::Pdc && me.interceptors > 0 {
-            slot.spawn((
-                row(3.0),
-                children![
-                    f.glyph(Glyph::Interceptor, 15.0, FRIEND),
-                    (f.bold("", 18.0, FRIEND), SlotText::Interceptors)
-                ],
-            ))
-            .insert(Node {
-                column_gap: px(2),
-                align_items: AlignItems::Center,
-                ..corner(px(25), Val::Auto, px(3), Val::Auto)
-            });
-        }
-        slot.spawn((
-            f.bold("", 18.0, DIM),
-            SlotText::State(item),
-            corner(px(8), Val::Auto, Val::Auto, px(4)),
-        ));
-        let lots = lots(me, item);
-        if lots.len() > 1 {
-            slot.spawn(Node {
-                column_gap: px(3),
-                ..corner(px(9), Val::Auto, px(23), Val::Auto)
-            })
-            .with_children(|dots| {
-                for lot in 0..lots.len() {
-                    dots.spawn((
-                        SlotLot(item, lot),
-                        Node {
-                            width: px(6),
-                            height: px(6),
-                            border_radius: BorderRadius::MAX,
-                            ..default()
-                        },
-                        BackgroundColor(DIM),
-                    ));
-                }
-            });
-        }
-        slot.spawn(Node {
-            column_gap: px(2),
-            row_gap: px(2),
-            flex_wrap: FlexWrap::WrapReverse,
-            justify_content: JustifyContent::FlexEnd,
-            // Beside the interceptors there is room for half as many.
-            max_width: px(if item == Item::Pdc { 68.0 } else { 92.0 }),
-            ..corner(Val::Auto, px(8), px(8), Val::Auto)
-        })
-        .with_children(|lamps| {
-            for unit in 0..units(me, item) {
-                lamps.spawn((
-                    SlotLamp(item, unit),
-                    Node {
-                        width: px(6),
-                        height: px(5),
-                        ..default()
-                    },
-                    BackgroundColor(GOOD),
-                ));
-            }
-        });
-        // Drawn over the plate: a border of its own would leave the plate smaller than its
-        // neighbours while no weapon is in hand.
-        slot.spawn((
-            SlotFrame(item),
-            Node {
-                width: percent(100),
-                height: percent(100),
-                border: UiRect::all(px(3)),
-                ..corner(px(0), Val::Auto, px(0), Val::Auto)
-            },
-            BorderColor::all(Color::NONE),
-        ));
-    });
-}
-
-/// What the craft of a flight are.
-fn wing_class(me: &Ship, flight: usize) -> ShipClass {
-    me.loadout
-        .flights
-        .map_or(me.spec.class, |flights| flights[flight.min(1)])
-}
-
-/// How many there are of each kind of munition in a slot, in the order the key follows.
-fn lots(me: &Ship, item: Item) -> Vec<u32> {
-    match item {
-        Item::Railgun => me.slugs.lots.iter().map(|lot| lot.1).collect(),
-        Item::Torpedo => me.torpedoes.lots.iter().map(|lot| lot.1).collect(),
-        Item::Pdc
-        | Item::Special
-        | Item::Wing
-        | Item::Decoy
-        | Item::Radiator
-        | Item::Cabin
-        | Item::Power
-        | Item::Bay => Vec::new(),
-    }
-}
-
-/// Condition of one gun, turret or tube.
-fn unit_color(me: &Ship, item: Item, unit: usize) -> Color {
-    let (module, ready) = match item {
-        Item::Railgun => (
-            me.spec.railguns[unit].module,
-            me.railguns[unit].cooldown <= 0.0,
-        ),
-        Item::Pdc => (me.spec.pdcs[unit].module, me.pdcs[unit].ammo > 0),
-        Item::Torpedo => (me.spec.tubes[unit].module, me.tubes[unit] <= 0.0),
-        Item::Special => {
-            let gadget = &me.gadgets[unit];
-            let fed = gadget.rounds > 0 || is_laser(me);
-            (me.spec.specials[unit].module, gadget.cooldown <= 0.0 && fed)
-        }
-        Item::Wing | Item::Decoy | Item::Radiator | Item::Cabin | Item::Power | Item::Bay => {
-            return DIM;
-        }
-    };
-    match me.modules[module].state() {
-        ModuleState::Destroyed => BAD,
-        ModuleState::Damaged | ModuleState::Critical => WARN,
-        ModuleState::Working if ready => GOOD,
-        ModuleState::Working => DIM.with_alpha(0.5),
-    }
-}
-
-/// Lasers run on power: there is no ammunition to count.
-fn is_laser(me: &Ship) -> bool {
-    let special = me.spec.arms.special;
-    special.is_some_and(|special| special.spec().needs_no_rounds())
-}
-
-/// Readiness of the soonest working unit, 0..=1.
-fn readiness(me: &Ship, item: Item) -> f64 {
-    let best = |waits: &mut dyn Iterator<Item = (usize, f64)>, full: f64| {
-        waits
-            .filter(|(module, _)| me.modules[*module].output() > 0.0)
-            .map(|(_, wait)| 1.0 - wait / full)
-            .fold(0.0, f64::max)
-    };
-    match item {
-        Item::Railgun => {
-            let mut waits = me
-                .spec
-                .railguns
-                .iter()
-                .zip(&me.railguns)
-                .map(|(m, g)| (m.module, g.cooldown));
-            best(&mut waits, me.spec.rail_reload)
-        }
-        Item::Torpedo => {
-            let mut waits = me
-                .spec
-                .tubes
-                .iter()
-                .zip(&me.tubes)
-                .map(|(m, wait)| (m.module, *wait));
-            best(&mut waits, me.spec.tube_reload)
-        }
-        Item::Special => {
-            let reload = me.spec.arms.special.map_or(0.0, |s| s.spec().reload);
-            let mut waits = me
-                .spec
-                .specials
-                .iter()
-                .zip(&me.gadgets)
-                .map(|(m, gadget)| (m.module, gadget.cooldown));
-            if reload > 0.0 {
-                best(&mut waits, reload)
-            } else {
-                1.0
-            }
-        }
-        Item::Decoy => 1.0 - me.decoy_cooldown / crate::sim::ordnance::DECOY_REST,
-        Item::Radiator => me.radiators,
-        Item::Cabin => me.atmosphere,
-        // The sink fills up like a tank.
-        Item::Bay if me.spec.fit.bay == Bay::Sink => me.sunk / SINK_ROOM,
-        Item::Wing | Item::Power | Item::Bay => 1.0,
-        Item::Pdc => 0.0,
-    }
-}
-
-/// Number and caption shown in a slot, and whether it can be used at all. The caption only
-/// says what the picture, the shade and the lamps do not.
-fn slot_reading(me: &Ship, item: Item) -> (String, &'static str, bool) {
-    let powered = me.power() > 0.0;
-    let working = |kind: ModuleKind| me.output(kind) > 0.0;
-    // How many are left of the kind that would be fired, and its name.
-    let weapon = |left: u32, name: &'static str, usable: bool| {
-        let state = if usable { name } else { "sem ação" };
-        (left.to_string(), state, usable && left > 0)
-    };
-    match item {
-        Item::Railgun => weapon(
-            count_of(&me.slugs, me.slug()),
-            me.slug().spec().name,
-            me.main_power() > 0.0 && working(ModuleKind::Railgun),
-        ),
-        Item::Torpedo => weapon(
-            count_of(&me.torpedoes, me.missile()),
-            match me.controls.course {
-                // The picture already says which one it is.
-                Course::Direct => me.missile().spec().name,
-                course => course.name(),
-            },
-            powered && working(ModuleKind::Tube) && working(ModuleKind::Magazine),
-        ),
-        Item::Pdc => {
-            let rounds: u32 = me.pdcs.iter().map(|pdc| pdc.ammo).sum();
-            let state = match me.controls.pdc_mode {
-                PdcMode::Defend => "defesa",
-                PdcMode::Free => "livre",
-                PdcMode::Hold => "cessar",
-            };
-            (
-                rounds.to_string(),
-                state,
-                powered && working(ModuleKind::Pdc) && rounds > 0,
-            )
-        }
-        Item::Special => {
-            let count = if is_laser(me) {
-                String::new()
-            } else {
-                me.special_rounds().to_string()
-            };
-            let usable = me.has_special();
-            let state = match usable {
-                true if me.is_jamming() => "ligado",
-                true => "",
-                false => "sem ação",
-            };
-            (count, state, usable)
-        }
-        Item::Wing => (String::new(), "", working(ModuleKind::Hangar)),
-        Item::Decoy => (me.decoys.to_string(), "", me.decoys > 0),
-        Item::Radiator => {
-            let state = if me.controls.radiators_out {
-                "abertos"
-            } else {
-                "fechados"
-            };
-            (String::new(), state, working(ModuleKind::Radiator))
-        }
-        Item::Cabin => {
-            let state = if me.controls.vented {
-                "vácuo"
-            } else {
-                "com ar"
-            };
-            (String::new(), state, true)
-        }
-        Item::Power => (
-            String::new(),
-            me.controls.power.name(),
-            me.main_power() > 0.0,
-        ),
-        Item::Bay if me.spec.fit.bay == Bay::Sink => {
-            let full = me.sunk > SINK_ROOM * 0.98;
-            let state = if full { "cheio" } else { "calor" };
-            (String::new(), state, !full)
-        }
-        Item::Bay => (me.phantoms.to_string(), "", me.phantoms > 0),
-    }
-}
-
-fn count_of<T: Copy + PartialEq>(store: &Store<T>, kind: T) -> u32 {
-    let lot = store.lots.iter().find(|(other, _)| *other == kind);
-    lot.map_or(0, |(_, count)| *count)
-}
-
-fn is_selected(helm: &Helm, item: Item) -> bool {
-    item.trigger() == Some(helm.trigger)
-}
-
-fn update_slots(
-    game: Res<Game>,
-    helm: Res<Helm>,
-    style: Res<Style>,
-    mut plates: Query<(&Slot, &mut BackgroundColor), Without<SlotLamp>>,
-    mut frames: Query<(&SlotFrame, &mut BorderColor)>,
-    mut images: Query<(&SlotImage, &mut ImageNode)>,
-    mut texts: Query<(&SlotText, &mut Text, &mut TextColor)>,
-    mut shades: Query<(&SlotShade, &mut Node)>,
-    mut lamps: Query<(&SlotLamp, &mut BackgroundColor), (Without<Slot>, Without<SlotLot>)>,
-    mut dots: Query<(&SlotLot, &mut BackgroundColor), Without<Slot>>,
-) {
-    /// Fill of the weapon in hand.
-    const HELD: Color = Color::srgb(0.17, 0.23, 0.31);
-    let me = game.me();
-    let flight = helm.flight.min(1);
-    let muster = game.battle.muster(me.id, flight);
-    for (slot, mut fill) in &mut plates {
-        let held = is_selected(&helm, slot.0);
-        fill.set_if_neq(BackgroundColor(if held { HELD } else { PLATE }));
-    }
-    for (slot, mut edge) in &mut frames {
-        let held = is_selected(&helm, slot.0);
-        edge.set_if_neq(BorderColor::all(if held { TEXT } else { Color::NONE }));
-    }
-    for (slot, mut image) in &mut images {
-        let (_, _, usable) = slot_reading(me, slot.0);
-        let color = if usable {
-            Color::WHITE
-        } else {
-            BAD.with_alpha(0.55)
-        };
-        if image.color != color {
-            image.color = color;
-        }
-        // The picture is of the missile that would leave next, or of the flight in hand.
-        let next = match slot.0 {
-            Item::Torpedo => Some(style.missile(me.missile(), 1.0).0),
-            Item::Wing => Some(close_up(&style, wing_class(me, helm.flight), 1.0).0),
-            Item::Power => Some(ImageNode::new(style.glyph_image(match me.controls.power {
-                Power::Even => Glyph::Power,
-                Power::Drive => Glyph::Drive,
-                Power::Guns => Glyph::Railgun,
-                Power::Defence => Glyph::Escort,
-            }))),
-            Item::Railgun
-            | Item::Pdc
-            | Item::Special
-            | Item::Decoy
-            | Item::Radiator
-            | Item::Cabin
-            | Item::Bay => None,
-        };
-        if let Some(next) = next
-            && image.image != next.image
-        {
-            (image.image, image.rect) = (next.image, next.rect);
-        }
-    }
-    for (dot, mut color) in &mut dots {
-        let count = lots(me, dot.0).get(dot.1).copied().unwrap_or_default();
-        let loaded = match dot.0 {
-            Item::Railgun => me.slugs.lots.get(dot.1).map(|lot| lot.0) == Some(me.slug()),
-            _ => me.torpedoes.lots.get(dot.1).map(|lot| lot.0) == Some(me.missile()),
-        };
-        color.set_if_neq(BackgroundColor(match (loaded, count) {
-            (_, 0) => TRACK,
-            (true, _) => TEXT,
-            (false, _) => DIM.with_alpha(0.55),
-        }));
-    }
-    for (kind, mut text, mut color) in &mut texts {
-        let (item, content) = match *kind {
-            SlotText::Key(item) => (item, None),
-            SlotText::Interceptors => (Item::Pdc, Some(me.interceptors.to_string())),
-            SlotText::Count(Item::Wing) => {
-                let left = muster.ready + muster.out + muster.turning;
-                (Item::Wing, Some(left.to_string()))
-            }
-            SlotText::State(Item::Wing) => (Item::Wing, Some(FLIGHTS[flight].into())),
-            SlotText::Count(item) => (item, Some(slot_reading(me, item).0)),
-            // The one weapon whose caption is a choice, so it names the key that makes it.
-            SlotText::State(Item::Pdc) => {
-                let state = slot_reading(me, Item::Pdc).1;
-                (Item::Pdc, Some(format!("{} {state}", relabel("R"))))
-            }
-            SlotText::State(item) => (item, Some(slot_reading(me, item).1.to_string())),
-        };
-        if let Some(content) = content {
-            set_text(&mut text, content);
-        }
-        let usable = slot_reading(me, item).2;
-        let tint = match kind {
-            SlotText::Key(_) if is_selected(&helm, item) => TEXT,
-            SlotText::Count(_) | SlotText::State(_) if !usable => BAD,
-            SlotText::Interceptors if me.interceptors > 0 => FRIEND,
-            SlotText::Count(_) => TEXT,
-            SlotText::Interceptors | SlotText::Key(_) | SlotText::State(_) => DIM,
-        };
-        color.set_if_neq(TextColor(tint));
-    }
-    for (slot, mut node) in &mut shades {
-        // Only a weapon still loading needs the shade.
-        let ready = readiness(me, slot.0).clamp(0.0, 1.0);
-        let height = percent(if ready < 1.0 {
-            ready as f32 * 100.0
-        } else {
-            0.0
-        });
-        if node.height != height {
-            node.height = height;
-        }
-    }
-    for (lamp, mut color) in &mut lamps {
-        color.set_if_neq(BackgroundColor(unit_color(me, lamp.0, lamp.1)));
-    }
-}
-
-fn spawn_target(side: &mut ChildSpawnerCommands, f: &Style, telescope: &TelescopeImage, me: &Ship) {
-    side.spawn((TelescopePanel, panel(Node::default())))
-        .with_children(|column| {
-            column.spawn(photo(
-                telescope.0.clone(),
-                SIDE_INNER,
-                SIDE_INNER * TELESCOPE_SIZE.y as f32 / TELESCOPE_SIZE.x as f32,
-            ));
-            column.spawn(row(8.0)).with_children(|name| {
-                name.spawn((f.bold("", 18.0, FOE), Readout::Target));
-                name.spawn((f.text("", 18.0, DIM), Readout::TargetClass));
-            });
-            column
-                .spawn(Node {
-                    justify_content: JustifyContent::SpaceBetween,
-                    align_items: AlignItems::Baseline,
-                    ..row(0.0)
-                })
-                .with_children(|line| {
-                    line.spawn((f.title("", 26.0, TEXT), Readout::Distance));
-                    line.spawn((f.bold("", 18.0, DIM), Readout::Closing));
-                });
-            gauge(column, f, Glyph::Sensors, "Rastreio", Gauge::Track);
-            column.spawn(row(8.0)).with_children(|line| {
-                line.spawn(f.key("H"));
-                line.spawn(f.glyph(Glyph::Operations, 15.0, DIM));
-                line.spawn((f.text("", 18.0, TEXT), Readout::Aim));
-            });
-            for part in 0..BROKEN {
-                column.spawn((
-                    BrokenPart(part),
-                    Node {
-                        display: Display::None,
-                        ..row(8.0)
-                    },
-                    children![
-                        (f.glyph(Glyph::Fire, 15.0, WARN), BrokenMark(part)),
-                        (f.text("", 18.0, WARN), BrokenName(part))
-                    ],
-                ));
-            }
-            super::reach::spawn_band(column, f, me.missile());
-        });
 }
 
 const EVERY_KEY: [(&str, &[(&str, &str)]); 4] = [
@@ -1391,7 +422,7 @@ fn spawn_key_lines(
     width: f32,
 ) {
     for (key, action) in keys {
-        column.spawn(row(11.0)).with_children(|line| {
+        column.spawn(row(12.0)).with_children(|line| {
             line.spawn(Node {
                 width: px(width),
                 justify_content: JustifyContent::FlexEnd,
@@ -1403,20 +434,23 @@ fn spawn_key_lines(
     }
 }
 
-/// Where to find the keys once their list is closed.
+/// The two keys that explain the others, for as long as it takes to read them.
 fn spawn_key_hint(root: &mut ChildSpawnerCommands, f: &Style) {
     root.spawn((
         HelpPanel::Hint,
         Node {
             position_type: PositionType::Absolute,
-            right: px(RIM + SIDE + 8.0),
+            left: px(24),
             top: px(RIM),
-            padding: UiRect::axes(px(8), px(3)),
             ..row(8.0)
         },
-        BackgroundColor(PLATE),
-        children![f.key("F1"), f.text("teclas", 18.0, DIM)],
-    ));
+    ))
+    .with_children(|line| {
+        for (key, words) in [("Alt", "nomes"), ("F1", "teclas")] {
+            line.spawn(f.key(key));
+            line.spawn((f.text(words, 18.0, TEXT), shadow()));
+        }
+    });
 }
 
 fn spawn_every_key(root: &mut ChildSpawnerCommands, f: &Style) {
@@ -1427,7 +461,7 @@ fn spawn_every_key(root: &mut ChildSpawnerCommands, f: &Style) {
         Node {
             position_type: PositionType::Absolute,
             width: percent(100),
-            top: percent(7),
+            top: px(40),
             justify_content: JustifyContent::Center,
             ..default()
         },
@@ -1436,11 +470,11 @@ fn spawn_every_key(root: &mut ChildSpawnerCommands, f: &Style) {
         center
             .spawn((
                 Node {
-                    padding: UiRect::all(px(30)),
-                    column_gap: px(40),
+                    padding: UiRect::all(px(34)),
+                    column_gap: px(44),
                     ..default()
                 },
-                BackgroundColor(PLATE.with_alpha(0.96)),
+                f.plate(),
             ))
             .with_children(|board| {
                 for half in EVERY_KEY.chunks(2) {
@@ -1453,7 +487,7 @@ fn spawn_every_key(root: &mut ChildSpawnerCommands, f: &Style) {
                                 },
                                 children![f.bold(title, 24.0, TEXT)],
                             ));
-                            spawn_key_lines(column, f, keys, 112.0);
+                            spawn_key_lines(column, f, keys, 124.0);
                         }
                     });
                 }
@@ -1472,7 +506,7 @@ fn spawn_notice(root: &mut ChildSpawnerCommands, f: &Style) {
         ..default()
     })
     .with_children(|column| {
-        column.spawn((f.title("", 84.0, TEXT), Readout::Verdict));
+        column.spawn((f.bold("", 84.0, TEXT), Readout::Verdict));
     });
 }
 
@@ -1505,7 +539,7 @@ fn write_log(
     game: Res<Game>,
     style: Res<Style>,
     mut log: ResMut<Log>,
-    mut lines: Query<(&LogLine, &mut Node, &mut BackgroundColor)>,
+    mut lines: Query<(&LogLine, &mut Node)>,
     mut marks: Query<(&LogMark, &mut ImageNode)>,
     mut texts: Query<(&LogText, &mut Text, &mut TextColor)>,
 ) {
@@ -1526,9 +560,8 @@ fn write_log(
     }
     log.0.retain(|note| note.age < STAY);
     let fade = |note: &Note| (STAY - note.age).clamp(0.0, 1.0);
-    for (line, mut node, mut fill) in &mut lines {
-        let note = log.0.get(line.0);
-        let display = if note.is_some() {
+    for (line, mut node) in &mut lines {
+        let display = if log.0.get(line.0).is_some() {
             Display::Flex
         } else {
             Display::None
@@ -1536,8 +569,6 @@ fn write_log(
         if node.display != display {
             node.display = display;
         }
-        let alpha = note.map_or(0.0, |note| fade(note) * PLATE.alpha());
-        fill.set_if_neq(BackgroundColor(PLATE.with_alpha(alpha)));
     }
     for (line, mut image) in &mut marks {
         if let Some(note) = log.0.get(line.0) {
@@ -1604,47 +635,12 @@ fn notice(game: &Game) -> &'static str {
     if game.replay {
         return "";
     }
-    if let Some(verdict) = game.verdict {
-        return match verdict {
-            _ if game.mode == Mode::Survival => "Fim da linha",
-            Verdict::Won(team) if team == me.team => "Vitória",
-            Verdict::Won(_) => "Derrota",
-            Verdict::Draw | Verdict::Ongoing => "Ninguém restou",
-        };
-    }
-    if !game.is_out() {
-        ""
-    } else if me.withdrawn {
-        "Você deixou a batalha"
-    } else if me.destroyed {
-        "Nave perdida"
-    } else {
-        "Nave fora de combate"
-    }
-}
-
-/// What somebody without a ship can still do.
-fn spectating(game: &Game, helm: &Helm) -> String {
-    let leave = if game.replay {
-        "     {,} e {.}: velocidade do tempo"
-    } else if game.online {
-        ""
-    } else {
-        "     Enter: encerrar"
-    };
-    if let Some(drone) = helm.drone {
-        return format!(
-            "Câmera livre a {}     W A S D: voar     Roda: velocidade     C: voltar à nave{leave}",
-            speed(drone.pace)
-        );
-    }
-    let name = &game.watched().name;
-    let verb = if game.replay {
-        "Revendo com"
-    } else {
-        "Acompanhando"
-    };
-    format!("{verb} {name}     Tab: outra nave     C: câmera livre{leave}")
+    game.verdict.map_or("", |verdict| match verdict {
+        _ if game.mode == Mode::Survival => "Fim da linha",
+        Verdict::Won(team) if team == me.team => "Vitória",
+        Verdict::Won(_) => "Derrota",
+        Verdict::Draw | Verdict::Ongoing => "Ninguém restou",
+    })
 }
 
 /// Current goal and how it stands, in one line.
@@ -1662,8 +658,8 @@ fn objective(battle: &Battle, me: &Ship) -> String {
                 .count();
             match foes {
                 0 => String::new(),
-                1 => "Falta 1 nave inimiga".into(),
-                _ => format!("Faltam {foes} naves inimigas"),
+                1 => "1 nave inimiga".into(),
+                _ => format!("{foes} naves inimigas"),
             }
         }
         Objective::Destroy(target) => {
@@ -1671,9 +667,9 @@ fn objective(battle: &Battle, me: &Ship) -> String {
             if prey.spec.is_civilian() {
                 let gap = battle.pursuit(*target);
                 format!(
-                    "Impeça a fuga de {}: {} de {}",
+                    "{} foge: {} de {}",
                     prey.name,
-                    distance(gap),
+                    kilometres(gap),
                     distance(ESCAPE_RANGE)
                 )
             } else {
@@ -1686,129 +682,32 @@ fn objective(battle: &Battle, me: &Ship) -> String {
                 .filter(|ward| battle.ship(**ward).is_effective() || battle.ship(**ward).withdrawn)
                 .count();
             format!(
-                "Proteja o comboio: {}, {safe}/{} cargueiros",
+                "Proteja o comboio por {}: {safe} de {} cargueiros",
                 left(*until),
                 wards.len()
             )
         }
         Objective::Practice => String::new(),
         Objective::Spare(bystander) => format!(
-            "Vença sem acertar a nave de passageiros {}",
+            "Não acerte {}, a nave de passageiros",
             battle.ship(*bystander).name
         ),
         Objective::Escape => format!(
-            "Fuja: {} de {} do inimigo mais próximo",
-            distance(battle.pursuit(me.id).min(ESCAPE_RANGE)),
+            "Fuja: {} de {}",
+            kilometres(battle.pursuit(me.id).min(ESCAPE_RANGE)),
             distance(ESCAPE_RANGE)
         ),
-        Objective::Survive { until } => format!("Resista: {}", left(*until)),
+        Objective::Survive { until } => format!("Resista por {}", left(*until)),
         Objective::Endless => match battle.director.wave {
-            0 => "Prepare-se: a primeira onda está chegando".into(),
+            0 => "A primeira onda está chegando".into(),
             wave => format!("Onda {wave}"),
         },
     }
 }
 
-/// Shows the orders while there is somebody to follow them, with the standing one lit.
-fn update_orders(
-    game: Res<Game>,
-    helm: Res<Helm>,
-    mut bar: Single<&mut Node, With<OrderBar>>,
-    mut plates: Query<(&OrderPlate, &mut BackgroundColor)>,
-    mut inks: Query<(&OrderInk, &mut TextColor)>,
-    mut words: Query<(&OrderWord, &mut Text)>,
-) {
-    let me = game.me();
-    let led = !game.is_out()
-        && game.battle.ships.iter().any(|ship| {
-            ship.team == me.team
-                && ship.id != me.id
-                && ship.holds_field()
-                && !ship.spec.is_civilian()
-        });
-    let display = if led { Display::Flex } else { Display::None };
-    if bar.display != display {
-        bar.display = display;
-    }
-    let told = helm.wing.standing();
-    let standing = match told.order {
-        Order::Free | Order::Transit(_) => 0,
-        Order::Focus(_) => 1,
-        Order::Cover(_) => 2,
-        Order::Withdraw => 3,
-    };
-    for (which, mut text) in &mut words {
-        let content = match which {
-            OrderWord::To => helm.wing.to.map_or("toda a esquadra".into(), |id| {
-                game.battle.ship(id).name.clone()
-            }),
-            OrderWord::Stance => told.stance.name().into(),
-            OrderWord::Shape => told.shape.name().into(),
-        };
-        set_text(&mut text, content);
-    }
-    for (plate, mut fill) in &mut plates {
-        fill.set_if_neq(BackgroundColor(if plate.0 == standing {
-            TEXT
-        } else {
-            PLATE
-        }));
-    }
-    for (ink, mut color) in &mut inks {
-        color.set_if_neq(TextColor(if ink.0 == standing { INK } else { TEXT }));
-    }
-}
-
-/// Parts of the target that no longer work.
-fn update_target(
-    game: Res<Game>,
-    style: Res<Style>,
-    mut lines: Query<(&BrokenPart, &mut Node)>,
-    mut marks: Query<(&BrokenMark, &mut ImageNode)>,
-    mut names: Query<(&BrokenName, &mut Text)>,
-) {
-    let mut broken: Vec<ModuleKind> = Vec::new();
-    let told = |id: &ShipId| game.track(*id).known == Known::Name;
-    if let Some(target) = game.target.filter(told).map(|id| game.battle.ship(id)) {
-        for (module, spec) in target.modules.iter().zip(&target.spec.modules) {
-            let out = matches!(
-                module.state(),
-                ModuleState::Critical | ModuleState::Destroyed
-            );
-            if out && !broken.contains(&spec.kind) {
-                broken.push(spec.kind);
-            }
-        }
-    }
-    for (line, mut node) in &mut lines {
-        let display = if line.0 < broken.len() {
-            Display::Flex
-        } else {
-            Display::None
-        };
-        if node.display != display {
-            node.display = display;
-        }
-    }
-    for (line, mut image) in &mut marks {
-        if let Some(kind) = broken.get(line.0) {
-            let glyph = style.glyph_image(of_module(*kind));
-            if image.image != glyph {
-                image.image = glyph;
-            }
-        }
-    }
-    for (line, mut text) in &mut names {
-        if let Some(kind) = broken.get(line.0) {
-            let rest = broken.len() - BROKEN.min(broken.len());
-            let more = if line.0 + 1 == BROKEN && rest > 0 {
-                format!(" e mais {rest}")
-            } else {
-                String::new()
-            };
-            set_text(&mut text, format!("{}{more}", kind.name()));
-        }
-    }
+/// The first of two distances side by side, whose unit comes with the second.
+fn kilometres(metres: f64) -> String {
+    format!("{:.1}", metres / 1000.0).replace('.', ",")
 }
 
 fn describe(game: &Game, event: &Event, mine: bool) -> Option<(String, Color)> {
@@ -1932,6 +831,173 @@ fn describe(game: &Game, event: &Event, mine: bool) -> Option<(String, Color)> {
     Some(entry)
 }
 
+fn read(
+    readout: Readout,
+    game: &Game,
+    helm: &Helm,
+    chart: &Chart,
+    online: &Online,
+    warning: &str,
+) -> String {
+    match readout {
+        Readout::Alert => warning.to_string(),
+        Readout::Assist => assistance(game, helm),
+        Readout::Paused if game.hold.others => online.waiting().into(),
+        Readout::Paused if game.hold.away && !game.online => {
+            "Pausado: clique na janela para voltar".into()
+        }
+        Readout::Paused if game.hold.loading => "Preparando as naves".into(),
+        Readout::Paused if game.hold.tactical && !chart.open && !game.online => {
+            say("Pausa tática. {Q} continua")
+        }
+        Readout::Verdict => notice(game).into(),
+        Readout::Objective if game.is_out() && !game.replay => last_words(game),
+        Readout::Objective => objective(&game.battle, game.me()),
+        // Online, the rate only keeps both computers in step.
+        Readout::Rate if !game.online && (game.rate - 1.0).abs() > 0.01 => {
+            format!("Tempo {}×", game.rate).replace('.', ",")
+        }
+        Readout::Paused | Readout::Rate => String::new(),
+    }
+}
+
+/// Why we have no ship to command any more.
+fn last_words(game: &Game) -> String {
+    let me = game.me();
+    let cause = match game.battle.tallies[me.id.0].fate {
+        Some((Fate::ReactorExploded, _)) => "Nave perdida: o reator explodiu",
+        Some((Fate::MagazineExploded, _)) => "Nave perdida: o paiol explodiu",
+        Some((Fate::CargoExploded, _)) => "Nave perdida: a carga explodiu",
+        Some((Fate::Collision, _)) => "Nave perdida em uma colisão",
+        Some((Fate::CrewLost, _)) => "Nave perdida: a tripulação morreu",
+        Some((Fate::Disabled, _)) => "Nave à deriva",
+        Some((Fate::Withdrew, _)) => "Você deixou a batalha",
+        None => "",
+    };
+    cause.into()
+}
+
+/// What the flight computer is doing on its own.
+fn assistance(game: &Game, helm: &Helm) -> String {
+    let me = game.me();
+    if game.is_out() {
+        return String::new();
+    }
+    if game.demo {
+        return "Piloto automático".into();
+    }
+    if me.controls.retreat {
+        let gap = game.battle.pursuit(me.id).min(ESCAPE_RANGE);
+        return say(&format!(
+            "Recuando: {} de {}. {{J}} cancela",
+            kilometres(gap),
+            distance(ESCAPE_RANGE)
+        ));
+    }
+    match helm.assist {
+        _ if game.is_aside() => say(&format!(
+            "Câmera em {}. {{O}} volta para a nave",
+            game.watched().name
+        )),
+        _ if helm.is_free() => say("Câmera solta. Solte {C} para voltar"),
+        _ if helm.cruise => say("Motor ligado neste rumo. {X} freia"),
+        Assist::None => String::new(),
+        Assist::Track => "Nariz na solução de tiro".into(),
+        Assist::Match => "Igualando a velocidade do alvo".into(),
+        Assist::Stop if me.vel.length() < AT_REST * 2.0 => "Parada".into(),
+        Assist::Stop => format!("Freando: para em {}", distance(stopping_distance(me))),
+        Assist::Travel(goal) => {
+            let (left, time) = trip(me.pos, me.vel, goal);
+            let time = time.map_or(String::new(), |t| format!(", {t:.0} s"));
+            format!("Indo ao ponto marcado: {}{time}", distance(left))
+        }
+    }
+}
+
+/// The worst thing going on, with the key that deals with it.
+fn alert(me: &Ship, threats: &[(usize, f64)], clarity: f64) -> (String, Color) {
+    if me.destroyed {
+        return (String::new(), BAD);
+    }
+    match me.core {
+        Core::Breaching(left) => {
+            let words = format!("Reator em falha: {left:.0} s. Segure {{B}} para ejetar");
+            return (say(&words), BAD);
+        }
+        Core::Offline => {
+            return (format!("Sem reator. Bateria: {:.0} s", me.battery), WARN);
+        }
+        Core::Online => {}
+    }
+    if me.safety > 0.0 {
+        return (format!("Armas livres em {:.0} s", me.safety.ceil()), TEXT);
+    }
+    if let Some((_, time)) = threats.first() {
+        let count = threats.len();
+        let plural = if count > 1 { "mísseis" } else { "míssil" };
+        let tint = if *time < 6.0 { BAD } else { WARN };
+        return (format!("{count} {plural}, {time:.0} s"), tint);
+    }
+    if clarity < 0.6 {
+        return ("Sensores sob interferência".into(), WARN);
+    }
+    if me.strain > 0.8 {
+        let words = "Tripulação no limite: reduza a potência {Z}";
+        return (say(words), WARN);
+    }
+    if me.heat > HOT {
+        let closed = !me.controls.radiators_out && me.output(ModuleKind::Radiator) > 0.0;
+        let words = if closed {
+            "Calor no limite: abra os radiadores {L}"
+        } else {
+            "Calor no limite: poupe o motor e as armas"
+        };
+        return (say(words), WARN);
+    }
+    (String::new(), TEXT)
+}
+
+fn update_panels(
+    game: Res<Game>,
+    helm: Res<Helm>,
+    chart: Res<Chart>,
+    board: Res<damage::Board>,
+    mut help: Query<(&HelpPanel, &mut Visibility), Without<HudRoot>>,
+    names: Res<Names>,
+    mut root: Single<&mut Visibility, (With<HudRoot>, Without<HelpPanel>)>,
+    mut bay: Single<&mut Node, With<Bay>>,
+    mut reticle: Query<&mut Visibility, (With<Reticle>, Without<HelpPanel>, Without<HudRoot>)>,
+) {
+    /// Seconds of battle the hint about the keys stays.
+    const HINT: f64 = 25.0;
+    let show = |on: bool| {
+        if on {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        }
+    };
+    // The names of the weapons take the lowest line of the bay.
+    let bottom = px(CONSOLE - if names.0 { 98.0 } else { 130.0 });
+    if bay.bottom != bottom {
+        bay.bottom = bottom;
+    }
+    // A lesson ends with the panel of the coach on screen, not with a report.
+    let covered = game.reported && !matches!(game.mode, Mode::Lesson(_));
+    root.set_if_neq(show(!covered));
+    for mut line in &mut reticle {
+        line.set_if_neq(show(!chart.open));
+    }
+    let helped = helm.help && !game.is_out() && !chart.open && !board.open;
+    for (panel, mut visibility) in &mut help {
+        let wanted = match panel {
+            HelpPanel::Every => helped,
+            HelpPanel::Hint => !helped && !game.replay && (chart.open || game.battle.time < HINT),
+        };
+        visibility.set_if_neq(show(wanted));
+    }
+}
+
 fn update_readouts(
     game: Res<Game>,
     helm: Res<Helm>,
@@ -1939,7 +1005,7 @@ fn update_readouts(
     online: Res<Online>,
     time: Res<Time>,
     mut lost_for: Local<f32>,
-    mut texts: Query<(&Readout, &mut Text, &mut TextColor)>,
+    mut texts: Query<(&Readout, &mut Text)>,
     mut frames: Query<(&Framed, &mut Node, &mut BackgroundColor)>,
 ) {
     let me = game.me();
@@ -1959,7 +1025,7 @@ fn update_readouts(
         0.0
     };
     let mut empty: Vec<Readout> = Vec::new();
-    for (readout, mut text, mut color) in &mut texts {
+    for (readout, mut text) in &mut texts {
         let content = if *readout == Readout::Verdict && *lost_for > 4.0 {
             String::new()
         } else {
@@ -1967,12 +1033,6 @@ fn update_readouts(
         };
         if content.is_empty() {
             empty.push(*readout);
-        }
-        if *readout == Readout::Target {
-            let ours = game
-                .target
-                .is_some_and(|id| game.battle.ship(id).team == me.team);
-            color.set_if_neq(TextColor(if ours { FRIEND } else { FOE }));
         }
         set_text(&mut text, content);
     }
@@ -1991,284 +1051,6 @@ fn update_readouts(
     }
 }
 
-fn read(
-    readout: Readout,
-    game: &Game,
-    helm: &Helm,
-    chart: &Chart,
-    online: &Online,
-    warning: &str,
-) -> String {
-    let me = game.me();
-    let target = game.target.map(|id| game.battle.ship(id));
-    let about = |tell: &dyn Fn(&Ship) -> String| target.map_or(String::new(), tell);
-    match readout {
-        Readout::Alert => warning.to_string(),
-        Readout::Speed => speed(me.vel.length()),
-        Readout::Relative => {
-            about(&|target| format!("alvo {}", speed((me.vel - target.vel).length())))
-        }
-        Readout::Load => format!("{:.1} g", me.acc.length() / G).replace('.', ","),
-        Readout::Throttle => format!("{:.0}%", helm.throttle * 100.0),
-        Readout::Assist => assistance(game, helm),
-        Readout::Paused if game.hold.others => online.waiting().into(),
-        Readout::Paused if game.hold.away && !game.online => {
-            "Pausado: clique na janela para voltar".into()
-        }
-        Readout::Paused if game.hold.loading => "Preparando as naves".into(),
-        Readout::Paused if game.hold.tactical && !chart.open && !game.online => {
-            say("Pausa tática. {Q} continua")
-        }
-        Readout::ChartHint if chart.open => say(
-            "Arraste: destino e altura     Botão direito: girar     {Q}: soltar o tempo     {M}: fechar",
-        ),
-        Readout::Target => about(&|target| game.call(target.id)),
-        Readout::TargetClass => about(&|target| {
-            if game.track(target.id).known == Known::Contact {
-                "classe desconhecida".into()
-            } else {
-                target.spec.name.to_string()
-            }
-        }),
-        Readout::Distance => about(&|target| {
-            let quality = game.track(target.id).quality;
-            range_of((target.pos - me.pos).length(), quality)
-        }),
-        Readout::Closing => about(&|target| {
-            let offset = target.pos - me.pos;
-            let closing = (me.vel - target.vel).dot(offset) / offset.length().max(1.0);
-            if closing < 0.0 {
-                format!("afasta {}", speed(-closing))
-            } else {
-                format!("aproxima {}", speed(closing))
-            }
-        }),
-        Readout::Aim => me
-            .controls
-            .aim_part
-            .map_or("Centro da nave", ModuleKind::name)
-            .to_string(),
-        Readout::Verdict => notice(game).into(),
-        Readout::Objective => objective(&game.battle, me),
-        // Online, the rate only keeps both computers in step.
-        Readout::Rate if !game.online && (game.rate - 1.0).abs() > 0.01 => {
-            format!("Tempo {}×", game.rate).replace('.', ",")
-        }
-        Readout::Paused | Readout::ChartHint | Readout::Rate => String::new(),
-    }
-}
-
-/// What the flight computer is doing on its own.
-fn assistance(game: &Game, helm: &Helm) -> String {
-    let me = game.me();
-    if game.is_out() {
-        return spectating(game, helm);
-    }
-    if game.demo {
-        return "Piloto automático".into();
-    }
-    if me.controls.retreat {
-        return say("Recuando: abra distância de todos os inimigos ({J} cancela)");
-    }
-    match helm.assist {
-        _ if game.is_aside() => format!(
-            "Vendo por {}. {} volta para a nave",
-            game.watched().name,
-            relabel("O")
-        ),
-        _ if helm.is_free() => say("Câmera livre: solte {C} para voltar"),
-        _ if helm.cruise => say("Mantendo o rumo: {X} freia, {W} muda o rumo"),
-        Assist::None => String::new(),
-        Assist::Track => "Nariz na solução de tiro".into(),
-        Assist::Match => "Igualando velocidade com o alvo".into(),
-        Assist::Stop if me.vel.length() < AT_REST * 2.0 => "Parada".into(),
-        Assist::Stop => format!("Freando: para em {}", distance(stopping_distance(me))),
-        Assist::Travel(goal) => {
-            let (left, time) = trip(me.pos, me.vel, goal);
-            let time = time.map_or(String::new(), |t| format!(", {t:.0} s"));
-            format!("Indo ao ponto marcado: {}{time}", distance(left))
-        }
-    }
-}
-
-fn alert(me: &Ship, threats: &[(usize, f64)], clarity: f64) -> (String, Color) {
-    if me.destroyed {
-        return (String::new(), BAD);
-    }
-    match me.core {
-        Core::Breaching(left) => {
-            return (
-                format!(
-                    "Reator em falha: {left:.0} s. Segure {} para ejetar",
-                    relabel("B")
-                ),
-                BAD,
-            );
-        }
-        Core::Offline => {
-            return (format!("Sem reator. Bateria: {:.0} s", me.battery), WARN);
-        }
-        Core::Online => {}
-    }
-    if me.safety > 0.0 {
-        return (format!("Armas livres em {:.0} s", me.safety.ceil()), GOOD);
-    }
-    if let Some((_, time)) = threats.first() {
-        let plural = if threats.len() > 1 {
-            "mísseis"
-        } else {
-            "míssil"
-        };
-        let tint = if *time < 6.0 { BAD } else { WARN };
-        return (
-            format!("{} {plural} a caminho: {time:.0} s", threats.len()),
-            tint,
-        );
-    }
-    if clarity < 0.6 {
-        return ("Sensores sob interferência".into(), WARN);
-    }
-    if me.strain > 0.8 {
-        return ("Tripulação no limite: alivie a aceleração".into(), WARN);
-    }
-    if me.heat > 0.9 {
-        return (
-            "Superaquecimento: abra os radiadores ou reduza".into(),
-            WARN,
-        );
-    }
-    (String::new(), TEXT)
-}
-
-fn update_gauges(
-    game: Res<Game>,
-    helm: Res<Helm>,
-    mut gauges: Query<(&Gauge, &mut Node, &mut BackgroundColor)>,
-    mut numbers: Query<(&GaugeText, &mut Text)>,
-) {
-    let me = game.me();
-    let track = game.target.map_or(0.0, |id| game.track(id).quality);
-    let rising = |value: f64| {
-        if value > 0.85 {
-            BAD
-        } else if value > 0.6 {
-            WARN
-        } else {
-            TEXT
-        }
-    };
-    for (gauge, mut node, mut color) in &mut gauges {
-        let (value, tint) = match gauge {
-            Gauge::Heat => (me.heat, rising(me.heat)),
-            Gauge::Track => {
-                let tint = if track < 0.35 {
-                    BAD
-                } else if track < 0.7 {
-                    WARN
-                } else {
-                    GOOD
-                };
-                (track, tint)
-            }
-            Gauge::DeltaV => {
-                let left = me.delta_v / me.spec.delta_v;
-                (left, if left < 0.2 { BAD } else { TEXT })
-            }
-            Gauge::Strain => (me.strain, rising(me.strain)),
-            Gauge::Pressure => (me.atmosphere, FRIEND),
-            Gauge::Throttle => {
-                let tint = if helm.throttle > 1.0 { WARN } else { FRIEND };
-                // Dim while the drive is cut: this is the setting, not the thrust.
-                let burning = me.controls.throttle > 0.0;
-                (
-                    helm.throttle / 2.0,
-                    tint.with_alpha(if burning { 1.0 } else { 0.45 }),
-                )
-            }
-        };
-        let width = percent((value.clamp(0.0, 1.0) * 100.0) as f32);
-        let length = if *gauge == Gauge::Throttle {
-            &mut node.bypass_change_detection().height
-        } else {
-            &mut node.bypass_change_detection().width
-        };
-        if *length != width {
-            *length = width;
-            node.set_changed();
-        }
-        color.set_if_neq(BackgroundColor(tint));
-    }
-    for (number, mut text) in &mut numbers {
-        let share = |value: f64| format!("{:.0}%", value.clamp(0.0, 1.0) * 100.0);
-        let content = match number.0 {
-            Gauge::Heat => share(me.heat),
-            Gauge::Track => share(track),
-            Gauge::DeltaV => format!("{:.1} km/s", me.delta_v / 1000.0).replace('.', ","),
-            Gauge::Strain => share(me.strain),
-            Gauge::Pressure => share(me.atmosphere),
-            Gauge::Throttle => String::new(),
-        };
-        set_text(&mut text, content);
-    }
-}
-
-fn update_panels(
-    game: Res<Game>,
-    helm: Res<Helm>,
-    chart: Res<Chart>,
-    board: Res<damage::Board>,
-    mut help: Query<(&HelpPanel, &mut Visibility), (Without<TelescopePanel>, Without<HudRoot>)>,
-    mut telescope: Single<
-        &mut Visibility,
-        (With<TelescopePanel>, Without<HelpPanel>, Without<HudRoot>),
-    >,
-    mut root: Single<&mut Visibility, (With<HudRoot>, Without<HelpPanel>, Without<TelescopePanel>)>,
-    mut commanding: Query<&mut Node, With<Commanding>>,
-    mut beneath: Query<
-        &mut Visibility,
-        (
-            With<Beneath>,
-            Without<HelpPanel>,
-            Without<HudRoot>,
-            Without<TelescopePanel>,
-        ),
-    >,
-) {
-    let display = if game.is_out() {
-        Display::None
-    } else {
-        Display::Flex
-    };
-    for mut node in &mut commanding {
-        if node.display != display {
-            node.display = display;
-        }
-    }
-    let show = |on: bool| {
-        if on {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        }
-    };
-    // A lesson ends with the panel of the coach on screen, not with a report.
-    let covered = game.reported && !matches!(game.mode, Mode::Lesson(_));
-    root.set_if_neq(show(!covered));
-    let busy = chart.open || board.open;
-    for mut visibility in &mut beneath {
-        visibility.set_if_neq(show(!board.open));
-    }
-    let helped = helm.help && !game.is_out() && !busy;
-    for (panel, mut visibility) in &mut help {
-        let wanted = match panel {
-            HelpPanel::Every => helped,
-            HelpPanel::Hint => !helped,
-        };
-        visibility.set_if_neq(show(wanted));
-    }
-    telescope.set_if_neq(show(game.target.is_some() && !game.is_out() && !busy));
-}
-
 /// Point near the edge of the screen in the direction of something out of view.
 fn rim(view: &GlobalTransform, at: Vec3, size: Vec2) -> Vec2 {
     let local = view.affine().inverse().transform_point3(at);
@@ -2281,6 +1063,9 @@ fn place_markers(
     game: Res<Game>,
     helm: Res<Helm>,
     chart: Res<Chart>,
+    names: Res<Names>,
+    style: Res<Style>,
+    scale: Res<UiScale>,
     camera: Single<(&Camera, &GlobalTransform), With<MainCamera>>,
     mut markers: Query<
         (
@@ -2332,7 +1117,8 @@ fn place_markers(
         .filter(|ship| Some(ship.id) != seat && ship.is_present())
         .filter(|ship| ship.is_effective() || ship.pos.distance(eye) < 9000.0)
         .collect();
-    for (marker, mut node, mut visibility, mut border, mut dashes, children) in &mut markers {
+    let [whole, dashed] = [Glyph::Bracket, Glyph::Contact].map(|glyph| style.glyph_image(glyph));
+    for (marker, mut node, mut visibility, mut border, mut frame, children) in &mut markers {
         let mut label = String::new();
         let mut tint = None;
         let mut quality = 1.0;
@@ -2367,9 +1153,11 @@ fn place_markers(
                     let way = game.place(game.position(ship)) - view.translation();
                     view.forward().angle_between(way) < 0.07
                 };
-                let named = others.len() <= CROWD || looked();
-                if selected || !small && named {
+                if !small && (names.0 || looked() && !selected) {
                     label = format!("{}\n{}", game.call(ship.id), range_of(range, quality));
+                } else if selected {
+                    // Its name is on the console.
+                    label = range_of(range, quality);
                 }
                 if me.spec.wing > 0 {
                     for (flight, name) in FLIGHTS.into_iter().enumerate() {
@@ -2378,13 +1166,13 @@ fn place_markers(
                         }
                     }
                 }
-                let side = px(if small { 14.0 } else { 30.0 });
+                let side = px(match (small, selected) {
+                    (true, _) => CRAFT,
+                    (false, true) => AIMED,
+                    (false, false) => FRAME,
+                });
                 if node.width != side {
                     (node.width, node.height) = (side, side);
-                }
-                // Friends fly close together, so on the chart only their names fit.
-                if chart.open && ship.team == me.team && !small {
-                    label = game.call(ship.id);
                 }
                 tint = Some(if !ship.is_effective() {
                     DIM.with_alpha(0.5)
@@ -2400,8 +1188,10 @@ fn place_markers(
                 if !ours && let Some(ship) = drone.of {
                     // Nothing on the screen may give it away.
                     quality = game.track(ship).quality;
-                    let range = range_of(drone.pos.distance(eye), quality);
-                    label = format!("{}\n{range}", game.call(ship));
+                    if names.0 {
+                        let range = range_of(drone.pos.distance(eye), quality);
+                        label = format!("{}\n{range}", game.call(ship));
+                    }
                 }
                 let base = if ours { FRIEND } else { FOE };
                 tint = Some(base.with_alpha(0.75 * firmness(quality)));
@@ -2431,7 +1221,10 @@ fn place_markers(
                 } else {
                     "sem ângulo".into()
                 };
-                tint = Some(if bears { GOOD } else { DIM });
+                if names.0 && bears {
+                    label = format!("Mire aqui\n{label}");
+                }
+                tint = Some(if bears { TEXT } else { DIM });
                 far(dir)
             }),
             Marker::SpecialLead => game
@@ -2444,9 +1237,9 @@ fn place_markers(
                     } else if !firing.bears {
                         ("sem ângulo".into(), DIM)
                     } else if firing.flight > 0.0 {
-                        (format!("{:.1} s", firing.flight).replace('.', ","), GOOD)
+                        (format!("{:.1} s", firing.flight).replace('.', ","), TEXT)
                     } else {
-                        (String::new(), GOOD)
+                        (String::new(), TEXT)
                     };
                     label = words;
                     tint = Some(ink);
@@ -2476,11 +1269,15 @@ fn place_markers(
                 .try_normalize()
                 .filter(|_| me.vel.length() > 8.0)
                 .and_then(|way| {
-                    label = "rumo".into();
+                    if names.0 {
+                        label = "Rumo".into();
+                    }
                     far(way)
                 }),
             Marker::Own => chart.open.then(|| {
-                label.clone_from(&me.name);
+                if names.0 {
+                    label.clone_from(&me.name);
+                }
                 game.place(game.position(me))
             }),
         };
@@ -2498,8 +1295,10 @@ fn place_markers(
             | Marker::Own => false,
         };
         let spot = at.and_then(|at| {
+            // The world is measured in pixels of the window, and the interface in its own.
             let seen = camera.world_to_viewport(view, at).ok();
-            let size = camera.logical_viewport_size()?;
+            let seen = seen.map(|seen| seen / scale.0);
+            let size = camera.logical_viewport_size()? / scale.0;
             let inside =
                 seen.filter(|s| s.cmpge(Vec2::splat(12.0)).all() && s.cmple(size - 12.0).all());
             // What matters is pinned to the rim when it is out of sight.
@@ -2511,14 +1310,13 @@ fn place_markers(
         };
         visibility.set_if_neq(Visibility::Inherited);
         if let Some(tint) = tint {
-            let (frame, broken) = if quality < VAGUE {
-                (Color::NONE, tint)
+            if matches!(marker, Marker::Ship(_) | Marker::Phantom(_)) {
+                let picture = if quality < VAGUE { &dashed } else { &whole };
+                if frame.color != tint || frame.image != *picture {
+                    (frame.color, frame.image) = (tint, picture.clone());
+                }
             } else {
-                (tint, Color::NONE)
-            };
-            border.set_if_neq(BorderColor::all(frame));
-            if dashes.color != broken {
-                dashes.color = broken;
+                border.set_if_neq(BorderColor::all(tint));
             }
         }
         let half = match node.width {
@@ -2600,11 +1398,11 @@ impl Tag {
     const CORNERS: usize = 6;
 
     fn new(label: &str, at: Vec2, half: f32, rank: u8, liked: usize) -> Self {
-        // Close enough for condensed letters of one size.
+        // Close enough for letters of one size.
         let longest = label.lines().map(|line| line.chars().count()).max();
         let size = Vec2::new(
-            longest.unwrap_or(0) as f32 * 8.2,
-            label.lines().count() as f32 * 22.0,
+            longest.unwrap_or(0) as f32 * 10.4,
+            label.lines().count() as f32 * 23.0,
         );
         Self {
             at,

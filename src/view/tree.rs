@@ -502,8 +502,8 @@ fn spawn_era(
             BackgroundColor(paint.deep.with_alpha(0.92)),
         ))
         .with_children(|line| {
-            line.spawn(f.title(era.name, 25.0, paint.pale));
-            line.spawn(f.bold(&format!("{} a {}", era.from, era.until), 19.0, paint.stripe));
+            line.spawn(f.bold(era.name, 25.0, paint.pale));
+            line.spawn(f.bold(&format!("{} a {}", era.from, era.until), 19.0, paint.mark));
         });
 }
 
@@ -520,7 +520,7 @@ fn spawn_link(
     let faction = from.class.faction();
     let color = match (chosen, open) {
         (true, _) => f.livery.pale,
-        (false, true) => f.livery.stripe,
+        (false, true) => f.livery.mark,
         (false, false) => f.livery.lift.lighter(0.06),
     };
     let thick = if chosen { 5.0 } else { 4.0 };
@@ -609,7 +609,7 @@ fn spawn_card(
                 overflow: Overflow::clip(),
                 ..node
             },
-            BorderColor::all(paint.stripe),
+            BorderColor::all(paint.mark),
             BackgroundColor(paint.field),
             observe(
                 move |_: On<Activate>, mut browsing: ResMut<Browsing>, mut page: ResMut<Page>| {

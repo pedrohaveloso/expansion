@@ -1040,7 +1040,7 @@ pub fn follow(
     if chart.open {
         *transform = chart.view();
         if let Projection::Perspective(lens) = &mut *projection {
-            lens.fov = 0.9;
+            lens.fov = super::chart::FOV;
         }
         return;
     }

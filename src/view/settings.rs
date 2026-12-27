@@ -385,9 +385,9 @@ fn apply(
     commands.entity(*telescope).insert(samples);
 }
 
-/// Space the screens are laid out for: the menus use all of it, the battle a little less.
+/// Space the screens are laid out for. The console of the battle takes the whole width.
 const MENU: Vec2 = Vec2::new(1900.0, 1010.0);
-const BATTLE: Vec2 = Vec2::new(1860.0, 1000.0);
+const BATTLE: Vec2 = Vec2::new(1920.0, 1000.0);
 
 /// Interface size that was asked for, or the largest at which nothing overlaps.
 fn fitted(interface: u8, window: Vec2, layout: Vec2) -> f32 {
@@ -427,7 +427,7 @@ pub fn spawn_form(parent: &mut ChildSpawnerCommands, f: &Style, width: f32, heig
                         height: px(height),
                         ..row(0.0)
                     },
-                    children![f.glyph(glyph, 28.0, f.livery.stripe)],
+                    children![f.glyph(glyph, 28.0, f.livery.mark)],
                 ));
                 group.spawn(column(6.0)).with_children(|rows| {
                     for (entry, label) in entries {
@@ -515,7 +515,7 @@ fn spawn_scale(control: &mut ChildSpawnerCommands, f: &Style, entry: Entry) {
                 height: percent(100),
                 ..default()
             },
-            BackgroundColor(f.livery.stripe),
+            BackgroundColor(f.livery.mark),
         )],
     ));
     control.spawn(step(Glyph::Plus, 1));

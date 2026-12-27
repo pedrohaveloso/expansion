@@ -3,12 +3,12 @@
 
 use super::game::{Game, Screen, step_battle};
 use super::glyphs::Glyph;
-use super::hitcam::{HologramAssets, damage_lines, outcome_words, weight};
-use super::ui::{
-    BAD, FOE, FRIEND, Style, TEXT, Tone, WARN, clickable, column, photo, row, set_text,
-};
+use super::hud::describe_module;
+use super::plan::{self, Layout, Looks, Trace};
+use super::ui::{BAD, Clickable, DIM, FOE, FRIEND, Style, TRACK, Tone, WARN, clickable, set_text};
 use crate::sim::damage::{Impact, Outcome, Weapon};
-use crate::sim::ship::Ship;
+use crate::sim::ship::{Health, ModuleState, Ship};
+use crate::sim::spec::ModuleKind;
 use crate::sim::{Event, ShipId};
 use bevy::math::DVec3;
 use bevy::prelude::*;
@@ -16,19 +16,16 @@ use bevy::ui_widgets::{Activate, observe};
 
 /// Hits kept; past this the lightest ones go.
 const KEPT: usize = 48;
-/// Hits listed on the report.
-const LISTED: usize = 7;
-/// Lines about the hit on display.
-const LINES: usize = 5;
 /// A shot weighs at least this much to be worth telling.
 const GRAVE: f32 = 3.0;
+
+/// Hits on the timeline of the report.
+const LISTED: usize = 12;
 
 pub struct Hit {
     pub time: f64,
     /// We were the ones hit.
     pub ours: bool,
-    /// Name of whoever fired, or of whoever we hit.
-    pub other: String,
     pub weight: f32,
     /// The ship was out of the fight right after it.
     pub ended: bool,
@@ -154,13 +151,6 @@ fn side_of(dir: DVec3) -> &'static str {
     }
 }
 
-#[derive(Component)]
-enum Caption {
-    Title,
-    Outcome,
-    Line(usize),
-}
-
 pub struct ChroniclePlugin;
 
 impl Plugin for ChroniclePlugin {
@@ -171,7 +161,7 @@ impl Plugin for ChroniclePlugin {
             })
             .add_systems(
                 Update,
-                (record, write_captions)
+                (record, show_hit)
                     .chain()
                     .after(step_battle)
                     .run_if(in_state(Screen::Battle)),
@@ -192,11 +182,9 @@ fn record(game: Res<Game>, mut log: ResMut<Chronicle>) {
                     continue;
                 }
                 let ours = *ship == me;
-                let other = game.battle.ship(if ours { *by } else { *ship });
                 log.note(Hit {
                     time: game.battle.time,
                     ours,
-                    other: other.name.clone(),
                     weight: value,
                     ended: false,
                     impact: (**impact).clone(),
@@ -220,92 +208,382 @@ fn mark_end(log: &mut Chronicle, game: &Game, ship: ShipId) {
     }
 }
 
-/// The hits of the battle beside the table of the report, with the decisive one replayed.
+/// How much a hit matters to whoever flies `subject`; zero means not at all.
+pub fn weight(subject: ShipId, ship: ShipId, by: ShipId, impact: &Impact) -> f32 {
+    if ship != subject && by != subject {
+        return 0.0;
+    }
+    let mut weight = match impact.weapon {
+        Weapon::Torpedo => 4.0,
+        Weapon::Slug | Weapon::Coil => 3.0,
+        Weapon::Shell => 2.0,
+        Weapon::Pdc | Weapon::Fragment | Weapon::Rocket | Weapon::Laser => 0.0,
+    };
+    for (_, state) in &impact.modules {
+        weight += match state {
+            ModuleState::Working => 0.0,
+            ModuleState::Damaged => 0.3,
+            ModuleState::Critical => 0.7,
+            ModuleState::Destroyed => 1.0,
+        };
+    }
+    weight + impact.crew.len() as f32 * 1.2
+}
+
+pub fn outcome_words(outcome: Outcome) -> &'static str {
+    match outcome {
+        Outcome::Ricochet => "ricocheteou na blindagem",
+        Outcome::Stopped => "parou na blindagem",
+        Outcome::Penetrated => "penetrou o casco",
+        Outcome::ThroughAndThrough => "atravessou a nave",
+    }
+}
+
+/// What a hit did, people first and then the parts, the worst ones on top.
+pub fn damage_lines(ship: &Ship, impact: &Impact) -> Vec<(String, Color)> {
+    let mut lines: Vec<(String, Color)> = Vec::new();
+    for (member, health) in &impact.crew {
+        let role = ship.crew[*member].role.name();
+        lines.push(match health {
+            Health::Dead => (format!("{role} morto"), BAD),
+            Health::Wounded | Health::Fit => (format!("{role} ferido"), WARN),
+        });
+    }
+    let mut modules: Vec<_> = impact.modules.iter().collect();
+    modules.sort_by(|a, b| {
+        let left = ship.modules[a.0].integrity;
+        left.total_cmp(&ship.modules[b.0].integrity)
+    });
+    for (module, state) in modules {
+        let tint = match state {
+            ModuleState::Working => DIM,
+            ModuleState::Damaged => WARN,
+            ModuleState::Critical | ModuleState::Destroyed => BAD,
+        };
+        let kind = ship.spec.modules[*module].kind;
+        lines.push((describe_module(kind, *state), tint));
+    }
+    lines
+}
+
+/// Size of the plan on the report, and of the parts bolted outside.
+const PLAN: Vec2 = Vec2::new(1280.0, 400.0);
+const CHIP: f32 = 40.0;
+/// Width of the report between its margins.
+pub const WIDTH: f32 = 1396.0;
+
+/// Frame the ship of the chosen hit is drawn in, and which hit that is.
+#[derive(Component)]
+struct HitFrame(Option<usize>);
+
+#[derive(Component)]
+struct HitStory;
+
+#[derive(Component)]
+struct HitShip;
+
+/// A hit on the timeline, by its place in the chronicle.
+#[derive(Component)]
+struct HitButton(usize);
+
+/// Places on the timeline, kept far enough apart to be clicked.
+fn spots(times: &[f64], end: f64, wide: f32) -> Vec<f32> {
+    let step = (BUTTON + 8.0).min(wide / times.len().max(1) as f32);
+    let mut spots: Vec<f32> = times
+        .iter()
+        .map(|time| (time / end.max(1.0)) as f32 * wide)
+        .collect();
+    for index in 0..spots.len() {
+        let least = if index == 0 {
+            BUTTON / 2.0
+        } else {
+            spots[index - 1] + step
+        };
+        spots[index] = spots[index].max(least);
+    }
+    for index in (0..spots.len()).rev() {
+        let most = spots
+            .get(index + 1)
+            .map_or(wide - BUTTON / 2.0, |next| next - step);
+        spots[index] = spots[index].min(most);
+    }
+    spots
+}
+
+const BUTTON: f32 = 46.0;
+
+/// The hits of the battle: the ship that took one, what the shot did, and all of them in order.
 pub fn spawn(
     page: &mut ChildSpawnerCommands,
     f: &Style,
     log: &mut Chronicle,
-    assets: &HologramAssets,
     lost: bool,
+    end: f64,
 ) {
-    const WIDTH: f32 = 440.0;
     log.shown = log.decisive(lost);
-    if log.shown.is_none() {
-        return;
-    }
-    let paint = &f.livery;
+    page.spawn((
+        Node {
+            width: px(WIDTH),
+            height: px(470),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            ..default()
+        },
+        BackgroundColor(f.livery.deep),
+    ))
+    .with_children(|well| {
+        well.spawn((HitFrame(None), Node::default()));
+        well.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(18),
+                top: px(12),
+                ..default()
+            },
+            children![(f.bold("", 21.0, FOE), HitShip)],
+        ));
+    });
+    page.spawn((
+        Node {
+            width: px(WIDTH),
+            min_height: px(62),
+            align_items: AlignItems::Center,
+            ..default()
+        },
+        children![(f.paragraph("", 24.0, f.livery.pale), HitStory)],
+    ));
+    let listed = log.listed();
+    let times: Vec<f64> = listed.iter().map(|index| log.hits[*index].time).collect();
     page.spawn(Node {
         width: px(WIDTH),
-        flex_shrink: 0.0,
-        ..column(10.0)
+        height: px(76),
+        ..default()
     })
-    .with_children(|side| {
-        side.spawn((f.bold("", 22.0, paint.pale), Caption::Title));
-        side.spawn(photo(assets.picture(), WIDTH, WIDTH * 330.0 / 520.0));
-        side.spawn((f.text("", 18.0, paint.pale), Caption::Outcome));
-        for line in 0..LINES {
-            side.spawn((f.text("", 18.0, TEXT), Caption::Line(line)));
+    .with_children(|line| {
+        line.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                top: px(BUTTON / 2.0 - 1.0),
+                width: percent(100),
+                height: px(3),
+                ..default()
+            },
+            BackgroundColor(TRACK),
+        ));
+        for (index, middle) in listed.into_iter().zip(spots(&times, end, WIDTH)) {
+            let hit = &log.hits[index];
+            let glyph = if hit.ended {
+                Glyph::Skull
+            } else {
+                weapon_glyph(hit.impact.weapon)
+            };
+            line.spawn((
+                HitButton(index),
+                clickable(
+                    Tone::Plain,
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(middle - BUTTON / 2.0),
+                        width: px(BUTTON),
+                        height: px(BUTTON),
+                        ..default()
+                    },
+                ),
+                observe(move |_: On<Activate>, mut log: ResMut<Chronicle>| {
+                    log.shown = Some(index);
+                }),
+            ))
+            .with_child((
+                f.glyph(glyph, 25.0, if hit.ours { FOE } else { FRIEND }),
+                Pickable::IGNORE,
+            ));
+            let seconds = hit.time as u32;
+            line.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(middle - 40.0),
+                    top: px(BUTTON + 6.0),
+                    width: px(80),
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+                children![f.text(
+                    &format!("{}:{:02}", seconds / 60, seconds % 60),
+                    18.0,
+                    f.livery.soft
+                )],
+            ));
         }
-        if let Some(lesson) = log.lesson() {
-            side.spawn(f.paragraph(&lesson, 20.0, paint.stripe));
-        }
-        side.spawn(Node {
-            margin: UiRect::top(px(6)),
-            ..column(2.0)
-        })
-        .with_children(|list| {
-            for index in log.listed() {
-                let hit = &log.hits[index];
-                let minutes = hit.time as u32 / 60;
-                let when = format!("{minutes}:{:02}", hit.time as u32 % 60);
-                list.spawn((
-                    HitLine(index),
-                    clickable(
-                        Tone::Plain,
-                        Node {
-                            width: px(WIDTH),
-                            height: px(38),
-                            padding: UiRect::horizontal(px(12)),
-                            justify_content: JustifyContent::FlexStart,
-                            ..row(10.0)
-                        },
-                    ),
-                    observe(move |_: On<Activate>, mut log: ResMut<Chronicle>| {
-                        log.shown = Some(index);
-                    }),
-                ))
-                .with_children(|line| {
-                    line.spawn(f.text(&when, 18.0, paint.soft));
-                    line.spawn(f.glyph(
-                        weapon_glyph(hit.impact.weapon),
-                        20.0,
-                        if hit.ours { FOE } else { FRIEND },
-                    ));
-                    let words = if hit.ours {
-                        format!("de {}", hit.other)
-                    } else {
-                        format!("em {}", hit.other)
-                    };
-                    line.spawn((
-                        Node {
-                            flex_grow: 1.0,
-                            overflow: Overflow::clip(),
-                            ..default()
-                        },
-                        children![f.bold(&words, 18.0, paint.pale)],
-                    ));
-                    if hit.ended {
-                        line.spawn(f.glyph(Glyph::Skull, 18.0, if hit.ours { BAD } else { WARN }));
-                    }
-                });
-            }
-        });
     });
+    if let Some(lesson) = log.lesson() {
+        page.spawn(f.text(&lesson, 20.0, f.livery.mark));
+    }
 }
 
-/// A hit on the list, by its place in the chronicle.
-#[derive(Component)]
-struct HitLine(usize);
+fn show_hit(
+    mut commands: Commands,
+    style: Res<Style>,
+    log: Res<Chronicle>,
+    traces: Query<(Entity, &ChildOf), With<Trace>>,
+    mut frame: Query<(Entity, &mut HitFrame)>,
+    mut story: Query<&mut Text, (With<HitStory>, Without<HitShip>)>,
+    mut name: Query<(&mut Text, &mut TextColor), With<HitShip>>,
+    mut buttons: Query<(&HitButton, &mut Clickable)>,
+) {
+    let (Ok((entity, mut frame)), Some(hit)) = (frame.single_mut(), log.on_display()) else {
+        return;
+    };
+    if frame.0 == log.shown {
+        return;
+    }
+    frame.0 = log.shown;
+    let mut layout = Layout::of(&hit.ship.spec, PLAN, CHIP);
+    if !hit.ours {
+        layout = layout.flip();
+    }
+    let touched = |module: usize| hit.impact.modules.iter().any(|(index, _)| *index == module);
+    let mut looks = Looks::of(&hit.ship, touched);
+    // The ship may be gone by now; the plan shows what this shot left of it.
+    for (look, module) in looks.0.iter_mut().zip(&hit.ship.modules) {
+        (look.state, look.fire) = (module.state(), false);
+    }
+    let mut drawn = None;
+    commands
+        .entity(entity)
+        .despawn_children()
+        .with_children(|well| {
+            let plan = plan::spawn(well, &style, &layout, looks, 32.0, |_, _, _| {});
+            drawn = Some(plan);
+        });
+    if let Some(plan) = drawn {
+        plan::trace(&mut commands, &traces, plan, &layout, &hit.impact, true);
+    }
+    for mut text in &mut story {
+        set_text(&mut text, tell(hit));
+    }
+    for (mut text, mut color) in &mut name {
+        set_text(&mut text, hit.ship.name.clone());
+        color.set_if_neq(TextColor(if hit.ours { FRIEND } else { FOE }));
+    }
+    for (button, mut tone) in &mut buttons {
+        tone.0 = if log.shown == Some(button.0) {
+            Tone::Chosen
+        } else {
+            Tone::Plain
+        };
+    }
+}
+
+/// "a ponte", "os sensores".
+fn with_article(kind: ModuleKind) -> String {
+    let article = match (kind.is_feminine(), kind.is_plural()) {
+        (true, false) => "a",
+        (true, true) => "as",
+        (false, false) => "o",
+        (false, true) => "os",
+    };
+    let name = kind.name();
+    let mut letters = name.chars();
+    let first = letters
+        .next()
+        .map(|letter| letter.to_lowercase().to_string());
+    format!(
+        "{article} {}{}",
+        first.unwrap_or_default(),
+        letters.as_str()
+    )
+}
+
+/// "a, b e c".
+fn list_of(words: &[String]) -> String {
+    match words {
+        [] => String::new(),
+        [one] => one.clone(),
+        [first @ .., last] => format!("{} e {last}", first.join(", ")),
+    }
+}
+
+/// One sentence about what a shot did on its way through the ship.
+fn tell(hit: &Hit) -> String {
+    /// Parts named for each thing a shot did to them.
+    const NAMED: usize = 3;
+    let impact = &hit.impact;
+    let shot = match impact.weapon {
+        Weapon::Pdc => "Um tiro de canhão",
+        Weapon::Slug => "O tiro de railgun",
+        Weapon::Torpedo => "O míssil",
+        Weapon::Fragment => "Um estilhaço de míssil",
+        Weapon::Shell => "O obus",
+        Weapon::Rocket => "Um foguete",
+        Weapon::Laser => "O laser",
+        Weapon::Coil => "O projétil guiado",
+    };
+    let side = side_of(impact.dir);
+    let entered = match impact.outcome {
+        Outcome::Ricochet => return format!("{shot} ricocheteou na blindagem."),
+        Outcome::Stopped if impact.modules.is_empty() => {
+            return format!("{shot} parou na blindagem.");
+        }
+        Outcome::Stopped => format!("{shot} parou na blindagem"),
+        Outcome::Penetrated => format!("{shot} entrou {side}"),
+        Outcome::ThroughAndThrough => format!("{shot} entrou {side} e atravessou a nave"),
+    };
+    let parts = |wanted: &dyn Fn(ModuleState) -> bool| {
+        let mut names: Vec<String> = Vec::new();
+        for (module, state) in &impact.modules {
+            let name = with_article(hit.ship.spec.modules[*module].kind);
+            if wanted(*state) && !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        let rest = names.len().saturating_sub(NAMED);
+        names.truncate(NAMED);
+        if rest > 0 {
+            names.push(format!("mais {rest}"));
+        }
+        names
+    };
+    let gone = parts(&|state| state == ModuleState::Destroyed);
+    let hurt: Vec<String> =
+        parts(&|state| matches!(state, ModuleState::Damaged | ModuleState::Critical));
+    let people = |health: Health| {
+        let count = impact.crew.iter().filter(|(_, h)| *h == health).count();
+        match count {
+            0 => None,
+            1 => Some("1 tripulante".to_string()),
+            _ => Some(format!("{count} tripulantes")),
+        }
+    };
+    let mut deeds = Vec::new();
+    if !gone.is_empty() {
+        deeds.push(format!("destruiu {}", list_of(&gone)));
+    }
+    if !hurt.is_empty() {
+        deeds.push(format!("danificou {}", list_of(&hurt)));
+    }
+    if let Some(dead) = people(Health::Dead) {
+        deeds.push(format!("matou {dead}"));
+    }
+    if let Some(wounded) = people(Health::Wounded) {
+        deeds.push(format!("feriu {wounded}"));
+    }
+    let end = if hit.ended {
+        " A nave saiu da batalha logo depois."
+    } else {
+        ""
+    };
+    if deeds.is_empty() {
+        return format!("{entered} sem quebrar nada.{end}");
+    }
+    let last = deeds.pop().unwrap_or_default();
+    let deeds = match deeds.last() {
+        None => last,
+        // "a ponte e o paiol e danificou" would run together.
+        Some(before) if before.contains(" e ") => format!("{}, e {last}", deeds.join(", ")),
+        Some(_) => format!("{} e {last}", deeds.join(", ")),
+    };
+    format!("{entered}, {deeds}.{end}")
+}
 
 fn weapon_glyph(weapon: Weapon) -> Glyph {
     match weapon {
@@ -313,57 +591,6 @@ fn weapon_glyph(weapon: Weapon) -> Glyph {
         Weapon::Torpedo | Weapon::Fragment => Glyph::Missiles,
         Weapon::Pdc => Glyph::Turret,
         Weapon::Shell | Weapon::Rocket | Weapon::Laser | Weapon::Coil => Glyph::Special,
-    }
-}
-
-fn write_captions(
-    log: Res<Chronicle>,
-    game: Res<Game>,
-    mut captions: Query<(&Caption, &mut Text, &mut TextColor)>,
-    mut lines: Query<(&HitLine, &mut super::ui::Clickable)>,
-) {
-    if !game.reported {
-        return;
-    }
-    let Some(hit) = log.on_display() else {
-        return;
-    };
-    let decisive = log.decisive(game.battle.tallies[game.player.0].fate.is_some());
-    let damage = damage_lines(&hit.ship, &hit.impact);
-    for (caption, mut text, mut color) in &mut captions {
-        let (words, tint) = match caption {
-            Caption::Title if log.shown == decisive && hit.ended => {
-                ("O tiro que decidiu".to_string(), color.0)
-            }
-            Caption::Title if hit.ours => (format!("Acerto de {}", hit.other), color.0),
-            Caption::Title => (format!("Acerto em {}", hit.other), color.0),
-            Caption::Outcome => {
-                let (weapon, end) = (hit.impact.weapon.name(), outcome_words(hit.impact.outcome));
-                (format!("{weapon} {end}"), color.0)
-            }
-            Caption::Line(line) => {
-                let rest = damage.len().saturating_sub(LINES);
-                match damage.get(*line) {
-                    Some(_) if line + 1 == LINES && rest > 0 => {
-                        (format!("e mais {}", rest + 1), TEXT)
-                    }
-                    Some((words, tint)) => (words.clone(), *tint),
-                    None => (String::new(), TEXT),
-                }
-            }
-        };
-        set_text(&mut text, words);
-        color.set_if_neq(TextColor(tint));
-    }
-    for (line, mut button) in &mut lines {
-        let tone = if log.shown == Some(line.0) {
-            Tone::Quiet
-        } else {
-            Tone::Plain
-        };
-        if button.0 != tone {
-            button.0 = tone;
-        }
     }
 }
 
@@ -379,7 +606,6 @@ mod tests {
         Hit {
             time: f64::from(weight),
             ours,
-            other: "Beta".into(),
             weight,
             ended,
             impact: Impact {
@@ -419,6 +645,41 @@ mod tests {
         assert_eq!(lesson, "3 de 4 acertos graves entraram por boreste.");
         assert_eq!(side_of(DVec3::Z), "pela proa");
         assert_eq!(side_of(DVec3::NEG_Y), "por cima");
+    }
+
+    #[test]
+    fn a_hit_is_told_in_one_sentence() {
+        let mut shot = hit(true, 4.0, false, DVec3::Z);
+        assert_eq!(
+            tell(&shot),
+            "O tiro de railgun entrou pela proa sem quebrar nada."
+        );
+        let at = |kind: ModuleKind| {
+            let mut modules = shot.ship.spec.modules.iter();
+            modules
+                .position(|module| module.kind == kind)
+                .expect("aboard")
+        };
+        let (bridge, sensors) = (at(ModuleKind::Bridge), at(ModuleKind::Sensors));
+        shot.impact.modules = vec![
+            (bridge, ModuleState::Destroyed),
+            (sensors, ModuleState::Critical),
+        ];
+        shot.impact.crew = vec![(0, Health::Dead)];
+        assert_eq!(
+            tell(&shot),
+            "O tiro de railgun entrou pela proa, destruiu a ponte, danificou os sensores \
+             e matou 1 tripulante."
+        );
+        shot.impact.outcome = Outcome::Ricochet;
+        assert_eq!(tell(&shot), "O tiro de railgun ricocheteou na blindagem.");
+    }
+
+    #[test]
+    fn hits_close_in_time_can_still_be_clicked() {
+        let spots = spots(&[1.0, 1.2, 1.3, 59.9, 60.0], 60.0, 1396.0);
+        assert!(spots.windows(2).all(|pair| pair[1] - pair[0] >= BUTTON));
+        assert!(spots[0] >= BUTTON / 2.0 && spots[4] <= 1396.0 - BUTTON / 2.0 + 0.1);
     }
 
     #[test]

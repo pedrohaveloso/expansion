@@ -2,10 +2,11 @@
 
 use super::camera::Helm;
 use super::game::{Game, Screen, step_battle};
-use super::ui::{DIM, PLATE, Style, TEXT, TRACK, WARN, distance, set_text, side_color};
+use super::glyphs::Glyph;
+use super::ui::{DIM, Style, TEXT, TRACK, WARN, set_text, side_color};
 use bevy::prelude::*;
 
-const SIZE: f32 = 168.0;
+const SIZE: f32 = 184.0;
 const BLIPS: usize = 112;
 
 #[derive(Component)]
@@ -28,18 +29,21 @@ impl Plugin for RadarPlugin {
     }
 }
 
-pub fn spawn(root: &mut ChildSpawnerCommands, f: &Style) {
+pub fn spawn(root: &mut ChildSpawnerCommands, f: &Style, at: Vec2) {
     root.spawn((
         Node {
+            position_type: PositionType::Absolute,
+            left: px(at.x),
+            top: px(at.y),
             width: px(SIZE),
             height: px(SIZE),
             border_radius: BorderRadius::MAX,
             ..default()
         },
-        BackgroundColor(PLATE),
+        BackgroundColor(f.livery.deep),
     ))
     .with_children(|dish| {
-        for share in [0.5, 1.0] {
+        for share in [0.33, 0.66, 1.0] {
             let inset = SIZE * (1.0 - share) / 2.0;
             dish.spawn((
                 Node {
@@ -52,9 +56,19 @@ pub fn spawn(root: &mut ChildSpawnerCommands, f: &Style) {
                     border_radius: BorderRadius::MAX,
                     ..default()
                 },
-                BorderColor::all(TRACK),
+                BorderColor::all(f.livery.edge.with_alpha(0.55)),
             ));
         }
+        // We are in the middle, looking up the dish.
+        dish.spawn((f.glyph(Glyph::Interceptor, 15.0, TEXT), ZIndex(1)))
+            .insert(Node {
+                position_type: PositionType::Absolute,
+                left: px(SIZE / 2.0 - 7.5),
+                top: px(SIZE / 2.0 - 8.0),
+                width: px(15),
+                height: px(15),
+                ..default()
+            });
         // The slice in front of the camera.
         dish.spawn((
             Node {
@@ -89,14 +103,14 @@ pub fn spawn(root: &mut ChildSpawnerCommands, f: &Style) {
             ));
         }
         dish.spawn((
-            f.bold("", 18.0, TEXT),
-            Reach,
             Node {
                 position_type: PositionType::Absolute,
-                bottom: px(6),
-                left: px(SIZE / 2.0 - 18.0),
+                width: percent(100),
+                bottom: px(4),
+                justify_content: JustifyContent::Center,
                 ..default()
             },
+            children![(f.text("", 18.0, f.livery.soft), Reach)],
         ));
     });
 }
@@ -209,7 +223,7 @@ fn sweep(
         color.set_if_neq(BackgroundColor(contact.color.with_alpha(0.5)));
         visibility.set_if_neq(Visibility::Inherited);
     }
-    set_text(&mut label, distance(f64::from(reach)));
+    set_text(&mut label, format!("{:.0} km", reach / 1000.0));
 }
 
 #[cfg(test)]

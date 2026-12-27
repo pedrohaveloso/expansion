@@ -333,7 +333,7 @@ pub fn page_title_to(page: &mut ChildSpawnerCommands, f: &Style, title: &str, ba
             children![f.glyph(Glyph::Back, 26.0, f.livery.pale)],
             goto(back),
         ));
-        line.spawn(f.title(title, 52.0, f.livery.pale));
+        line.spawn(f.bold(title, 52.0, f.livery.pale));
     });
 }
 
@@ -483,7 +483,7 @@ fn spawn_home(
             margin: UiRect::new(px(0), px(0), px(14), px(22)),
             ..default()
         },
-        children![f.title("EXPANSION", 104.0, f.livery.pale)],
+        children![f.bold("EXPANSION", 104.0, f.livery.pale)],
     ));
     let first = next_step(journey, records);
     let mut list = entries(journey, records, progress);
@@ -650,12 +650,8 @@ fn spawn_survival(
     ));
     if records.best_wave > 0 {
         page.spawn(row(12.0)).with_children(|line| {
-            line.spawn(f.glyph(Glyph::Trophy, 34.0, f.livery.stripe));
-            line.spawn(f.title(
-                &format!("Onda {}", records.best_wave),
-                40.0,
-                f.livery.stripe,
-            ));
+            line.spawn(f.glyph(Glyph::Trophy, 34.0, f.livery.mark));
+            line.spawn(f.bold(&format!("Onda {}", records.best_wave), 40.0, f.livery.mark));
         });
     }
     place_group(page, f, setup, Places::Grid);
@@ -696,7 +692,7 @@ fn spawn_career(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, progr
                     250.0,
                     8.0,
                     owned as f32 / total as f32,
-                    f.livery.stripe,
+                    f.livery.mark,
                     f.livery.deep,
                 ));
                 line.spawn((
@@ -706,14 +702,14 @@ fn spawn_career(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, progr
                     },
                     children![f.bold(&format!("{owned}/{total}"), 20.0, f.livery.soft)],
                 ));
-                line.spawn(f.glyph(Glyph::Research, 22.0, f.livery.stripe));
+                line.spawn(f.glyph(Glyph::Research, 22.0, f.livery.mark));
                 line.spawn(f.bold(
                     &progress.0.research(faction).to_string(),
                     24.0,
                     f.livery.pale,
                 ));
                 if let Some((_, amount)) = progress.0.last.filter(|last| last.0 == faction) {
-                    line.spawn(f.bold(&format!("+{amount}"), 20.0, f.livery.stripe));
+                    line.spawn(f.bold(&format!("+{amount}"), 20.0, f.livery.mark));
                 }
             });
         }
@@ -785,7 +781,7 @@ fn spawn_training(page: &mut ChildSpawnerCommands, f: &Style, records: &Records)
                     words.spawn(f.text(lesson.about, 21.0, soft));
                 });
                 if records.lessons.contains(&index) {
-                    line.spawn(f.glyph(Glyph::Check, 28.0, f.livery.stripe));
+                    line.spawn(f.glyph(Glyph::Check, 28.0, f.livery.mark));
                 }
             });
         }
@@ -1081,35 +1077,18 @@ fn is_crowded(page: Page, journey: &Journey) -> bool {
             .is_some_and(|campaign| !matches!(campaign.phase, Phase::Won | Phase::Lost))
 }
 
-/// Painted plate the page is written on, with the band of the nation along its edge.
+/// Sheet of metal the page is written on.
 fn spawn_plate<'a>(
     root: &'a mut ChildSpawnerCommands,
     f: &Style,
     page: Page,
     wide: bool,
 ) -> EntityCommands<'a> {
-    let paint = &f.livery;
     let width = if wide {
         percent(100)
     } else {
         px(plate_width(page))
     };
-    if !wide {
-        // Two bands, as on the hulls, end the plate against the dark.
-        for (gap, thick, color) in [(0.0, 12.0, paint.stripe), (18.0, 4.0, paint.pale)] {
-            root.spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(plate_width(page) + gap),
-                    width: px(thick),
-                    height: percent(100),
-                    ..default()
-                },
-                BackgroundColor(color),
-                Pickable::IGNORE,
-            ));
-        }
-    }
     root.spawn((
         Node {
             width,
@@ -1119,7 +1098,7 @@ fn spawn_plate<'a>(
             align_items: AlignItems::FlexStart,
             ..column(18.0)
         },
-        BackgroundColor(paint.field),
+        f.plate(),
     ))
 }
 
@@ -1297,7 +1276,7 @@ fn await_ship(
                         height: percent(100),
                         ..default()
                     },
-                    BackgroundColor(style.livery.stripe),
+                    BackgroundColor(style.livery.mark),
                 ));
         });
 }

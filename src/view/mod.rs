@@ -10,12 +10,13 @@ mod camera;
 mod campaign;
 mod chart;
 mod chronicle;
+mod console;
 mod damage;
 mod flights;
 mod fx;
 pub(crate) mod game;
+mod ghost;
 mod glyphs;
-mod hitcam;
 mod hud;
 mod hulls;
 mod keys;
@@ -29,6 +30,7 @@ mod munitions;
 mod muster;
 mod noise;
 mod online;
+mod plan;
 mod portraits;
 mod quantity;
 mod radar;
@@ -45,6 +47,7 @@ mod ships;
 mod sky;
 mod splash;
 mod sprites;
+mod squad;
 mod textures;
 mod tour;
 mod tree;
@@ -226,7 +229,7 @@ pub fn run(options: Options) -> AppExit {
         next.set(Screen::Menu);
     })
     .add_plugins((
-        (world::WorldPlugin, sky::SkyPlugin),
+        (world::WorldPlugin, sky::SkyPlugin, ui::UiKitPlugin),
         (settings::SettingsPlugin, keys::KeysPlugin),
         session::SessionPlugin,
         (radar::RadarPlugin, loading::LoadingPlugin),
@@ -243,11 +246,13 @@ pub fn run(options: Options) -> AppExit {
         (camera::CameraPlugin, chart::ChartPlugin),
         (
             hud::HudPlugin,
+            console::ConsolePlugin,
+            squad::SquadPlugin,
             flights::FlightsPlugin,
             reach::ReachPlugin,
             damage::DamagePlugin,
         ),
-        (hitcam::HitCamPlugin, chronicle::ChroniclePlugin),
+        (ghost::GhostPlugin, chronicle::ChroniclePlugin),
         (
             menu::MenuPlugin,
             online::OnlinePlugin,
@@ -271,7 +276,6 @@ pub fn run(options: Options) -> AppExit {
             stage,
             take_shot,
             (turn_album, fill_album).chain(),
-            ui::paint_buttons,
         ),
     );
 

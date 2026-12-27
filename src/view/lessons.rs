@@ -5,7 +5,7 @@ use super::game::{Game, Mode, Plan, Screen, launch, step_battle};
 use super::glyphs;
 use super::keys::say;
 use super::records::Records;
-use super::ui::{GOOD, PLATE, Style, TEXT, TRACK, Tone, column, row, set_text};
+use super::ui::{GOOD, Style, TEXT, TRACK, Tone, column, row, set_text};
 use crate::sim::ai::{Order, Pilot};
 use crate::sim::mission::Objective;
 use crate::sim::ship::{ModuleState, PdcMode};
@@ -91,7 +91,7 @@ pub const LESSONS: [Lesson; 5] = [
                 done: |a| a.helm.cruise,
             },
             Step {
-                text: "Olhe para o lado enquanto a nave acelera. Segurar {C} faz o mesmo com {W} apertado: ao soltar, a vista volta.",
+                text: "Olhe para o lado enquanto a nave acelera. Segurar {C} faz o mesmo com {W} apertado, e a vista volta quando você solta.",
                 done: |a| {
                     let me = a.game.me();
                     a.since > 2.0 && a.helm.look.angle_between(me.forward().as_vec3()) > 0.8
@@ -106,7 +106,7 @@ pub const LESSONS: [Lesson; 5] = [
                 done: |a| a.helm.throttle >= 1.0,
             },
             Step {
-                text: "Aperte {M} para abrir o mapa. Clique em um ponto, arraste para dar altura e solte: a nave vai até lá.",
+                text: "Aperte {M} para abrir o mapa. Clique em um ponto, arraste para dar altura e solte. A nave vai até lá.",
                 done: |a| matches!(a.helm.assist, Assist::Travel(_)),
             },
             Step {
@@ -128,7 +128,7 @@ pub const LESSONS: [Lesson; 5] = [
         build: gunnery,
         steps: &[
             Step {
-                text: "O alvo é um casco abandonado. O círculo verde mostra onde mirar. Aperte {F} para a nave manter o nariz nele.",
+                text: "O alvo é um casco abandonado. O círculo mostra onde mirar. Aperte {F} para a nave manter o nariz nele.",
                 done: |a| a.helm.assist == Assist::Track,
             },
             Step {
@@ -136,7 +136,7 @@ pub const LESSONS: [Lesson; 5] = [
                 done: |a| a.game.battle.tallies[0].slugs_hit > a.start.hits,
             },
             Step {
-                text: "O painel no canto mostrou por onde o tiro passou. Aperte {H} até a mira indicar o reator.",
+                text: "A linha branca na planta do alvo é o caminho do tiro. Aperte {H} até marcar o reator.",
                 done: |a| a.game.me().controls.aim_part == Some(ModuleKind::Reactor),
             },
             Step {
@@ -158,7 +158,7 @@ pub const LESSONS: [Lesson; 5] = [
         build: torpedoes,
         steps: &[
             Step {
-                text: "Aquela lancha vai lançar mísseis. Seus canhões atiram neles sozinhos: derrube dois.",
+                text: "Aquela lancha vai lançar mísseis. Seus canhões atiram neles sozinhos. Derrube dois.",
                 done: |a| a.game.battle.tallies[0].torpedoes_stopped >= a.start.stopped + 2,
             },
             Step {
@@ -170,11 +170,11 @@ pub const LESSONS: [Lesson; 5] = [
                 done: |a| a.game.me().controls.pdc_aim.is_some(),
             },
             Step {
-                text: "Sua vez. Segure {G} para lançar uma salva: um míssil sozinho raramente passa.",
+                text: "Sua vez. Segure {G} para lançar uma salva. Um míssil sozinho raramente passa.",
                 done: |a| a.game.battle.tallies[0].torpedoes_fired >= a.start.launched + 2,
             },
             Step {
-                text: "Seus canhões começam em fogo livre: atiram em mísseis e em naves próximas. Aperte {R} para deixá-los só na defesa e poupar munição.",
+                text: "Seus canhões atiram em mísseis e em naves próximas. Aperte {R} para deixá-los só na defesa e poupar munição.",
                 done: |a| a.game.me().controls.pdc_mode == PdcMode::Defend,
             },
         ],
@@ -185,7 +185,7 @@ pub const LESSONS: [Lesson; 5] = [
         build: damage_control,
         steps: &[
             Step {
-                text: "Fomos atingidos. Aperte {N} para abrir o quadro de avarias e clique no motor: os engenheiros vão até ele primeiro.",
+                text: "Fomos atingidos. Aperte {N} para abrir o quadro de avarias e clique no motor. Os engenheiros vão até ele primeiro.",
                 done: |a| {
                     let me = a.game.me();
                     let first = me.controls.repair_first;
@@ -419,10 +419,10 @@ fn open(mut commands: Commands, game: Res<Game>, style: Res<Style>, mut coach: R
                         column_gap: px(22),
                         ..default()
                     },
-                    BackgroundColor(PLATE),
+                    style.plate(),
                 ))
                 .with_children(|panel| {
-                    panel.spawn(style.glyph(glyphs::LESSONS[index], 46.0, style.livery.stripe));
+                    panel.spawn(style.glyph(glyphs::LESSONS[index], 46.0, style.livery.mark));
                     panel
                         .spawn((
                             CoachPanel,

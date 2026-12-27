@@ -21,7 +21,6 @@ use bevy::shader::ShaderRef;
 /// Direction toward the sun. The atmosphere shader repeats this value.
 pub const SUN: Vec3 = Vec3::new(0.62, 0.38, 0.69);
 /// Layer of the hit camera's holograms.
-pub const HOLOGRAM_LAYER: usize = 1;
 /// Sprites enlarged to stay visible from the main camera; the telescope must not see them.
 pub const BEACON_LAYER: usize = 2;
 

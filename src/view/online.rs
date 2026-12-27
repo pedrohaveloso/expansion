@@ -1352,7 +1352,7 @@ fn spawn_seat(
             seat.spawn(f.text("Lugar livre", 19.0, paint.soft));
             return;
         };
-        let tint = if you { paint.stripe } else { paint.pale };
+        let tint = if you { paint.mark } else { paint.pale };
         seat.spawn(f.glyph(Glyph::Crew, 24.0, tint));
         seat.spawn((
             Node {
@@ -1371,7 +1371,7 @@ fn spawn_seat(
             children![f.text(spec(player.class).name, 19.0, paint.pale)],
         ));
         let side = ["A", "B", "C"][usize::from(player.side.min(2))];
-        seat.spawn(f.title(side, 28.0, paint.pale));
+        seat.spawn(f.bold(side, 28.0, paint.pale));
         if let Some(index) = line {
             seat.spawn((f.text("", 18.0, GOOD), Label::Line(index)));
         }
@@ -1477,7 +1477,7 @@ fn spawn_room(
                     },
                 ),
                 children![
-                    f.glyph(glyph, 32.0, f.livery.stripe),
+                    f.glyph(glyph, 32.0, f.livery.mark),
                     (
                         column(0.0),
                         children![
@@ -1552,7 +1552,7 @@ fn spawn_visit(
         ..row(20.0)
     })
     .with_children(|line| {
-        line.spawn(f.glyph(glyph, 44.0, paint.stripe));
+        line.spawn(f.glyph(glyph, 44.0, paint.mark));
         line.spawn(Node {
             width: px(760),
             ..column(2.0)
@@ -1569,7 +1569,7 @@ fn spawn_visit(
             || "A esquadra não tem nave para você: você entra com uma leve, emprestada.".into(),
             |(name, class)| format!("Você comanda {name}, classe {}", spec(*class).name),
         );
-        page.spawn(f.bold(&seat, 21.0, paint.stripe));
+        page.spawn(f.bold(&seat, 21.0, paint.mark));
     }
     let free = matches!(lobby.mode, None | Some(Mode::Custom | Mode::Campaign));
     if !free && !progress.0.owns(setup.player) {

@@ -111,8 +111,8 @@ pub fn spawn_name(parent: &mut ChildSpawnerCommands, f: &Style, class: ShipClass
         line.spawn(f.flag(ship.faction, 72.0));
         line.spawn(column(0.0)).with_children(|words| {
             words.spawn(row(14.0)).with_children(|name| {
-                name.spawn(f.title(ship.name, 46.0, TEXT));
-                name.spawn(f.title(ROMAN[class.rank() - 1], 30.0, f.livery.stripe));
+                name.spawn(f.bold(ship.name, 46.0, TEXT));
+                name.spawn(f.bold(ROMAN[class.rank() - 1], 30.0, f.livery.mark));
             });
             words.spawn(row(8.0)).with_children(|calling| {
                 calling.spawn(f.glyph(of_branch(class.branch()), 18.0, DIM));
@@ -239,7 +239,7 @@ fn spawn_armament(parent: &mut ChildSpawnerCommands, f: &Style, arm: Armament) {
             words.spawn(f.bold(&arm.name, 20.0, TEXT));
             words.spawn(f.text(&arm.role, 18.0, DIM));
             if let Some(share) = arm.share {
-                words.spawn(meter(150.0, 4.0, share, f.livery.stripe, TRACK));
+                words.spawn(meter(150.0, 4.0, share, f.livery.mark, TRACK));
             }
         });
         for (glyph, value) in arm.facts {
@@ -264,7 +264,7 @@ fn spawn_change(block: &mut ChildSpawnerCommands, f: &Style, width: f32, share: 
             ..default()
         })
         .with_children(|bar| {
-            bar.spawn(meter(width, 6.0, share, f.livery.stripe, TRACK));
+            bar.spawn(meter(width, 6.0, share, f.livery.mark, TRACK));
             if (share - was).abs() > 0.004 {
                 bar.spawn((
                     Node {

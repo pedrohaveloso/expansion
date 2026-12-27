@@ -175,12 +175,12 @@ fn boot(world: &mut World, mut frames: Local<u32>) {
 }
 
 fn raise(world: &mut World) {
-    let display = include_bytes!("../../assets/fonts/BarlowCondensed-Bold.ttf");
+    let display = include_bytes!("../../assets/fonts/NationalPark-SemiBold.ttf");
     let font = world
         .resource_mut::<Assets<Font>>()
         .add(Font::from_bytes(display.to_vec()));
     let paint = &world.resource::<Paint>().0;
-    let (field, pale, deep, stripe) = (paint.field, paint.pale, paint.deep, paint.stripe);
+    let (field, pale, deep, mark) = (paint.field, paint.pale, paint.deep, paint.mark);
     world.spawn((Lens, Camera2d));
     world.spawn((
         Splash,
@@ -226,7 +226,7 @@ fn raise(world: &mut World) {
                         height: percent(100),
                         ..default()
                     },
-                    BackgroundColor(stripe)
+                    BackgroundColor(mark)
                 )]
             )
         ],

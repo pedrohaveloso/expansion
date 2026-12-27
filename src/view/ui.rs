@@ -11,42 +11,55 @@ use crate::sim::field::Place;
 use crate::sim::fit::{Bay, Cooling, Plating};
 use crate::sim::ship::Ship;
 use crate::sim::spec::{Faction, ShipClass, spec};
+use bevy::asset::embedded_asset;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
+use bevy::render::render_resource::{AsBindGroup, ShaderType};
+use bevy::shader::ShaderRef;
 use bevy::text::FontFeatureTag;
 use bevy::ui::Pressed;
 use bevy::ui_widgets::Button;
 
-/// Text over space and over the dark plates of the battle.
-pub const TEXT: Color = Color::srgb(0.93, 0.95, 0.97);
-pub const DIM: Color = Color::srgb(0.66, 0.71, 0.76);
-/// Plate behind the readings of the battle.
-pub const PLATE: Color = Color::srgba(0.022, 0.030, 0.042, 0.86);
+/// Text over space and over the metal of the battle.
+pub const TEXT: Color = Color::srgb(0.902, 0.898, 0.855);
+pub const DIM: Color = Color::srgb(0.64, 0.68, 0.67);
+/// Well behind the readings of the battle that do not sit on metal.
+pub const PLATE: Color = Color::srgba(0.045, 0.058, 0.063, 0.88);
 /// Hollow of a gauge, and thin marks on a plate.
 pub const TRACK: Color = Color::srgba(1.0, 1.0, 1.0, 0.13);
-pub const GOOD: Color = Color::srgb(0.42, 0.84, 0.60);
-pub const WARN: Color = Color::srgb(1.0, 0.76, 0.28);
-pub const BAD: Color = Color::srgb(1.0, 0.41, 0.33);
-pub const FRIEND: Color = Color::srgb(0.45, 0.76, 1.0);
-pub const FOE: Color = Color::srgb(1.0, 0.46, 0.38);
+/// Better than what it is compared with.
+pub const GOOD: Color = Color::srgb(0.55, 0.78, 0.58);
+/// Damaged, or close to a limit.
+pub const WARN: Color = Color::srgb(0.914, 0.678, 0.247);
+/// Words about something lost or worse.
+pub const BAD: Color = Color::srgb(0.94, 0.45, 0.36);
+/// Fill of a part about to fail; words on it are pale.
+pub const HARM: Color = Color::srgb(0.70, 0.19, 0.13);
+pub const FRIEND: Color = Color::srgb(0.55, 0.733, 0.878);
+pub const FOE: Color = Color::srgb(0.941, 0.40, 0.31);
 /// Dark ink on anything bright.
-pub const INK: Color = Color::srgb(0.04, 0.05, 0.07);
+pub const INK: Color = Color::srgb(0.055, 0.072, 0.078);
 
-/// Hull paint of a nation, worn by the menus while one of its ships is in use.
+/// The metal a nation builds with, worn by the interface while one of its ships is in use.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Livery {
-    /// Large areas.
+    /// Sheet of a page, in the middle.
     pub field: Color,
-    /// Parts raised from the field: rows, cards, plain buttons.
+    /// Parts raised from the sheet: rows, cards, plain buttons.
     pub lift: Color,
     /// Parts sunk into it.
     pub deep: Color,
-    /// The one bright band: main action and progress.
-    pub stripe: Color,
+    /// Rim of the metal, and thin lines on it.
+    pub edge: Color,
+    /// Ranks, progress and prizes.
+    pub mark: Color,
     /// Main text, and the fill of whatever is chosen.
     pub pale: Color,
     /// Secondary text.
     pub soft: Color,
+    /// The two bands of the hulls.
+    pub paint: Color,
+    pub band: Color,
 }
 
 impl Livery {
@@ -55,19 +68,109 @@ impl Livery {
             let [_, r, g, b] = value.to_be_bytes();
             Color::srgb_u8(r, g, b)
         };
-        let [field, lift, deep, stripe, pale, soft] = match faction {
-            Faction::Earth => [0x13294F, 0x21407A, 0x0B1933, 0xE3AE45, 0xEEF2F6, 0xAFC0DA],
-            Faction::Venus => [0x4E1424, 0x79253A, 0x2F0A16, 0xF09A38, 0xF8EEDA, 0xE3BCB2],
-            Faction::Saturn => [0x0E3B38, 0x1A5B56, 0x072422, 0xE3C48B, 0xF3EEDF, 0xA9CFC8],
+        let [field, lift, deep, edge, mark, paint, band] = match faction {
+            // Steel, iron and bronze.
+            Faction::Earth => [
+                0x283235, 0x3A474C, 0x12181A, 0x5B696C, 0xCFAE69, 0x4A6B9C, 0xD9B25C,
+            ],
+            Faction::Venus => [
+                0x352829, 0x4A393B, 0x181112, 0x77605F, 0xE39A5C, 0x8E3040, 0xDD8C4D,
+            ],
+            Faction::Saturn => [
+                0x2B3125, 0x3E4535, 0x13160F, 0x667052, 0x7FC3B1, 0x2F8579, 0xD3A765,
+            ],
         }
         .map(hex);
         Self {
             field,
             lift,
             deep,
-            stripe,
-            pale,
-            soft,
+            edge,
+            mark,
+            pale: hex(0xE6_E5DA),
+            soft: hex(0xB0_BAB6),
+            paint,
+            band,
+        }
+    }
+}
+
+/// Console of the battle: how tall it is, and the bay left open for the ship.
+pub const CONSOLE: f32 = 238.0;
+const BAY: Vec4 = Vec4::new(CONSOLE, 136.0, 394.0, 336.0);
+
+/// Sheet of metal, drawn by `metal.wesl`.
+#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+pub struct Metal {
+    #[uniform(0)]
+    sheet: Sheet,
+}
+
+#[derive(ShaderType, Debug, Clone)]
+struct Sheet {
+    high: Vec4,
+    middle: Vec4,
+    low: Vec4,
+    edge: Vec4,
+    paint: Vec4,
+    band: Vec4,
+    bay: Vec4,
+}
+
+impl Metal {
+    fn new(livery: &Livery, bay: Vec4) -> Self {
+        let ink = |color: Color| color.to_linear().to_vec4();
+        Self {
+            sheet: Sheet {
+                high: ink(livery.field.mix(&livery.lift, 0.45)),
+                middle: ink(livery.field),
+                low: ink(livery.field.mix(&livery.deep, 0.42)),
+                edge: ink(livery.edge),
+                paint: ink(livery.paint),
+                band: ink(livery.band),
+                bay,
+            },
+        }
+    }
+}
+
+impl UiMaterial for Metal {
+    fn fragment_shader() -> ShaderRef {
+        "embedded://expansion/view/metal.wesl".into()
+    }
+}
+
+pub struct UiKitPlugin;
+
+impl Plugin for UiKitPlugin {
+    fn build(&self, app: &mut App) {
+        embedded_asset!(app, "metal.wesl");
+        app.add_plugins(UiMaterialPlugin::<Metal>::default())
+            .add_systems(
+                Update,
+                (
+                    paint_buttons,
+                    paint_metal,
+                    super::plan::paint,
+                    super::plan::grow_traces,
+                ),
+            );
+    }
+}
+
+/// Every sheet on screen wears the metal of the nation in use.
+fn paint_metal(
+    style: Res<Style>,
+    mut metals: ResMut<Assets<Metal>>,
+    mut worn: Local<Option<Livery>>,
+) {
+    if *worn == Some(style.livery) {
+        return;
+    }
+    *worn = Some(style.livery);
+    for (handle, bay) in [(&style.sheet, Vec4::ZERO), (&style.console, BAY)] {
+        if let Some(mut metal) = metals.get_mut(handle) {
+            *metal = Metal::new(&style.livery, bay);
         }
     }
 }
@@ -77,7 +180,8 @@ impl Livery {
 pub struct Style {
     body: Handle<Font>,
     label: Handle<Font>,
-    display: Handle<Font>,
+    sheet: Handle<Metal>,
+    console: Handle<Metal>,
     glyphs: Vec<Handle<Image>>,
     flags: [Handle<Image>; 3],
     places: Vec<Handle<Image>>,
@@ -100,13 +204,13 @@ pub fn load_style(
     mut commands: Commands,
     mut fonts: ResMut<Assets<Font>>,
     mut images: ResMut<Assets<Image>>,
+    mut metals: ResMut<Assets<Metal>>,
     palette: Res<Palette>,
     setup: Res<Setup>,
     mut drafts: ResMut<Drafts>,
 ) {
-    let body = include_bytes!("../../assets/fonts/BarlowSemiCondensed-Medium.ttf");
-    let label = include_bytes!("../../assets/fonts/BarlowCondensed-SemiBold.ttf");
-    let display = include_bytes!("../../assets/fonts/BarlowCondensed-Bold.ttf");
+    let body = include_bytes!("../../assets/fonts/NationalPark-Medium.ttf");
+    let label = include_bytes!("../../assets/fonts/NationalPark-SemiBold.ttf");
     let Drafts {
         glyphs,
         gear,
@@ -122,10 +226,12 @@ pub fn load_style(
             .map(|image| images.add(image))
             .collect()
     };
+    let livery = Livery::of(spec(setup.player).faction);
     commands.insert_resource(Style {
         body: fonts.add(Font::from_bytes(body.to_vec())),
         label: fonts.add(Font::from_bytes(label.to_vec())),
-        display: fonts.add(Font::from_bytes(display.to_vec())),
+        sheet: metals.add(Metal::new(&livery, Vec4::ZERO)),
+        console: metals.add(Metal::new(&livery, BAY)),
         glyphs: hang(glyphs),
         flags: palette.flags.clone(),
         places: hang(views),
@@ -141,7 +247,7 @@ pub fn load_style(
         platings: hang(gear.platings),
         coolings: hang(gear.coolings),
         bays: hang(gear.bays),
-        livery: Livery::of(spec(setup.player).faction),
+        livery,
     });
 }
 
@@ -165,9 +271,14 @@ impl Style {
         styled(self.label.clone(), content.to_string(), size, color)
     }
 
-    /// Hull lettering: titles and the largest numbers.
-    pub fn title(&self, content: &str, size: f32, color: Color) -> impl Bundle + use<> {
-        styled(self.display.clone(), content.to_string(), size, color)
+    /// Fills a node with the metal of the nation in use.
+    pub fn plate(&self) -> impl Bundle + use<> {
+        MaterialNode(self.sheet.clone())
+    }
+
+    /// The sheet along the bottom of a battle, with the bay for the ship.
+    pub fn console(&self) -> impl Bundle + use<> {
+        MaterialNode(self.console.clone())
     }
 
     pub fn glyph(&self, glyph: Glyph, size: f32, color: Color) -> impl Bundle + use<> {
@@ -327,13 +438,9 @@ impl Style {
     }
 }
 
-/// Panels of the battle stand in two columns of one width, this far from the edges.
-pub const SIDE: f32 = 352.0;
-pub const SIDE_PAD: f32 = 12.0;
-pub const SIDE_INNER: f32 = SIDE - 2.0 * SIDE_PAD;
+/// What is written over the battle stays this far from the edges.
 pub const RIM: f32 = 20.0;
 
-/// Picture of a given size.
 /// Colour of a ship on every map and marker, seen by the side `mine`.
 pub fn side_color(ship: &Ship, mine: u8) -> Color {
     if ship.team == mine {
@@ -345,6 +452,7 @@ pub fn side_color(ship: &Ship, mine: u8) -> Color {
     }
 }
 
+/// Picture of a given size.
 pub fn photo(image: Handle<Image>, width: f32, height: f32) -> (ImageNode, Node) {
     (
         ImageNode::new(image),
@@ -433,7 +541,7 @@ pub fn clickable(tone: Tone, node: Node) -> impl Bundle {
     )
 }
 
-pub fn paint_buttons(
+fn paint_buttons(
     style: Res<Style>,
     mut buttons: Query<(&Clickable, &Hovered, Has<Pressed>, &mut BackgroundColor)>,
 ) {
@@ -441,19 +549,17 @@ pub fn paint_buttons(
     for (button, hovered, pressed, mut fill) in &mut buttons {
         let lit = hovered.get();
         let paint = match button.0 {
-            Tone::Primary if pressed => livery.stripe.darker(0.12),
-            Tone::Primary if lit => livery.stripe.lighter(0.10),
-            Tone::Primary => livery.stripe,
-            Tone::Chosen => livery.pale,
+            Tone::Primary if pressed => livery.pale.darker(0.12),
+            Tone::Primary if lit => Color::WHITE,
+            Tone::Primary | Tone::Chosen => livery.pale,
             Tone::Plain if pressed => livery.lift.darker(0.05),
             Tone::Plain if lit => livery.lift.lighter(0.08),
             Tone::Plain => livery.lift,
             Tone::Quiet if pressed => livery.deep,
-            Tone::Quiet if lit => livery.lift,
-            Tone::Quiet => Color::NONE,
+            Tone::Quiet if lit => livery.pale.with_alpha(0.08),
             Tone::Danger if pressed => BAD.with_alpha(0.42),
             Tone::Danger if lit => BAD.with_alpha(0.28),
-            Tone::Danger => livery.deep.with_alpha(0.7),
+            Tone::Quiet | Tone::Danger => Color::NONE,
         };
         fill.set_if_neq(BackgroundColor(paint));
     }
@@ -532,14 +638,13 @@ mod tests {
                     );
                 }
             }
-            for ground in [paint.stripe, paint.pale] {
-                assert!(contrast(INK, ground) >= 7.0, "{faction:?}: {ground:?}");
-            }
-            assert!(contrast(paint.stripe, paint.field) >= 4.5, "{faction:?}");
+            assert!(contrast(INK, paint.pale) >= 7.0, "{faction:?}");
+            assert!(contrast(paint.mark, paint.lift) >= 4.5, "{faction:?}");
         }
         for ink in [TEXT, DIM, GOOD, WARN, BAD, FRIEND, FOE] {
             assert!(contrast(ink, PLATE.with_alpha(1.0)) >= 4.5, "{ink:?}");
         }
+        assert!(contrast(INK, WARN) >= 4.5 && contrast(TEXT, HARM) >= 4.5);
     }
 
     #[test]

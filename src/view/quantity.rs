@@ -164,7 +164,7 @@ pub fn show_digits(
             Some((_, typed)) if typed.is_empty() => {
                 (format!("{}_", field.value), style.livery.soft)
             }
-            Some((_, typed)) => (format!("{typed}_"), style.livery.stripe),
+            Some((_, typed)) => (format!("{typed}_"), style.livery.mark),
         };
         text.set_if_neq(Text(content));
         color.set_if_neq(TextColor(ink));

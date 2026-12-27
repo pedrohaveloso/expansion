@@ -261,7 +261,7 @@ fn spawn_store(
             })
             .with_children(|head| {
                 group_title(head, f, name);
-                head.spawn(meter(400.0, 8.0, share, f.livery.stripe, f.livery.deep));
+                head.spawn(meter(400.0, 8.0, share, f.livery.mark, f.livery.deep));
             });
         fill(block);
     });

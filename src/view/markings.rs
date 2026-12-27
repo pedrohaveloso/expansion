@@ -42,7 +42,7 @@ pub struct Lettering {
 }
 
 pub fn lettering(name: &str, kills: u32, ink: [f32; 3]) -> Option<Lettering> {
-    let bytes: &'static [u8] = include_bytes!("../../assets/fonts/BarlowCondensed-Bold.ttf");
+    let bytes: &'static [u8] = include_bytes!("../../assets/fonts/NationalPark-SemiBold.ttf");
     let font = FontRef::try_from_slice(bytes).ok()?;
     let marks = kills.min(MOST_MARKS);
     let tall = if marks > 0 { 84.0 } else { 118.0 };

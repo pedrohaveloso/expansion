@@ -2,21 +2,19 @@
 //! were told to do.
 
 use super::camera::{Helm, Trigger};
+use super::console::tag;
 use super::game::{Game, Screen, step_battle};
 use super::glyphs::Glyph;
 use super::portraits::close_up;
-use super::ui::{
-    BAD, DIM, FRIEND, GOOD, PLATE, SIDE, Style, TEXT, TRACK, WARN, column, distance, row, set_text,
-};
+use super::ui::{BAD, DIM, FRIEND, Style, TEXT, TRACK, WARN, column, distance, row, set_text};
 use crate::sim::hangar::{FLIGHTS, Sortie, TURNAROUND};
 use crate::sim::ship::Ship;
 use crate::sim::{Battle, ShipId};
 use bevy::prelude::*;
 
-/// Fill of the flight or of the craft that takes the next order.
-const HELD: Color = Color::srgb(0.17, 0.23, 0.31);
 /// Width of one craft on the board.
 const CRAFT: f32 = 20.0;
+const WIDTH: f32 = 372.0;
 
 #[derive(Component)]
 struct FlightPlate(usize);
@@ -64,13 +62,13 @@ pub fn spawn(side: &mut ChildSpawnerCommands, f: &Style, battle: &Battle, me: &S
         return;
     };
     side.spawn((
-        super::hud::Commanding,
+        super::console::Commanding,
         Node {
-            width: px(SIDE),
-            padding: UiRect::all(px(4)),
+            width: px(WIDTH),
+            padding: UiRect::all(px(6)),
             ..column(2.0)
         },
-        BackgroundColor(PLATE),
+        f.plate(),
     ))
     .with_children(|panel| {
         for (flight, name) in FLIGHTS.into_iter().enumerate() {
@@ -110,7 +108,7 @@ pub fn spawn(side: &mut ChildSpawnerCommands, f: &Style, battle: &Battle, me: &S
                                 ))
                                 .with_children(|spot| {
                                     spot.spawn((
-                                        f.glyph(Glyph::Craft, CRAFT, GOOD),
+                                        f.glyph(Glyph::Craft, CRAFT, TEXT),
                                         CraftIcon(craft.id),
                                     ));
                                     spot.spawn((
@@ -127,7 +125,7 @@ pub fn spawn(side: &mut ChildSpawnerCommands, f: &Style, battle: &Battle, me: &S
                                                 height: percent(100),
                                                 ..default()
                                             },
-                                            BackgroundColor(GOOD),
+                                            BackgroundColor(TEXT),
                                         )],
                                     ));
                                 });
@@ -140,27 +138,16 @@ pub fn spawn(side: &mut ChildSpawnerCommands, f: &Style, battle: &Battle, me: &S
                     });
                 });
         }
-        for keys in [
-            [("5", "trocar"), ("6", "um a um"), ("O", "ver dele")],
-            [("Clique", "enviar"), ("U", "recolher"), ("", "")],
-        ] {
-            panel
-                .spawn(Node {
-                    margin: UiRect::axes(px(8), px(3)),
-                    ..row(5.0)
-                })
-                .with_children(|line| {
-                    for (key, action) in keys.into_iter().filter(|(key, _)| !key.is_empty()) {
-                        line.spawn(f.key(key));
-                        line.spawn((
-                            Node {
-                                margin: UiRect::right(px(8)),
-                                ..default()
-                            },
-                            children![f.text(action, 18.0, DIM)],
-                        ));
-                    }
-                });
+        for (index, words) in [
+            "{5} Trocar",
+            "{6} Um a um",
+            "Clique: enviar",
+            "{U} Recolher",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            panel.spawn(tag(f, WIDTH + 6.0, index as f32 * 31.0, words));
         }
     });
 }
@@ -226,7 +213,7 @@ fn condition(craft: &Ship) -> (Color, f64) {
             1.0 - berth.turnaround / TURNAROUND.max(berth.turnaround),
         )
     } else {
-        (GOOD, 1.0)
+        (TEXT.with_alpha(0.6), 1.0)
     }
 }
 
@@ -248,7 +235,7 @@ fn update(
     >,
 ) {
     let (battle, me) = (&game.battle, game.me());
-    let held = |on: bool| BackgroundColor(if on { HELD } else { Color::NONE });
+    let held = |on: bool| BackgroundColor(if on { style.livery.edge } else { Color::NONE });
     for (plate, mut fill) in &mut plates {
         let whole = helm.craft.is_none() && helm.flight == plate.0;
         fill.set_if_neq(held(whole && helm.trigger == Trigger::Wing));

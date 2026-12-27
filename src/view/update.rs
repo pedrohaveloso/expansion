@@ -123,7 +123,7 @@ fn raise_curtain(
                     ..default()
                 })
                 .with_children(|page| {
-                    page.spawn((f.title("", 56.0, f.livery.pale), Reading::Headline));
+                    page.spawn((f.bold("", 56.0, f.livery.pale), Reading::Headline));
                     if failed {
                         page.spawn((f.paragraph("", 21.0, f.livery.soft), Reading::Detail));
                         page.spawn((
@@ -148,7 +148,7 @@ fn raise_curtain(
                                     height: percent(100),
                                     ..default()
                                 },
-                                BackgroundColor(f.livery.stripe),
+                                BackgroundColor(f.livery.mark),
                                 Reading::Bar,
                             )],
                         ));

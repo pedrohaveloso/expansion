@@ -162,4 +162,4 @@ Quem publica a própria versão precisa de outra chave de assinatura e de outro 
 
 O Expansion é software livre, sob a [GNU GPL](LICENSE) versão 3 ou, se você preferir, qualquer versão posterior. Dá para usar, estudar, modificar e distribuir. Quem distribui o jogo, modificado ou não, precisa oferecer o código-fonte sob a mesma licença.
 
-A interface usa a fonte [Barlow](https://github.com/jpt/barlow), sob a [licença OFL](assets/fonts/LICENSE.txt). Os mapas dos planetas são do [Solar System Scope](https://www.solarsystemscope.com/textures/), sob [CC BY 4.0](assets/planets/LICENSE.txt), com mudanças. Os efeitos sonoros partem de [gravações CC0 e de domínio público](assets/sounds/LICENSE.txt).
+A interface usa a fonte [National Park](https://github.com/benhoepner/National-Park), sob a [licença OFL](assets/fonts/LICENSE.txt). Os mapas dos planetas são do [Solar System Scope](https://www.solarsystemscope.com/textures/), sob [CC BY 4.0](assets/planets/LICENSE.txt), com mudanças. Os efeitos sonoros partem de [gravações CC0 e de domínio público](assets/sounds/LICENSE.txt).

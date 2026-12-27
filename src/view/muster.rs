@@ -101,7 +101,7 @@ fn spawn_head(fleet: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, factio
                 ..column(0.0)
             })
             .with_children(|words| {
-                words.spawn(f.title(&count.to_string(), 30.0, f.livery.pale));
+                words.spawn(f.bold(&count.to_string(), 30.0, f.livery.pale));
                 let noun = if count == 1 { "nave" } else { "naves" };
                 words.spawn(f.text(noun, 18.0, f.livery.soft));
             });

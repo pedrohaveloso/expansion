@@ -99,7 +99,7 @@ fn spawn_bar(parent: &mut ChildSpawnerCommands, f: &Style, width: f32) {
                 height: percent(100),
                 ..default()
             },
-            BackgroundColor(f.livery.stripe),
+            BackgroundColor(f.livery.mark),
         ));
 }
 
@@ -118,7 +118,7 @@ fn cover_launch(
     commands
         .spawn((plate(f), DespawnOnExit(Screen::Menu)))
         .with_children(|plate| {
-            plate.spawn(f.title("EXPANSION", 128.0, f.livery.pale));
+            plate.spawn(f.bold("EXPANSION", 128.0, f.livery.pale));
             plate.spawn((Pending(stage.class), close_up(f, stage.class, 420.0)));
             spawn_bar(plate, f, 420.0);
         });
@@ -132,7 +132,7 @@ fn cover_battle(mut commands: Commands, style: Res<Style>, game: Res<Game>) {
     commands
         .spawn((plate(f), DespawnOnExit(Screen::Battle)))
         .with_children(|plate| {
-            plate.spawn(f.title(place.name(), 76.0, f.livery.pale));
+            plate.spawn(f.bold(place.name(), 76.0, f.livery.pale));
             plate.spawn((
                 ImageNode {
                     image: f.place(place),

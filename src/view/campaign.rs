@@ -178,7 +178,7 @@ fn spawn_intro(page: &mut ChildSpawnerCommands, f: &Style, opening: &Opening) {
                 ),
                 children![
                     f.flag(faction, 258.0),
-                    f.title(faction.name(), 32.0, f.livery.pale)
+                    f.bold(faction.name(), 32.0, f.livery.pale)
                 ],
                 observe(
                     move |_: On<Activate>, mut journey: ResMut<Journey>, mut page: ResMut<Page>| {
@@ -212,7 +212,7 @@ fn spawn_epilogue(page: &mut ChildSpawnerCommands, f: &Style, campaign: &Campaig
     };
     page.spawn(row(18.0)).with_children(|words| {
         let glyph = if won { Glyph::Home } else { Glyph::Skull };
-        words.spawn(f.glyph(glyph, 54.0, f.livery.stripe));
+        words.spawn(f.glyph(glyph, 54.0, f.livery.mark));
         words.spawn((
             Node {
                 width: px(760),
@@ -253,13 +253,13 @@ fn spawn_journey(page: &mut ChildSpawnerCommands, f: &Style, campaign: &Campaign
         page_title(head, f, &format!("Setor {}/{SECTORS}", campaign.sector));
         head.spawn(row(44.0)).with_children(|state| {
             state.spawn(row(10.0)).with_children(|stock| {
-                stock.spawn(f.glyph(Glyph::Crate, 30.0, f.livery.stripe));
-                stock.spawn(f.title(&campaign.supplies.to_string(), 38.0, f.livery.pale));
+                stock.spawn(f.glyph(Glyph::Crate, 30.0, f.livery.mark));
+                stock.spawn(f.bold(&campaign.supplies.to_string(), 38.0, f.livery.pale));
                 stock.spawn(f.text("suprimentos", 18.0, f.livery.soft));
             });
             state.spawn(row(6.0)).with_children(|chase| {
                 let hunted = campaign.pursuit >= HUNTED;
-                let tint = if hunted { BAD } else { f.livery.stripe };
+                let tint = if hunted { BAD } else { f.livery.mark };
                 chase.spawn(f.glyph(Glyph::Hunter, 30.0, tint));
                 for step in 0..HUNTED {
                     let fill = if step < campaign.pursuit {
@@ -353,7 +353,7 @@ fn spawn_map(parent: &mut ChildSpawnerCommands, f: &Style, campaign: &Campaign) 
             for (index, node) in campaign.nodes.iter().enumerate() {
                 for &next in &node.next {
                     let ahead = campaign.at == Some(index) && open.contains(&next);
-                    let color = if ahead { paint.stripe } else { paint.lift };
+                    let color = if ahead { paint.mark } else { paint.lift };
                     spawn_line(map, place(index), place(next), color);
                 }
             }
@@ -421,7 +421,7 @@ fn spawn_hulks(parent: &mut ChildSpawnerCommands, f: &Style, campaign: &Campaign
     let (party, drill) = campaign.party();
     parent.spawn(card(f, px(MAP.x))).with_children(|panel| {
         panel.spawn(row(14.0)).with_children(|head| {
-            head.spawn(f.glyph(Glyph::Craft, 34.0, paint.stripe));
+            head.spawn(f.glyph(Glyph::Craft, 34.0, paint.mark));
             head.spawn(f.bold("Abordar uma nave à deriva", 26.0, paint.pale));
             head.spawn(f.glyph(Glyph::Crew, 20.0, paint.soft));
             head.spawn(f.bold(&format!("{party} dos nossos"), 20.0, paint.soft));
@@ -464,7 +464,7 @@ fn spawn_hulks(parent: &mut ChildSpawnerCommands, f: &Style, campaign: &Campaign
                         let ink = if able { paint.pale } else { paint.soft };
                         words.spawn(f.bold(haul.name(), 20.0, ink));
                         if able {
-                            words.spawn(f.bold(&format!("{chance:.0}%"), 20.0, paint.stripe));
+                            words.spawn(f.bold(&format!("{chance:.0}%"), 20.0, paint.mark));
                         }
                     });
                 }
@@ -481,7 +481,7 @@ fn spawn_stop(parent: &mut ChildSpawnerCommands, f: &Style, campaign: &Campaign)
     let pale = f.livery.pale;
     parent.spawn(card(f, px(MAP.x))).with_children(|panel| {
         panel.spawn(row(14.0)).with_children(|head| {
-            head.spawn(f.glyph(of_stop(stop), 34.0, f.livery.stripe));
+            head.spawn(f.glyph(of_stop(stop), 34.0, f.livery.mark));
             head.spawn(f.bold(stop.name(), 30.0, pale));
         });
         if let (Stop::Signal, Some(signal)) = (stop, campaign.signal) {
@@ -626,7 +626,7 @@ fn spawn_goods(
                 line.spawn(close_up(f, class, 120.0));
             }
             Picture::Glyph(glyph) => {
-                line.spawn(f.glyph(glyph, 34.0, f.livery.stripe.with_alpha(fade)));
+                line.spawn(f.glyph(glyph, 34.0, f.livery.mark.with_alpha(fade)));
             }
         }
         line.spawn(Node {
@@ -643,7 +643,7 @@ fn spawn_goods(
 
 fn spawn_price(line: &mut ChildSpawnerCommands, f: &Style, price: u32, fade: f32) {
     line.spawn(row(5.0)).with_children(|tag| {
-        tag.spawn(f.glyph(Glyph::Crate, 16.0, f.livery.stripe.with_alpha(fade)));
+        tag.spawn(f.glyph(Glyph::Crate, 16.0, f.livery.mark.with_alpha(fade)));
         tag.spawn(f.bold(&price.to_string(), 20.0, f.livery.pale.with_alpha(fade)));
     });
 }
@@ -680,12 +680,12 @@ fn spawn_ship(
                 .with_children(|facts| {
                     facts.spawn(row(10.0)).with_children(|name| {
                         if index == 0 {
-                            name.spawn(f.glyph(Glyph::Career, 20.0, paint.stripe));
+                            name.spawn(f.glyph(Glyph::Career, 20.0, paint.mark));
                         }
                         name.spawn(f.bold(&ship.name, 22.0, paint.pale));
                         name.spawn(f.text(layout.name, 18.0, paint.soft));
                         for refit in &ship.refits {
-                            name.spawn(f.glyph(of_refit(*refit), 18.0, paint.stripe));
+                            name.spawn(f.glyph(of_refit(*refit), 18.0, paint.mark));
                         }
                     });
                     facts.spawn(row(16.0)).with_children(|line| {
@@ -819,8 +819,8 @@ fn spawn_crew(line: &mut ChildSpawnerCommands, f: &Style, ship: &ShipRecord) {
         }
         let drill = (ship.drill() - 1.0) * 100.0;
         if drill >= 1.0 {
-            people.spawn(f.glyph(Glyph::Training, 16.0, f.livery.stripe));
-            people.spawn(f.bold(&format!("+{drill:.0}%"), 18.0, f.livery.stripe));
+            people.spawn(f.glyph(Glyph::Training, 16.0, f.livery.mark));
+            people.spawn(f.bold(&format!("+{drill:.0}%"), 18.0, f.livery.mark));
         }
     });
 }

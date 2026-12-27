@@ -3,15 +3,21 @@
 use super::camera::grab;
 use super::game::{Game, Mode, Plan, Screen, Setup, launch, step_battle};
 use super::glyphs::Glyph;
+use super::menu::Page;
+use super::munitions::Bench;
 use super::online::{Companion, Online, spawn_companions};
 use super::portraits::close_up;
 use super::settings::spawn_form;
-use super::ui::{BAD, GOOD, Style, TEXT, Tone, WARN, column, row, side_color};
+use super::tree::Errand;
+use super::ui::{
+    BAD, Clickable, GOOD, Style, TEXT, Tone, WARN, clickable, column, row, side_color,
+};
 use crate::sim::damage::Weapon;
 use crate::sim::hangar::FLIGHTS;
 use crate::sim::mission::{Fate, Tally};
 use crate::sim::scenario::OPERATIONS;
 use crate::sim::ship::{Health, Ship};
+use crate::sim::spec::Faction;
 use crate::sim::{Battle, ShipId, Verdict};
 use bevy::prelude::*;
 use bevy::ui_widgets::{Activate, observe};
@@ -119,7 +125,7 @@ fn hold_cursor(
     }
 }
 
-/// Painted plate in the middle of the screen.
+/// Sheet of metal in the middle of the screen.
 fn sheet(f: &Style, width: f32) -> impl Bundle {
     (
         Node {
@@ -127,7 +133,7 @@ fn sheet(f: &Style, width: f32) -> impl Bundle {
             padding: UiRect::axes(px(44), px(34)),
             ..column(14.0)
         },
-        BackgroundColor(f.livery.field),
+        f.plate(),
     )
 }
 
@@ -175,7 +181,7 @@ fn toggle_pause_menu(
         .with_children(|screen| {
             screen.spawn(sheet(f, 800.0)).with_children(|page| {
                 let title = if game.online { "Menu" } else { "Pausa" };
-                page.spawn(f.title(title, 56.0, f.livery.pale));
+                page.spawn(f.bold(title, 56.0, f.livery.pale));
                 if game.online {
                     spawn_companions(page, f, &players);
                 }
@@ -250,7 +256,6 @@ fn open_report(
     time: Res<Time>,
     style: Res<Style>,
     progress: Res<super::tree::Progress>,
-    assets: Res<super::hitcam::HologramAssets>,
     mut log: ResMut<super::chronicle::Chronicle>,
     mut game: ResMut<Game>,
 ) {
@@ -267,76 +272,187 @@ fn open_report(
     game.reported = true;
     let f = &*style;
     let game = &*game;
+    let lost = game.battle.tallies[game.player.0].fate.is_some();
     commands
         .spawn((ReportScreen, curtain()))
         .with_children(|screen| {
-            let lost = game.battle.tallies[game.player.0].fate.is_some();
-            let width = if log.is_blank() { 1180.0 } else { 1660.0 };
-            screen.spawn(sheet(f, width)).with_children(|plate| {
-                let halves = Node {
-                    column_gap: px(40),
-                    ..default()
+            screen.spawn(sheet(f, REPORT)).with_children(|page| {
+                spawn_heading(page, f, game, verdict, progress.0.last, !log.is_blank());
+                if !log.is_blank() {
+                    page.spawn((Body(Tab::Hits), column(12.0)))
+                        .with_children(|hits| {
+                            super::chronicle::spawn(hits, f, &mut log, lost, game.battle.time);
+                        });
+                }
+                let shown = if log.is_blank() {
+                    Display::Flex
+                } else {
+                    Display::None
                 };
-                plate.spawn(halves).with_children(|halves| {
-                    halves.spawn(column(14.0)).with_children(|page| {
-                        let (title, tint) = headline(game, verdict);
-                        page.spawn(f.title(&title, 84.0, tint));
-                        for line in summary(game, verdict) {
-                            page.spawn(f.paragraph(&line, 22.0, f.livery.pale));
-                        }
-                        page.spawn(row(36.0)).with_children(|facts| {
-                            let mut fact = |glyph: Glyph, value: &str| {
-                                facts.spawn(row(10.0)).with_children(|fact| {
-                                    fact.spawn(f.glyph(glyph, 26.0, f.livery.stripe));
-                                    fact.spawn(f.bold(value, 26.0, f.livery.pale));
-                                });
-                            };
-                            let time = game.battle.time as u32;
-                            fact(Glyph::Clock, &format!("{}:{:02}", time / 60, time % 60));
-                            let (saved, aboard) = survivors(game.me());
-                            fact(Glyph::Crew, &format!("{saved}/{aboard} voltaram"));
-                            if let Some((faction, amount)) = progress.0.last {
-                                fact(
-                                    Glyph::Research,
-                                    &format!("+{amount} para {}", faction.name()),
-                                );
-                            }
-                        });
-                        spawn_scoreboard(page, f, &game.battle, game.me().team);
-                        page.spawn(Node {
-                            margin: UiRect::top(px(10)),
-                            ..row(8.0)
-                        })
-                        .with_children(|line| {
-                            if game.can_replay() {
-                                line.spawn((
-                                    f.action(Tone::Plain, Some(Glyph::Hunter), "Rever", None),
-                                    observe(rerun),
-                                ));
-                            }
-                            if game.battle.is_replica() || game.mode == Mode::Campaign {
-                                let label = if game.battle.is_replica() {
-                                    "Voltar à sala"
-                                } else {
-                                    "Voltar ao mapa"
-                                };
-                                line.spawn((
-                                    f.action(Tone::Primary, None, label, None),
-                                    observe(leave),
-                                ));
-                                return;
-                            }
-                            line.spawn((
-                                f.action(Tone::Primary, Some(Glyph::Reload), "Jogar de novo", None),
-                                observe(replay),
-                            ));
-                            line.spawn((f.action(Tone::Plain, None, "Menu", None), observe(leave)));
-                        });
-                    });
-                    super::chronicle::spawn(halves, f, &mut log, &assets, lost);
+                page.spawn((
+                    Body(Tab::Ships),
+                    Node {
+                        display: shown,
+                        min_height: px(300),
+                        ..column(12.0)
+                    },
+                ))
+                .with_children(|ships| {
+                    spawn_scoreboard(ships, f, &game.battle, game.me().team);
                 });
+                spawn_ways_out(page, f, game);
             });
         });
+}
+
+/// Width of the report, margins included.
+const REPORT: f32 = super::chronicle::WIDTH + 88.0;
+
+/// The two halves of the report: what the shots did, and how each ship ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Hits,
+    Ships,
+}
+
+#[derive(Component)]
+struct Body(Tab);
+
+#[derive(Component)]
+struct TabButton(Tab);
+
+#[derive(Component)]
+struct TabInk(Tab);
+
+fn turn_to(tab: Tab) -> impl Bundle {
+    observe(
+        move |_: On<Activate>,
+              mut bodies: Query<(&Body, &mut Node)>,
+              mut buttons: Query<(&TabButton, &mut Clickable)>,
+              mut inks: Query<(&TabInk, &mut TextColor)>,
+              style: Res<Style>| {
+            for (body, mut node) in &mut bodies {
+                node.display = if body.0 == tab {
+                    Display::Flex
+                } else {
+                    Display::None
+                };
+            }
+            let tone = |other: Tab| {
+                if other == tab {
+                    Tone::Chosen
+                } else {
+                    Tone::Plain
+                }
+            };
+            for (button, mut paint) in &mut buttons {
+                paint.0 = tone(button.0);
+            }
+            for (ink, mut color) in &mut inks {
+                color.0 = style.ink(tone(ink.0));
+            }
+        },
+    )
+}
+
+fn spawn_heading(
+    page: &mut ChildSpawnerCommands,
+    f: &Style,
+    game: &Game,
+    verdict: Verdict,
+    earned: Option<(Faction, u32)>,
+    tabs: bool,
+) {
+    page.spawn(Node {
+        justify_content: JustifyContent::SpaceBetween,
+        ..row(30.0)
+    })
+    .with_children(|head| {
+        let (title, tint) = headline(game, verdict);
+        head.spawn(f.bold(&title, 52.0, tint));
+        head.spawn(row(30.0)).with_children(|facts| {
+            let mut fact = |glyph: Glyph, value: &str| {
+                facts.spawn(row(9.0)).with_children(|fact| {
+                    fact.spawn(f.glyph(glyph, 23.0, f.livery.soft));
+                    fact.spawn(f.bold(value, 22.0, f.livery.pale));
+                });
+            };
+            let time = game.battle.time as u32;
+            fact(Glyph::Clock, &format!("{}:{:02}", time / 60, time % 60));
+            let (saved, aboard) = survivors(game.me());
+            fact(Glyph::Crew, &format!("{saved} de {aboard}"));
+            if let Some((faction, amount)) = earned {
+                facts.spawn(row(9.0)).with_children(|fact| {
+                    fact.spawn(f.flag(faction, 30.0));
+                    fact.spawn(f.glyph(Glyph::Research, 23.0, f.livery.mark));
+                    fact.spawn(f.bold(&format!("+{amount}"), 22.0, f.livery.mark));
+                });
+            }
+            if tabs {
+                facts.spawn(row(2.0)).with_children(|pair| {
+                    for (tab, name) in [(Tab::Hits, "Acertos"), (Tab::Ships, "Naves")] {
+                        let tone = if tab == Tab::Hits {
+                            Tone::Chosen
+                        } else {
+                            Tone::Plain
+                        };
+                        let node = Node {
+                            height: px(42),
+                            padding: UiRect::horizontal(px(16)),
+                            ..default()
+                        };
+                        pair.spawn((TabButton(tab), clickable(tone, node), turn_to(tab)))
+                            .with_child((f.bold(name, 19.0, f.ink(tone)), TabInk(tab)));
+                    }
+                });
+            }
+        });
+    });
+    for line in summary(game, verdict) {
+        page.spawn(f.paragraph(&line, 21.0, f.livery.soft));
+    }
+}
+
+fn spawn_ways_out(page: &mut ChildSpawnerCommands, f: &Style, game: &Game) {
+    page.spawn(Node {
+        margin: UiRect::top(px(8)),
+        justify_content: JustifyContent::FlexEnd,
+        ..row(3.0)
+    })
+    .with_children(|line| {
+        if game.can_replay() {
+            line.spawn((
+                f.action(Tone::Plain, Some(Glyph::Hunter), "Rever", None),
+                observe(rerun),
+            ));
+        }
+        let guest = game.battle.is_replica();
+        let label = match (guest, game.mode) {
+            (true, _) => "Voltar à sala",
+            (false, Mode::Campaign) => "Voltar ao mapa",
+            (false, _) => {
+                line.spawn((
+                    f.action(Tone::Plain, Some(Glyph::Reload), "Jogar de novo", None),
+                    observe(replay),
+                ));
+                if !game.online {
+                    line.spawn((
+                        f.action(Tone::Plain, Some(Glyph::Wrench), "Oficina", None),
+                        observe(
+                            |_: On<Activate>,
+                             mut page: ResMut<Page>,
+                             mut next: ResMut<NextState<Screen>>| {
+                                *page = Page::Munitions(Bench::Ship(Errand::Browse));
+                                next.set(Screen::Menu);
+                            },
+                        ),
+                    ));
+                }
+                "Continuar"
+            }
+        };
+        line.spawn((f.action(Tone::Primary, None, label, None), observe(leave)));
+    });
 }
 
 fn leave(_: On<Activate>, mut next: ResMut<NextState<Screen>>) {

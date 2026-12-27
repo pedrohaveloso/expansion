@@ -2,8 +2,9 @@
 //! pointer would do to it. The numbers come from `sim::trial`, which is the battle itself.
 
 use super::camera::MainCamera;
+use super::chronicle::{damage_lines, outcome_words};
 use super::game::Screen;
-use super::hitcam::{HologramAssets, Inside, damage_lines, outcome_words, spawn_ghost};
+use super::ghost::{HologramAssets, Inside, spawn_ghost};
 use super::menu::{CONTENT, Page, group_title, page_title_to, sheet_node};
 use super::sheet;
 use super::ships::Shipyard;
