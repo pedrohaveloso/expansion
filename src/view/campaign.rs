@@ -65,7 +65,7 @@ fn bring_home(game: Res<Game>, mut journey: ResMut<Journey>, mut done: Local<boo
         *done = false;
         return;
     }
-    if *done || game.mode != Mode::Campaign || game.battle.is_replica() {
+    if *done || game.mode != Mode::Campaign || game.battle.is_replica() || game.replay {
         return;
     }
     *done = true;

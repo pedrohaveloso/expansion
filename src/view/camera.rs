@@ -634,7 +634,7 @@ fn command(
         if game.battle.is_replica() {
             online.order(command);
         } else {
-            game.battle.order_wing(game.player, command);
+            game.order(command);
         }
     }
 }

@@ -2,11 +2,11 @@
 
 use super::online::Online;
 use crate::campaign::Campaign;
-use crate::sim::ai::Pilot;
+use crate::sim::ai::{Command, Pilot};
 use crate::sim::field::Place;
 use crate::sim::scenario::{self, OPERATIONS};
 use crate::sim::sense::{Known, Track};
-use crate::sim::ship::Ship;
+use crate::sim::ship::{Controls, Ship};
 use crate::sim::spec::{Branch, Faction, RANKS, ShipClass, spec};
 use crate::sim::stores::Loadout;
 use crate::sim::{Battle, DT, Event, ShipId, Verdict};
@@ -163,6 +163,53 @@ pub fn launch(
     commands.insert_resource(Game::new(battle, plan.mode, ShipId(0), demo));
     commands.insert_resource(plan);
     next.set(Screen::Battle);
+}
+
+/// Everything that came from outside the simulation during a battle. Together with the plan it
+/// is enough to have the same battle again.
+#[derive(Debug, Clone, Default)]
+pub struct Tape {
+    /// Controls of our ship, whoever set them, from the step written beside them on.
+    controls: Vec<(u64, Controls)>,
+    /// Orders to the squadron and the step they were given at.
+    commands: Vec<(u64, Command)>,
+    /// How much of each was played.
+    played: [usize; 2],
+}
+
+impl Tape {
+    /// Writes down what ruled the step just taken.
+    fn note(&mut self, battle: &Battle, ship: ShipId) {
+        let now = &battle.ship(ship).controls;
+        if self.controls.last().is_none_or(|(_, last)| last != now) {
+            self.controls.push((battle.ticks, now.clone()));
+        }
+    }
+
+    /// Repeats what ruled the step about to be taken.
+    fn play(&mut self, battle: &mut Battle, ship: ShipId) {
+        while let Some((_, command)) = self
+            .commands
+            .get(self.played[1])
+            .filter(|(tick, _)| *tick <= battle.ticks)
+        {
+            battle.order_wing(ship, *command);
+            self.played[1] += 1;
+        }
+        while let Some((_, controls)) = self
+            .controls
+            .get(self.played[0])
+            .filter(|(tick, _)| *tick <= battle.ticks + 1)
+        {
+            battle.ships[ship.0].controls = controls.clone();
+            self.played[0] += 1;
+        }
+    }
+
+    pub fn rewind(mut self) -> Self {
+        self.played = [0; 2];
+        self
+    }
 }
 
 /// Reasons for time to stand still.
@@ -453,6 +500,10 @@ pub struct Game {
     pub demo: bool,
     /// Shared with other people: time cannot stop for one of them.
     pub online: bool,
+    /// What our ship and squadron were told, step by step.
+    pub tape: Tape,
+    /// The battle is being shown again from a tape, and nobody is in command.
+    pub replay: bool,
     /// Fraction of a step elapsed since the last one.
     alpha: f64,
     debt: f64,
@@ -483,6 +534,8 @@ impl Game {
             reported: false,
             demo,
             online: false,
+            tape: Tape::default(),
+            replay: false,
             alpha: 0.0,
             debt: 0.0,
             events: Vec::new(),
@@ -491,9 +544,28 @@ impl Game {
         }
     }
 
-    /// The player's ship can no longer do anything.
+    /// The same battle from the start, played from its tape.
+    pub fn again(plan: &Plan, tape: Tape) -> Self {
+        let mut game = Self::new(plan.battle().0, plan.mode, ShipId(0), false);
+        (game.tape, game.replay) = (tape, true);
+        game
+    }
+
+    /// Whether what happened can be shown again: lessons change the battle on their own, and in
+    /// a shared one the orders of the others are not on our tape.
+    pub fn can_replay(&self) -> bool {
+        !self.online && !matches!(self.mode, Mode::Lesson(_)) && !self.tape.controls.is_empty()
+    }
+
+    /// Passes an order to our squadron.
+    pub fn order(&mut self, command: Command) {
+        self.tape.commands.push((self.battle.ticks, command));
+        self.battle.order_wing(self.player, command);
+    }
+
+    /// The player's ship can no longer do anything, or never could.
     pub fn is_out(&self) -> bool {
-        !self.me().is_effective()
+        self.replay || !self.me().is_effective()
     }
 
     /// Ship on screen.
@@ -528,7 +600,7 @@ impl Game {
             .map(|shift| (self.focus.0 + shift) % count)
             .find(|&index| {
                 let ship = &self.battle.ships[index];
-                ship.team == team && ship.is_effective()
+                (self.replay || ship.team == team) && ship.is_effective()
             });
         if let Some(index) = next {
             self.focus = ShipId(index);
@@ -646,7 +718,13 @@ pub fn step_battle(
     game.debt = (game.debt + elapsed).min(DT * 6.0 * game.rate.max(1.0));
     while game.debt >= DT {
         online.before_step(&mut game.battle);
+        if game.replay {
+            game.tape.play(&mut game.battle, game.player);
+        }
         game.battle.step();
+        if !game.replay && !game.online {
+            game.tape.note(&game.battle, game.player);
+        }
         online.after_step(&game.battle);
         game.debt -= DT;
     }
@@ -687,6 +765,44 @@ fn nearest_enemy(game: &Game) -> Option<ShipId> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tape_gives_the_same_battle_again() {
+        use crate::sim::ai::{Formation, Word};
+        let mut setup = Setup::default();
+        setup.apply_even(2, 8);
+        let plan = Plan {
+            seed: 12,
+            ..Plan::new(Mode::Custom, &setup)
+        };
+        let mut game = Game::new(plan.battle().0, plan.mode, ShipId(0), false);
+        for step in 0..60 * 50 {
+            match step {
+                300 => game.order(Command {
+                    to: None,
+                    word: Word::Form(Formation::Wall),
+                }),
+                // Somebody flies by hand, then leaves it to the computer.
+                900 => game.battle.ships[0].controls.throttle = 1.4,
+                1_500 | 2_400 => game.toggle_autopilot(),
+                _ => {}
+            }
+            game.battle.step();
+            game.tape.note(&game.battle, game.player);
+        }
+        assert!(game.can_replay());
+        let mut again = Game::again(&plan, game.tape.clone().rewind());
+        assert!(again.is_out(), "nobody is in command of a replay");
+        for _ in 0..60 * 50 {
+            again.tape.play(&mut again.battle, again.player);
+            again.battle.step();
+        }
+        for (one, other) in game.battle.ships.iter().zip(&again.battle.ships) {
+            assert_eq!(one.pos, other.pos, "{}", one.name);
+            assert_eq!(one.destroyed, other.destroyed);
+        }
+        assert_eq!(game.battle.tallies, again.battle.tallies);
+    }
 
     #[test]
     fn leaving_a_campaign_battle_saves_the_ships_that_can_fly() {

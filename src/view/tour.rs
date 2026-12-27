@@ -17,6 +17,8 @@ enum Leg {
     Launch(Mode),
     Pause(bool),
     Replay,
+    /// Shows the battle again from its tape, if there was time to record anything.
+    Rerun,
     /// Ends the battle on the spot and waits for the report.
     Conclude,
     Menu,
@@ -37,7 +39,7 @@ pub struct TourPlugin;
 impl Plugin for TourPlugin {
     fn build(&self, app: &mut App) {
         let mut legs = Vec::new();
-        for page in 0..10 {
+        for page in 0..Page::COUNT {
             legs.push(Leg::Page(Page::numbered(page)));
         }
         let mut modes = vec![Mode::Custom, Mode::Career, Mode::Survival];
@@ -49,7 +51,7 @@ impl Plugin for TourPlugin {
                 legs.extend([Leg::Pause(true), Leg::Pause(false), Leg::Replay]);
             }
             if index % 2 == 0 {
-                legs.push(Leg::Conclude);
+                legs.extend([Leg::Conclude, Leg::Rerun]);
             }
             legs.push(Leg::Menu);
         }
@@ -104,6 +106,15 @@ fn travel(
         Leg::Replay => {
             if let Some(plan) = plan {
                 launch(commands, &plan, false, next);
+            }
+        }
+        Leg::Rerun => {
+            let game = game.filter(|game| fighting && game.can_replay());
+            if let (Some(plan), Some(mut game)) = (plan, game) {
+                let tape = std::mem::take(&mut game.tape).rewind();
+                let mut commands = commands;
+                commands.insert_resource(Game::again(&plan, tape));
+                next.set(Screen::Battle);
             }
         }
         Leg::Conclude => {

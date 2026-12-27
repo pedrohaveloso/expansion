@@ -19,6 +19,7 @@ O que muda para quem joga, da versão mais nova para a mais antiga.
 - Na carreira, metade das batalhas tem outro objetivo: escoltar, impedir uma fuga ou resistir a reforços.
 - Ordens por nave, com `F4`, distância de combate, com `F3`, e formações, com `F2`: coluna, muro e cortina antimíssil.
 - Quatro pinturas por nação, na Oficina. Cada nave leva o nome e o número escritos no casco e, na campanha, uma marca para cada inimigo que tirou de ação.
+- "Rever", no relatório, mostra a batalha inteira de novo, com a câmera em qualquer nave ou livre e o tempo mais lento ou mais rápido.
 - Um tiro que fura o casco abre um buraco de verdade, com a borda em brasa e a estrutura da nave atrás.
 - Os cascos ficaram mais limpos, com escorridos saindo de ventilações e escotilhas, e não cintilam mais de longe. Os radiadores vão de um vermelho escuro a um laranja forte.
 - Configurações separadas para sombras, serrilhado e efeitos, e um limite de quadros por segundo.

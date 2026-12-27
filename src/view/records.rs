@@ -79,7 +79,7 @@ fn book(
         *booked = false;
         return;
     };
-    if *booked || options.demo {
+    if *booked || options.demo || game.replay {
         return;
     }
     *booked = true;

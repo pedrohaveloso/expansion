@@ -95,6 +95,8 @@ A conexão é direta entre os computadores sempre que os roteadores permitem. Qu
 | `F1` | lista de teclas |
 | `Esc` | fecha o mapa, o quadro, a lista ou a câmera do caça; sem nada aberto, abre o menu, que online também lista os jogadores |
 
+No fim de uma batalha, **Rever** no relatório mostra tudo de novo, do começo, de qualquer nave ou com a câmera livre.
+
 Se a sua nave for destruída, a batalha continua e você assiste:
 
 | Tecla | Ação |

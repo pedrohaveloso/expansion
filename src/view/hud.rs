@@ -1574,6 +1574,9 @@ fn is_noise(game: &Game, event: &Event) -> bool {
 /// Large message in the middle of the screen.
 fn notice(game: &Game) -> &'static str {
     let me = game.me();
+    if game.replay {
+        return "";
+    }
     if let Some(verdict) = game.verdict {
         return match verdict {
             _ if game.mode == Mode::Survival => "Fim da linha",
@@ -1595,7 +1598,9 @@ fn notice(game: &Game) -> &'static str {
 
 /// What somebody without a ship can still do.
 fn spectating(game: &Game, helm: &Helm) -> String {
-    let leave = if game.online {
+    let leave = if game.replay {
+        "     , e .: velocidade do tempo"
+    } else if game.online {
         ""
     } else {
         "     Enter: encerrar"
@@ -1607,7 +1612,12 @@ fn spectating(game: &Game, helm: &Helm) -> String {
         );
     }
     let name = &game.watched().name;
-    format!("Acompanhando {name}     Tab: outra nave     C: câmera livre{leave}")
+    let verb = if game.replay {
+        "Revendo com"
+    } else {
+        "Acompanhando"
+    };
+    format!("{verb} {name}     Tab: outra nave     C: câmera livre{leave}")
 }
 
 /// Current goal and how it stands, in one line.

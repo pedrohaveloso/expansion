@@ -75,7 +75,7 @@ fn session_keys(
         return;
     }
     if keys.any_just_pressed([KeyCode::KeyQ, KeyCode::Enter]) {
-        if game.is_out() {
+        if game.is_out() && !game.replay {
             // Nothing left to command: skip to the outcome.
             game.conclude();
         } else {
@@ -191,7 +191,9 @@ fn toggle_pause_menu(
                             observe(replay),
                         ));
                     }
-                    let leave = if campaign {
+                    let leave = if game.replay {
+                        "Sair"
+                    } else if campaign {
                         "Bater em retirada"
                     } else {
                         "Abandonar batalha"
@@ -203,6 +205,19 @@ fn toggle_pause_menu(
                 });
             });
         });
+}
+
+/// Shows the battle that has just ended once more, from any point of view.
+fn rerun(
+    _: On<Activate>,
+    mut commands: Commands,
+    plan: Res<Plan>,
+    mut game: ResMut<Game>,
+    mut next: ResMut<NextState<Screen>>,
+) {
+    let tape = std::mem::take(&mut game.tape).rewind();
+    commands.insert_resource(Game::again(&plan, tape));
+    next.set(Screen::Battle);
 }
 
 fn replay(
@@ -222,7 +237,7 @@ fn replay(
 
 /// In a campaign, leaving means the squadron breaks off, with everything that costs.
 fn abandon(_: On<Activate>, mut game: ResMut<Game>, mut next: ResMut<NextState<Screen>>) {
-    if game.mode == Mode::Campaign && !game.battle.is_replica() {
+    if game.mode == Mode::Campaign && !game.battle.is_replica() && !game.replay {
         game.hold.menu = false;
         game.conclude();
     } else {
@@ -293,6 +308,12 @@ fn open_report(
                             ..row(8.0)
                         })
                         .with_children(|line| {
+                            if game.can_replay() {
+                                line.spawn((
+                                    f.action(Tone::Plain, Some(Glyph::Hunter), "Rever", None),
+                                    observe(rerun),
+                                ));
+                            }
                             if game.battle.is_replica() || game.mode == Mode::Campaign {
                                 let label = if game.battle.is_replica() {
                                     "Voltar à sala"

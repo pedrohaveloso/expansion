@@ -112,6 +112,12 @@ src/
 
 A simulação não conhece a tela. O mesmo `Battle` roda em testes sem janela.
 
+## Rever uma batalha
+
+Uma batalha é a mesma sempre que a receita (`Plan`) e o que veio de fora são os mesmos. `Tape`, em `view/game.rs`, guarda os comandos da nossa nave, passo a passo, e as ordens à esquadra. "Rever" monta a batalha de novo e toca a fita, com a câmera de quem assiste. Lições e partidas com amigos ficam de fora: as primeiras mudam a batalha por conta própria, e nas outras os comandos dos convidados não estão na fita. A fita não é salva.
+
+Um campo novo em `Controls` já entra na fita. Qualquer outra mudança feita na batalha pela tela precisa entrar também, ou o replay toma outro rumo; `a_tape_gives_the_same_battle_again` confere isso.
+
 ## Batalhas grandes
 
 Com 64 naves há até 15 mil projéteis no ar. Medido em uma GTX 1050 com um Ryzen 7 1800X, o jogo fica em 60 quadros por segundo, com cerca de 14 ms de trabalho na linha principal no pior momento, 1,2 GB de memória e de 680 a 870 MB na placa. A folga maior é da placa: o que costuma atrasar é o processador. `--meter` escreve essas medidas no log a cada segundo, e `cargo test --lib fleet_report -- --ignored --nocapture` mostra quanto custa um passo da simulação.
