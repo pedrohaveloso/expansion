@@ -9,7 +9,7 @@ O que muda para quem joga, da versão mais nova para a mais antiga.
 - "Testar", na Oficina, abre um campo de tiro com três alvos que não atiram de volta.
 - A blindagem lembra onde foi atingida: insistir no mesmo ponto abre caminho.
 - `I` escolhe o que o reator alimenta primeiro: motor, armas ou defesa.
-- Sensores: de longe, uma nave inimiga é só um contato numerado. A classe e o nome aparecem conforme ela se aproxima, acelera ou esquenta, e o painel do alvo mostra o rastreio. Quanto pior o rastreio, mais espalhado sai o tiro. Contra recrutas e nas lições, tudo continua à mostra.
+- Sensores: de longe, uma nave inimiga é só um contato numerado. A classe e o nome aparecem conforme ela se aproxima, acelera ou esquenta, e o painel do alvo mostra o rastreio. O quadro de uma nave mal rastreada é quebrado e apagado, com a distância aproximada. Quanto pior o rastreio, mais espalhado sai o tiro. Contra recrutas e nas lições, tudo continua à mostra.
 - Interferidor, uma arma especial nova por nação: cega os sensores de quem está na frente e denuncia quem o liga.
 - Canhão de bobinas, outra arma especial nova por nação: um projétil lento e pesado que corrige o rumo no caminho. Quem muda de direção várias vezes escapa.
 - Interceptadores: mísseis que saem sozinhos contra os mísseis que chegam. A quantidade se escolhe na aba "Munição".

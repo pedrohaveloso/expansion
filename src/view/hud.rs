@@ -57,6 +57,26 @@ enum Marker {
 #[derive(Component)]
 struct MarkerLabel;
 
+/// Tracking below which a ship is a guess: a broken frame, and about how far it is.
+const VAGUE: f64 = 0.35;
+/// Tracking above which it is as plain as it gets.
+const PLAIN: f64 = 0.70;
+
+/// How strong the frame of a ship is drawn, from how well it is tracked.
+fn firmness(quality: f64) -> f32 {
+    let share = ((quality - VAGUE) / (PLAIN - VAGUE)).clamp(0.0, 1.0) as f32;
+    0.55 + 0.45 * share
+}
+
+/// Distance of a ship, to the kilometre while it is only a guess.
+fn range_of(metres: f64, quality: f64) -> String {
+    if quality < VAGUE {
+        format!("~{:.0} km", (metres / 1000.0).max(1.0))
+    } else {
+        distance(metres)
+    }
+}
+
 /// Readings that would only show through a panel opened over them.
 #[derive(Component)]
 struct Beneath;
@@ -524,6 +544,7 @@ fn spawn_markers(root: &mut ChildSpawnerCommands, f: &Style) {
                 ..default()
             },
             BorderColor::all(color),
+            ImageNode::new(f.glyph_image(Glyph::Contact)).with_color(Color::NONE),
             Visibility::Hidden,
         ))
         .with_children(|parent| {
@@ -2009,7 +2030,10 @@ fn read(
                 target.spec.name.to_string()
             }
         }),
-        Readout::Distance => about(&|target| distance((target.pos - me.pos).length())),
+        Readout::Distance => about(&|target| {
+            let quality = game.track(target.id).quality;
+            range_of((target.pos - me.pos).length(), quality)
+        }),
         Readout::Closing => about(&|target| {
             let offset = target.pos - me.pos;
             let closing = (me.vel - target.vel).dot(offset) / offset.length().max(1.0);
@@ -2264,6 +2288,7 @@ fn place_markers(
             &mut Node,
             &mut Visibility,
             &mut BorderColor,
+            &mut ImageNode,
             &Children,
         ),
         Without<MarkerLabel>,
@@ -2307,9 +2332,10 @@ fn place_markers(
         .filter(|ship| Some(ship.id) != seat && ship.is_present())
         .filter(|ship| ship.is_effective() || ship.pos.distance(eye) < 9000.0)
         .collect();
-    for (marker, mut node, mut visibility, mut border, children) in &mut markers {
+    for (marker, mut node, mut visibility, mut border, mut dashes, children) in &mut markers {
         let mut label = String::new();
         let mut tint = None;
+        let mut quality = 1.0;
         let at = match *marker {
             Marker::Nose
             | Marker::Lead
@@ -2332,6 +2358,7 @@ fn place_markers(
             }
             Marker::Ship(slot) => others.get(slot).map(|ship| {
                 let range = ship.pos.distance(eye);
+                quality = game.track(ship.id).quality;
                 let base = side_color(ship, me.team);
                 let selected = game.target == Some(ship.id);
                 // A swarm would bury the screen in names.
@@ -2342,7 +2369,7 @@ fn place_markers(
                 };
                 let named = others.len() <= CROWD || looked();
                 if selected || !small && named {
-                    label = format!("{}\n{}", game.call(ship.id), distance(range));
+                    label = format!("{}\n{}", game.call(ship.id), range_of(range, quality));
                 }
                 if me.spec.wing > 0 {
                     for (flight, name) in FLIGHTS.into_iter().enumerate() {
@@ -2364,18 +2391,20 @@ fn place_markers(
                 } else if selected || ship.team == me.team {
                     base
                 } else {
-                    base.with_alpha(0.55)
+                    base.with_alpha(0.75 * firmness(quality))
                 });
                 game.place(game.position(ship))
             }),
             Marker::Phantom(slot) => phantoms.get(slot).map(|drone| {
                 let ours = drone.team == me.team;
                 if !ours && let Some(ship) = drone.of {
-                    let range = distance(drone.pos.distance(eye));
+                    // Nothing on the screen may give it away.
+                    quality = game.track(ship).quality;
+                    let range = range_of(drone.pos.distance(eye), quality);
                     label = format!("{}\n{range}", game.call(ship));
                 }
                 let base = if ours { FRIEND } else { FOE };
-                tint = Some(base.with_alpha(0.55));
+                tint = Some(base.with_alpha(0.75 * firmness(quality)));
                 game.place(game.blend(drone.prev_pos, drone.pos))
             }),
             Marker::Torpedo(slot) => hostile.get(slot).map(|&index| {
@@ -2482,7 +2511,15 @@ fn place_markers(
         };
         visibility.set_if_neq(Visibility::Inherited);
         if let Some(tint) = tint {
-            border.set_if_neq(BorderColor::all(tint));
+            let (frame, broken) = if quality < VAGUE {
+                (Color::NONE, tint)
+            } else {
+                (tint, Color::NONE)
+            };
+            border.set_if_neq(BorderColor::all(frame));
+            if dashes.color != broken {
+                dashes.color = broken;
+            }
         }
         let half = match node.width {
             Val::Px(width) => width / 2.0,
@@ -2652,6 +2689,15 @@ fn spread_out(tags: &[Tag], boxes: &[Rect]) -> Vec<Option<Spread>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ship_barely_seen_is_drawn_as_a_guess() {
+        assert_eq!(range_of(14_320.0, 0.2), "~14 km");
+        assert_eq!(range_of(300.0, 0.0), "~1 km");
+        assert_eq!(range_of(14_320.0, VAGUE), "14,3 km");
+        assert!(firmness(0.0) < firmness(0.5) && firmness(0.5) < firmness(PLAIN));
+        assert!((firmness(1.0) - 1.0).abs() < 1e-6);
+    }
 
     #[test]
     fn names_never_cover_each_other() {
