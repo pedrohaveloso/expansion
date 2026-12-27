@@ -2,7 +2,7 @@
 
 use super::camera::Helm;
 use super::game::{Game, Screen, step_battle};
-use super::ui::{DIM, FOE, FRIEND, PLATE, Style, TEXT, TRACK, WARN, distance, set_text};
+use super::ui::{DIM, PLATE, Style, TEXT, TRACK, WARN, distance, set_text, side_color};
 use bevy::prelude::*;
 
 const SIZE: f32 = 168.0;
@@ -145,7 +145,7 @@ fn sweep(
         }
         let offset = relative(ship.pos);
         farthest = farthest.max(offset.length());
-        let color = if ship.team == me.team { FRIEND } else { FOE };
+        let color = side_color(ship, me.team);
         let size = if game.target == Some(ship.id) {
             8.0
         } else {

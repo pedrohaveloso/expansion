@@ -7,6 +7,7 @@ mod earth;
 mod kit;
 mod mooring;
 mod saturn;
+mod train;
 pub mod trim;
 mod venus;
 mod yards;
@@ -263,6 +264,15 @@ fn assemble_with(class: ShipClass, moored: bool) -> ShipModel {
         ShipClass::Vesta => decks::vesta(&mut kit),
         ShipClass::Farbauti => decks::farbauti(&mut kit),
         ShipClass::Hyrrokkin => decks::hyrrokkin(&mut kit),
+        ShipClass::Tyrrhenian => train::tyrrhenian(&mut kit),
+        ShipClass::Hudson => train::hudson(&mut kit),
+        ShipClass::Metis => train::metis(&mut kit),
+        ShipClass::Hestia => train::hestia(&mut kit),
+        ShipClass::Tarqeq => train::tarqeq(&mut kit),
+        ShipClass::Suttung => train::suttung(&mut kit),
+        ShipClass::Tanker => train::tanker(&mut kit),
+        ShipClass::Liner => train::liner(&mut kit),
+        ShipClass::Station => train::station(&mut kit),
         ShipClass::Petrel => decks::petrel(&mut kit),
         ShipClass::Harpy => decks::harpy(&mut kit),
         ShipClass::Tick => decks::tick(&mut kit),

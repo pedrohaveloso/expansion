@@ -22,13 +22,13 @@ Precisa de uma placa de vídeo com Vulkan. A referência de desempenho é uma GT
 - **Carreira:** batalhas entre esquadras do mesmo posto. O que você faz rende pesquisa, e a pesquisa abre as próximas naves da árvore.
 - **Instrução:** cinco lições curtas, de voar a comandar uma esquadra. Comece por aqui.
 - **Campanha:** duas naves longe de casa, quatro setores hostis. Dano, munição e gente perdida continuam de uma batalha para outra. Portos vendem reparos, reformas e naves. O progresso é salvo sozinho.
-- **Operações:** oito missões com objetivos próprios, como escoltar um comboio, fugir de uma emboscada ou tomar um entreposto.
+- **Operações:** doze missões com objetivos próprios, como escoltar um comboio, fugir de uma emboscada, tomar uma estação ou usar a única ogiva nuclear a bordo.
 - **Sobrevivência:** ondas cada vez maiores, com recorde salvo.
 - **Batalha personalizada:** qualquer nave das três árvores, até 64 de uma vez, em até três lados, com dez lugares, distância e obstáculos à escolha. Para uma luta equilibrada, escolha o total em "Esquadras" ou "Três nações", e o jogo divide as naves por igual.
 
 ## Árvore de tecnologia
 
-São 126 naves, 42 por nação, cada uma com modelo próprio. Cada nação tem um tabuleiro dividido em eras, em que as naves descendem umas das outras. Elas se dividem em escolta, mísseis, linha, artilharia e assalto, e as últimas eras trazem os porta-naves.
+São 132 naves, 44 por nação, cada uma com modelo próprio. Cada nação tem um tabuleiro dividido em eras, em que as naves descendem umas das outras. Elas se dividem em escolta, mísseis, linha, artilharia e assalto, e as últimas eras trazem os porta-naves. Cada nação tem ainda uma nave de guerra eletrônica, que cega os sensores inimigos, e uma de apoio, que conserta e reabastece a esquadra.
 
 ![Árvore de tecnologia do Diretório de Vênus](docs/images/tree.jpg)
 
@@ -87,6 +87,8 @@ A conexão é direta entre os computadores sempre que os roteadores permitem. Qu
 | `7` (segurar) | usar a baia de serviço, com tanque de calor ou iscas ativas |
 | `J` | recuar: a 22 km de todos os inimigos, a nave escapa |
 | `F5` a `F8` | esquadra: livre, atacar meu alvo, me cobrir, recuar |
+| `F4` | dar as ordens a toda a esquadra ou a uma nave |
+| `F3` `F2` | distância de combate e formação da esquadra |
 | `Q` ou `Enter` | pausa tática; dá para olhar e dar ordens |
 | `,` `.` | tempo mais lento, mais rápido |
 | `P` | piloto automático |

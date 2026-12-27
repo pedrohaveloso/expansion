@@ -520,12 +520,38 @@ fn react(
                     });
                 }
             }
+            Event::Lance { pos, vel, dir } => {
+                // For a moment it is brighter than the Sun, and then there is a spear of plasma.
+                fx.flash(*pos, *vel, 620.0, 0.9, HOT * 70.0);
+                fx.flash(*pos, *vel, 2_600.0, 0.22, Vec3::ONE * 26.0);
+                let shell = (Vec3::new(0.55, 0.75, 1.0) * 2.0).extend(0.0);
+                fx.spot(Spot::Shell, *pos, *vel, [20.0, 900.0], 2.4, shell);
+                fx.embers(*pos, *vel, Throw::towards(*dir, 120, 5_200.0));
+                for step in 0..26 {
+                    let along = f64::from(step) * 170.0;
+                    let push = *vel + *dir * 1_400.0;
+                    let wide = 20.0 + step as f32 * 7.0;
+                    fx.gas(
+                        *pos + *dir * along,
+                        push,
+                        [wide, wide * 2.4],
+                        1.3,
+                        ARC * 0.9,
+                        0.28,
+                    );
+                }
+                shake.add(1.2);
+            }
             Event::ShipDestroyed { ship, cause } => {
                 let lost = game.battle.ship(*ship);
                 let size = lost.spec.length as f32;
                 let heart = lost.part_position(Some(cause.part()));
                 let at = game.on_screen(heart, lost.vel);
-                let force = if *cause == Loss::Collision { 0.35 } else { 1.0 };
+                let force = match cause {
+                    Loss::Collision => 0.35,
+                    Loss::Reactor | Loss::Magazine => 1.0,
+                    Loss::Cargo => 3.0,
+                };
                 fx.explosion(at, lost.vel, size * 0.20 * force);
                 // Whatever else was under pressure goes over the next seconds.
                 for _ in 0..(size / 9.0).clamp(5.0, 18.0) as usize {

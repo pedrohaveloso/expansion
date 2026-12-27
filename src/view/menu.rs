@@ -248,8 +248,8 @@ enum Places {
 
 fn place_group(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, layout: Places) {
     let (each, height, letters) = match layout {
-        Places::Grid => (5.0, 124.0, 17.0),
-        Places::Row => (10.0, 60.0, 15.0),
+        Places::Grid => (5.0, 124.0, 18.0),
+        Places::Row => (10.0, 60.0, 18.0),
     };
     let width = (CONTENT - (each - 1.0) * 6.0) / each;
     // The view is twice as wide as it is tall; what does not fit is left out evenly.

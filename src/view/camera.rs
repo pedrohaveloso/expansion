@@ -6,7 +6,7 @@ use super::game::{Game, Screen, step_battle};
 use super::online::Online;
 use super::settings::{Flight, Settings};
 use super::world::{BEACON_LAYER, Backdrop};
-use crate::sim::ai::Order;
+use crate::sim::ai::{Command, Formation, Order, Stance, Word};
 use crate::sim::arms::Method;
 use crate::sim::hangar::Sortie;
 use crate::sim::math::lead_direction;
@@ -65,6 +65,60 @@ pub enum Assist {
     Travel(DVec3),
 }
 
+/// Orders in force for a ship of the squadron.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Standing {
+    pub order: Order,
+    pub stance: Stance,
+    pub shape: Formation,
+}
+
+impl Standing {
+    fn hear(&mut self, word: Word) {
+        match word {
+            Word::Go(order) => self.order = order,
+            Word::Keep(stance) => self.stance = stance,
+            Word::Form(shape) => self.shape = shape,
+        }
+    }
+}
+
+/// What the squadron was told, all together and ship by ship.
+#[derive(Debug, Clone, Default)]
+pub struct Wing {
+    /// Who listens to the next order; everybody when `None`.
+    pub to: Option<ShipId>,
+    common: Standing,
+    own: Vec<(ShipId, Standing)>,
+}
+
+impl Wing {
+    /// Orders of whoever is listening.
+    pub fn standing(&self) -> Standing {
+        self.to
+            .and_then(|to| self.own.iter().find(|(id, _)| *id == to))
+            .map_or(self.common, |(_, standing)| *standing)
+    }
+
+    /// Writes an order down and says who it is for.
+    fn tell(&mut self, word: Word) -> Command {
+        if let Some(to) = self.to {
+            if !self.own.iter().any(|(id, _)| *id == to) {
+                self.own.push((to, self.common));
+            }
+            for (_, standing) in self.own.iter_mut().filter(|(id, _)| *id == to) {
+                standing.hear(word);
+            }
+        } else {
+            self.common.hear(word);
+            for (_, standing) in &mut self.own {
+                standing.hear(word);
+            }
+        }
+        Command { to: self.to, word }
+    }
+}
+
 /// Player's view and weapon selections.
 #[derive(Resource)]
 #[expect(clippy::struct_excessive_bools, reason = "independent switches")]
@@ -99,8 +153,8 @@ pub struct Helm {
     pub help: bool,
     /// A camera on its own, for whoever has no ship left.
     pub drone: Option<Drone>,
-    /// Last instruction given to the squadron.
-    pub order: Order,
+    /// What the squadron was told.
+    pub wing: Wing,
     /// The jammer was switched on.
     jamming: bool,
 }
@@ -126,7 +180,7 @@ impl Default for Helm {
             since_w: f32::INFINITY,
             help: false,
             drone: None,
-            order: Order::Free,
+            wing: Wing::default(),
             jamming: false,
         }
     }
@@ -550,23 +604,53 @@ fn command(
         }
     }
 
-    let order = [
-        (KeyCode::F5, Some(Order::Free)),
-        (KeyCode::F6, target.map(Order::Focus)),
-        (KeyCode::F7, Some(Order::Cover(game.player))),
-        (KeyCode::F8, Some(Order::Withdraw)),
+    if keys.just_pressed(KeyCode::F4) {
+        helm.wing.to = next_captain(game, helm.wing.to);
+    }
+    let now = helm.wing.standing();
+    let shapes = Formation::ALL;
+    let stances = Stance::ALL;
+    let word = [
+        (
+            KeyCode::F2,
+            Some(Word::Form(shapes[(now.shape as usize + 1) % shapes.len()])),
+        ),
+        (
+            KeyCode::F3,
+            Some(Word::Keep(
+                stances[(now.stance as usize + 1) % stances.len()],
+            )),
+        ),
+        (KeyCode::F5, Some(Word::Go(Order::Free))),
+        (KeyCode::F6, target.map(|id| Word::Go(Order::Focus(id)))),
+        (KeyCode::F7, Some(Word::Go(Order::Cover(game.player)))),
+        (KeyCode::F8, Some(Word::Go(Order::Withdraw))),
     ]
     .into_iter()
     .find(|(key, _)| keys.just_pressed(*key))
-    .and_then(|(_, order)| order);
-    if let Some(order) = order {
-        helm.order = order;
+    .and_then(|(_, word)| word);
+    if let Some(word) = word {
+        let command = helm.wing.tell(word);
         if game.battle.is_replica() {
-            online.order(order);
+            online.order(command);
         } else {
-            game.battle.order_wing(game.player, order);
+            game.battle.order_wing(game.player, command);
         }
     }
+}
+
+/// Whoever the next order is for: everybody, then each ship of the squadron in turn.
+fn next_captain(game: &Game, current: Option<ShipId>) -> Option<ShipId> {
+    let me = game.me();
+    let mut wing = (game.battle.ships.iter()).filter(|ship| {
+        ship.team == me.team
+            && ship.id != me.id
+            && ship.berth.is_none()
+            && ship.holds_field()
+            && !ship.spec.is_civilian()
+    });
+    wing.find(|ship| current.is_none_or(|current| ship.id.0 > current.0))
+        .map(|ship| ship.id)
 }
 
 /// Following the others after losing our ship, or flying among them with a camera of our own.
@@ -887,7 +971,7 @@ fn assisted_pdc_aim(game: &Game, look: DVec3) -> DVec3 {
         .battle
         .ships
         .iter()
-        .filter(|s| s.team != me.team && !s.destroyed)
+        .filter(|s| s.is_foe_of(me.team) && !s.destroyed)
         .map(|s| (s.pos, s.vel, s.acc));
     let mut best = (0.045, look);
     for (pos, vel, acc) in torpedoes.chain(ships) {
@@ -910,7 +994,7 @@ fn next_target(game: &Game, current: Option<ShipId>) -> Option<ShipId> {
         .battle
         .ships
         .iter()
-        .filter(|ship| ship.team != team && ship.is_effective())
+        .filter(|ship| ship.is_foe_of(team) && ship.is_effective())
         .partition(|ship| ship.berth.is_none());
     let enemies: Vec<ShipId> = ships.iter().chain(&craft).map(|ship| ship.id).collect();
     let at = enemies.iter().position(|id| Some(*id) == current);
@@ -927,7 +1011,7 @@ fn target_near(game: &Game, look: DVec3) -> Option<ShipId> {
     game.battle
         .ships
         .iter()
-        .filter(|ship| ship.team != me.team && ship.is_effective())
+        .filter(|ship| ship.is_foe_of(me.team) && ship.is_effective())
         .map(|ship| ship.id)
         .min_by(|a, b| angle(a).total_cmp(&angle(b)))
 }
@@ -1059,6 +1143,7 @@ pub fn concerns(ours: Option<ShipId>, place: DVec3, event: &Event) -> bool {
         Event::Reinforcements { .. } | Event::Wave { .. } => true,
         Event::TorpedoKilled { pos, .. }
         | Event::RockHit { pos, .. }
+        | Event::Lance { pos, .. }
         | Event::Detonation { pos, .. } => pos.distance(place) < 3000.0,
     }
 }

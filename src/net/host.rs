@@ -2,7 +2,7 @@
 
 use super::link::PeerId;
 use super::wire::{Bulletin, Input};
-use crate::sim::ai::{Order, Pilot};
+use crate::sim::ai::{Command, Pilot};
 use crate::sim::replica::{Audience, Console, Newcomer, News};
 use crate::sim::{Battle, Event, ShipId};
 use std::collections::VecDeque;
@@ -95,17 +95,10 @@ impl Host {
         }
     }
 
-    pub fn order(&self, peer: PeerId, order: Order, battle: &mut Battle) {
-        let ships = battle.ships.len();
-        let sound = match order {
-            Order::Focus(ship) | Order::Cover(ship) => ship.0 < ships,
-            Order::Free | Order::Withdraw => true,
-            // Only cargo ships travel, and only the scenario sends them.
-            Order::Transit(_) => false,
-        };
+    pub fn order(&self, peer: PeerId, command: Command, battle: &mut Battle) {
         let seat = self.seats.iter().find(|seat| seat.peer == Some(peer));
-        if let Some(seat) = seat.filter(|_| sound) {
-            battle.order_wing(seat.ship, order);
+        if let Some(seat) = seat.filter(|seat| battle.allows(seat.ship, command)) {
+            battle.order_wing(seat.ship, command);
         }
     }
 

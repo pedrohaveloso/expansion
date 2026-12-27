@@ -245,7 +245,7 @@ pub fn choices(class: ShipClass) -> Choices {
     let mut specials = vec![arms.special];
     if let Some(special) = arms.special {
         // Mines leave through a rack, where no antenna can turn.
-        if !matches!(special.spec().method, Method::Mines(_)) {
+        if !matches!(special.spec().method, Method::Mines(_) | Method::Jammer) {
             specials.push(Some(match nation {
                 Faction::Earth => Special::Estatica,
                 Faction::Venus => Special::Veu,
@@ -255,7 +255,7 @@ pub fn choices(class: ShipClass) -> Choices {
         specials.push(None);
     }
     // A craft has no room for second thoughts, and civilians were never asked.
-    if class.is_craft() || matches!(class, ShipClass::Hauler | ShipClass::Depot) {
+    if class.is_craft() || class.is_civilian() || class.is_fixed() {
         rails.truncate(1);
         cannons.truncate(1);
         specials.truncate(1);
@@ -322,7 +322,7 @@ impl Fit {
             return true;
         }
         let choices = choices(class);
-        let plain = class.is_craft() || class == ShipClass::Hauler || class == ShipClass::Depot;
+        let plain = class.is_craft() || class.is_civilian() || class.is_fixed();
         usize::from(self.rail) < choices.rails.len()
             && usize::from(self.cannon) < choices.cannons.len()
             && usize::from(self.special) < choices.specials.len()
@@ -430,7 +430,7 @@ mod tests {
                 ..Fit::default()
             });
         }
-        if class.is_craft() || matches!(class, ShipClass::Hauler | ShipClass::Depot) {
+        if class.is_craft() || class.is_civilian() || class.is_fixed() {
             return fits;
         }
         for plating in Plating::ALL {

@@ -1,7 +1,8 @@
 //! What each battle is about: objectives, reinforcements and the record of who did what.
 
-use super::ai::{Order, Pilot};
+use super::ai::{Command, Order, Pilot, Word};
 use super::damage::Weapon;
+use super::ship::NEUTRAL;
 use super::spec::{ShipClass, spec};
 use super::{Battle, DT, ShipId, Verdict};
 use bevy::math::DVec3;
@@ -23,6 +24,8 @@ pub enum Objective {
     Survive { until: f64 },
     /// Waves without end; only the score matters.
     Endless,
+    /// Beat everybody without a single shot of ours on a ship that has nothing to do with it.
+    Spare(ShipId),
     /// Training: nothing to win, but the ship can still be lost.
     Practice,
 }
@@ -33,6 +36,8 @@ pub enum Fate {
     ReactorExploded,
     MagazineExploded,
     Collision,
+    /// What it was carrying went off.
+    CargoExploded,
     CrewLost,
     /// Adrift: no drive, guns or torpedoes left.
     Disabled,
@@ -94,6 +99,7 @@ impl Battle {
             | Objective::Destroy(_)
             | Objective::Escape
             | Objective::Survive { .. }
+            | Objective::Spare(_)
             | Objective::Practice
             | Objective::Endless => &[],
         };
@@ -102,10 +108,22 @@ impl Battle {
                 .iter()
                 .any(|s| s.team == team && s.holds_field() && !wards.contains(&s.id))
         };
-        let opposed = self.ships.iter().any(|s| s.team != 0 && s.holds_field())
+        let opposed = self.ships.iter().any(|s| s.is_foe_of(0) && s.holds_field())
             || self.director.reinforcements.iter().any(|r| r.team != 0);
         match &self.objective {
             Objective::Annihilate => self.last_side_standing(),
+            Objective::Spare(bystander) => {
+                let ours = |by: ShipId| self.ship(by).team == 0;
+                if self
+                    .ship(*bystander)
+                    .last_hit
+                    .is_some_and(|(by, _)| ours(by))
+                {
+                    Verdict::Won(1)
+                } else {
+                    self.last_side_standing()
+                }
+            }
             Objective::Destroy(target) => {
                 let prey = self.ship(*target);
                 if prey.withdrawn {
@@ -166,7 +184,7 @@ impl Battle {
         let present = self
             .ships
             .iter()
-            .filter(|s| s.holds_field())
+            .filter(|s| s.holds_field() && s.team != NEUTRAL)
             .map(|s| s.team);
         for team in present.chain(coming) {
             match standing {
@@ -231,7 +249,7 @@ impl Battle {
         if self.objective != Objective::Endless {
             return;
         }
-        if self.ships.iter().any(|s| s.team != 0 && s.holds_field()) {
+        if self.ships.iter().any(|s| s.is_foe_of(0) && s.holds_field()) {
             self.director.calm = 0.0;
             return;
         }
@@ -281,22 +299,60 @@ impl Battle {
         fleet
     }
 
+    /// A civilian on its way across the battle.
+    pub fn ship_out(&mut self, class: ShipClass, team: u8, pos: DVec3, way: DVec3) -> ShipId {
+        let names = spec(class).names();
+        let start = self.rng.index(names.len());
+        let free = (0..names.len())
+            .map(|shift| names[(start + shift) % names.len()])
+            .find(|name| self.ships.iter().all(|ship| ship.name != *name));
+        let name = free.unwrap_or(names[start]).to_string();
+        let mut pilot = Pilot::new(0.5, self.rng.next_u64());
+        pilot.order = Order::Transit(way);
+        let id = self.add_ship(class, name, team, pos, Some(pilot));
+        let ship = &mut self.ships[id.0];
+        ship.face(way);
+        ship.vel = way * 130.0;
+        id
+    }
+
     pub fn order_ship(&mut self, ship: ShipId, order: Order) {
         if let Some(pilot) = &mut self.pilots[ship.0] {
             pilot.order = order;
         }
     }
 
-    /// Passes an order to every automatic captain on the leader's side.
-    pub fn order_wing(&mut self, leader: ShipId, order: Order) {
+    /// Whether an instruction only names ships that exist and makes sense for a leader.
+    pub fn allows(&self, leader: ShipId, command: Command) -> bool {
+        let ships = self.ships.len();
+        let team = self.ship(leader).team;
+        let to = command.to.is_none_or(|to| {
+            let ship = self.ships.get(to.0);
+            to != leader && ship.is_some_and(|ship| ship.team == team)
+        });
+        to && match command.word {
+            Word::Go(Order::Focus(ship) | Order::Cover(ship)) => ship.0 < ships,
+            Word::Go(Order::Free | Order::Withdraw) | Word::Keep(_) | Word::Form(_) => true,
+            // Only cargo ships travel, and only the scenario sends them.
+            Word::Go(Order::Transit(_)) => false,
+        }
+    }
+
+    /// Passes an order to the automatic captains on the leader's side, or to one of them.
+    pub fn order_wing(&mut self, leader: ShipId, command: Command) {
         let team = self.ship(leader).team;
         for (ship, pilot) in self.ships.iter().zip(&mut self.pilots) {
             if ship.team == team
                 && ship.id != leader
+                && command.to.is_none_or(|to| to == ship.id)
                 && let Some(pilot) = pilot
                 && !pilot.is_civilian()
             {
-                pilot.order = order;
+                match command.word {
+                    Word::Go(order) => pilot.order = order,
+                    Word::Keep(stance) => pilot.stance = stance,
+                    Word::Form(shape) => pilot.formation = (shape, leader),
+                }
             }
         }
     }
@@ -311,8 +367,11 @@ impl Battle {
             let fate = ship.fate();
             let by = ship.last_hit.filter(|_| fate != Fate::Withdrew);
             self.tallies[index].fate = Some((fate, by));
+            if fate == Fate::CargoExploded {
+                self.fireball(index);
+            }
             if let Some((killer, _)) = by
-                && self.ships[killer.0].team != self.ships[index].team
+                && self.ships[index].is_foe_of(self.ships[killer.0].team)
             {
                 let leader = self.leader(killer);
                 self.tallies[leader.0].kills.push(ShipId(index));
@@ -328,6 +387,7 @@ impl Battle {
 
 #[cfg(test)]
 mod tests {
+    use super::super::ai::{Formation, Stance};
     use super::*;
 
     fn battle(sides: [&[ShipClass]; 2]) -> Battle {
@@ -337,6 +397,101 @@ mod tests {
     fn disable(battle: &mut Battle, index: usize) {
         for member in &mut battle.ships[index].crew {
             member.health = super::super::ship::Health::Dead;
+        }
+    }
+
+    fn squadron() -> Battle {
+        let sides: [&[ShipClass]; 2] = [
+            &[
+                ShipClass::Adriatic,
+                ShipClass::Dover,
+                ShipClass::Aegean,
+                ShipClass::Corinth,
+            ],
+            &[ShipClass::Danu],
+        ];
+        Battle::skirmish(6, &sides, 30_000.0, 0.7)
+    }
+
+    #[test]
+    fn an_order_reaches_everybody_or_just_one() {
+        let mut battle = squadron();
+        let lead = ShipId(0);
+        let near = Word::Keep(Stance::Near);
+        battle.order_wing(
+            lead,
+            Command {
+                to: Some(ShipId(2)),
+                word: near,
+            },
+        );
+        let stances = |battle: &Battle| -> Vec<Stance> {
+            let pilots = battle.pilots.iter().flatten();
+            pilots.map(|pilot| pilot.stance).collect()
+        };
+        let usual = Stance::Usual;
+        assert_eq!(stances(&battle), [usual, usual, Stance::Near, usual, usual]);
+        battle.order_wing(
+            lead,
+            Command {
+                to: None,
+                word: near,
+            },
+        );
+        let near = Stance::Near;
+        assert_eq!(stances(&battle), [usual, near, near, near, usual]);
+    }
+
+    #[test]
+    fn orders_that_make_no_sense_are_refused() {
+        let battle = squadron();
+        let lead = ShipId(0);
+        let free = Word::Go(Order::Free);
+        for (to, word, fine) in [
+            (None, free, true),
+            (Some(ShipId(3)), free, true),
+            (Some(lead), free, false),
+            (Some(ShipId(4)), free, false),
+            (Some(ShipId(99)), free, false),
+            (None, Word::Go(Order::Focus(ShipId(4))), true),
+            (None, Word::Go(Order::Focus(ShipId(99))), false),
+            (None, Word::Go(Order::Cover(ShipId(99))), false),
+            (None, Word::Go(Order::Transit(DVec3::X)), false),
+            (None, Word::Form(Formation::Wall), true),
+        ] {
+            let command = Command { to, word };
+            assert_eq!(battle.allows(lead, command), fine, "{command:?}");
+        }
+    }
+
+    #[test]
+    fn a_formation_takes_its_shape_and_keeps_it() {
+        for shape in [Formation::Column, Formation::Wall, Formation::Screen] {
+            let mut battle = squadron();
+            battle.rocks.clear();
+            // The leader drifts straight ahead, and nobody shoots.
+            battle.set_pilot(ShipId(0), None);
+            battle.lock_weapons(900.0);
+            battle.ships[0].vel = DVec3::ZERO;
+            battle.ships[4].vel = DVec3::ZERO;
+            battle.set_pilot(ShipId(4), None);
+            let word = Word::Form(shape);
+            battle.order_wing(ShipId(0), Command { to: None, word });
+            for _ in 0..(50.0 / DT) as usize {
+                battle.step();
+            }
+            let ahead = (battle.ships[4].pos - battle.ships[0].pos).normalize();
+            for ship in &battle.ships[1..4] {
+                let offset = ship.pos - battle.ships[0].pos;
+                let along = offset.dot(ahead);
+                let aside = (offset - ahead * along).length();
+                let kept = match shape {
+                    Formation::Column => along < -300.0 && aside < 500.0,
+                    Formation::Wall => along.abs() < 500.0 && aside > 400.0,
+                    _ => along > 900.0,
+                };
+                assert!(kept, "{shape:?}: {along:.0} m along, {aside:.0} m aside");
+            }
         }
     }
 

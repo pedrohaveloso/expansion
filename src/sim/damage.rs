@@ -5,6 +5,7 @@ use super::math::{Box3, Rng};
 use super::packing::short;
 use super::ship::{BREACH_SECONDS, Core, Health, ModuleState, Ship};
 use super::spec::ModuleKind;
+use super::train::is_volatile;
 use super::{Event, Loss};
 use bevy::math::DVec3;
 use serde::{Deserialize, Serialize};
@@ -316,6 +317,13 @@ fn pierce(
             if rng.chance(1.0 - (-length * WARHEADS_PER_METRE * loaded).exp()) {
                 ship.blow_up(Loss::Magazine, events);
             }
+        }
+        // Eight spheres of propellant and oxidiser: one is enough.
+        ModuleKind::Tank
+            if is_volatile(ship.spec.class)
+                && rng.chance(1.0 - (-length * WARHEADS_PER_METRE).exp()) =>
+        {
+            ship.blow_up(Loss::Cargo, events);
         }
         _ => {}
     }

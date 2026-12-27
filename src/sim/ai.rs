@@ -28,9 +28,98 @@ pub enum Order {
     Transit(DVec3),
 }
 
+/// How far from the enemy a captain fights, compared with what suits the ship.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Stance {
+    Near,
+    #[default]
+    Usual,
+    Far,
+}
+
+impl Stance {
+    pub const ALL: [Self; 3] = [Self::Near, Self::Usual, Self::Far];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Near => "de perto",
+            Self::Usual => "distância livre",
+            Self::Far => "de longe",
+        }
+    }
+
+    fn reach(self) -> f64 {
+        match self {
+            Self::Near => 0.55,
+            Self::Usual => 1.0,
+            Self::Far => 1.7,
+        }
+    }
+}
+
+/// Places the squadron keeps around its leader.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Formation {
+    /// Everybody goes where the fight takes them.
+    #[default]
+    None,
+    /// One behind another, so only the first is in front of the guns.
+    Column,
+    /// Side by side, with every broadside free.
+    Wall,
+    /// Ahead of the leader, between it and the missiles.
+    Screen,
+}
+
+impl Formation {
+    pub const ALL: [Self; 4] = [Self::None, Self::Column, Self::Wall, Self::Screen];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::None => "sem formação",
+            Self::Column => "coluna",
+            Self::Wall => "muro",
+            Self::Screen => "cortina antimíssil",
+        }
+    }
+
+    /// Place number `slot` from the leader, who faces `ahead`.
+    fn place(self, slot: usize, ahead: DVec3) -> DVec3 {
+        let beam = ahead.cross(DVec3::Y).normalize_or(DVec3::X);
+        let up = beam.cross(ahead);
+        // Right, left, further right and so on.
+        let side = if slot.is_multiple_of(2) { 1.0 } else { -1.0 };
+        let rank = (slot / 2 + 1) as f64;
+        match self {
+            Self::None => DVec3::ZERO,
+            Self::Column => ahead * (-750.0 * (slot + 1) as f64),
+            Self::Wall => beam * (side * rank * 800.0) + up * (rank * 120.0),
+            Self::Screen => ahead * 1_500.0 + beam * (side * (rank - 0.5) * 900.0) + up * 150.0,
+        }
+    }
+}
+
+/// One instruction, for one ship or for the whole squadron.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum Word {
+    Go(Order),
+    Keep(Stance),
+    Form(Formation),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Command {
+    /// Everybody but the leader when `None`.
+    pub to: Option<ShipId>,
+    pub word: Word,
+}
+
 #[derive(Debug, Clone)]
 pub struct Pilot {
     pub order: Order,
+    pub stance: Stance,
+    /// Shape to keep, and the ship it is kept around.
+    pub formation: (Formation, ShipId),
     /// Never gives up, whatever the damage; for ships defending their home.
     pub stands_ground: bool,
     /// System this captain likes to shoot at.
@@ -60,6 +149,8 @@ impl Pilot {
             skill,
             rng: Rng::new(seed),
             order: Order::Free,
+            stance: Stance::Usual,
+            formation: (Formation::None, ShipId(0)),
             stands_ground: false,
             favourite: preferred_part(skill, seed),
             target: None,
@@ -144,7 +235,7 @@ impl Pilot {
         }
         self.target = match self.order {
             Order::Focus(target) if battle.ship(target).is_effective() => Some(target),
-            Order::Cover(ward) => nearest_threat(battle, battle.ship(ward)),
+            Order::Cover(ward) => nearest_threat(battle, me, battle.ship(ward).pos),
             Order::Free | Order::Focus(_) | Order::Withdraw | Order::Transit(_) => {
                 pick_target(battle, me, self.target)
             }
@@ -175,13 +266,16 @@ impl Pilot {
             Branch::Missiles => 1.1,
             // The wing goes in its place.
             Branch::Carrier => 1.7,
+            // Worth more alive than any shot they could fire.
+            Branch::Watch => 1.45,
+            Branch::Support => 1.9,
         };
         let preferred = if me.is_interceptor() {
             900.0
         } else if me.berth.is_some() {
             1_700.0
         } else {
-            (me.spec.length * 52.0).clamp(2_600.0, 9_000.0) * habit
+            (me.spec.length * 52.0).clamp(2_600.0, 9_000.0) * habit * self.stance.reach()
         };
         let approach = ((distance - preferred) * 0.055).clamp(-220.0, 520.0);
         let tangent = (self.side - sight * self.side.dot(sight)).normalize_or(DVec3::Y);
@@ -196,6 +290,11 @@ impl Pilot {
                 wanted = wanted.clamp_length_max(420.0);
                 frame = ward.vel;
             }
+        }
+        if let Some((gap, leader)) = self.station(battle, me, sight) {
+            // Closing the gap comes first; once there, the shape moves as one ship.
+            wanted = (gap * 0.12).clamp_length_max(480.0);
+            frame = leader;
         }
         // Without a line of fire, go around whatever is in the way.
         if let Some(way) = battle.detour(me.pos, enemy.pos, me.spec.radius + 160.0) {
@@ -313,6 +412,29 @@ impl Pilot {
         controls
     }
 
+    /// Way to this ship's place in the formation, and the velocity of whoever leads it.
+    fn station(&self, battle: &Battle, me: &Ship, sight: DVec3) -> Option<(DVec3, DVec3)> {
+        let (shape, leader) = self.formation;
+        let holds = matches!(self.order, Order::Free | Order::Focus(_));
+        if shape == Formation::None || !holds || leader == me.id || me.berth.is_some() {
+            return None;
+        }
+        let leader = battle
+            .ships
+            .get(leader.0)
+            .filter(|ship| ship.is_effective())?;
+        // The shape faces what the leader is after, so it turns with the fight.
+        let foe = leader.controls.target.and_then(|id| battle.ships.get(id.0));
+        let ahead = foe.map_or(sight, |foe| (foe.pos - leader.pos).normalize_or(sight));
+        let slot = (battle.ships.iter())
+            .take(me.id.0)
+            .filter(|ship| ship.team == me.team && ship.id != leader.id)
+            .filter(|ship| ship.berth.is_none() && ship.is_effective() && !ship.spec.is_civilian())
+            .count();
+        let place = leader.pos + shape.place(slot, ahead);
+        Some((place - me.pos, leader.vel))
+    }
+
     /// How the next salvo should fly. Only good crews do anything but the obvious.
     fn pick_course(&self, me: &Ship, distance: f64, rng: &mut Rng) -> Course {
         let far = distance > 7_000.0;
@@ -411,7 +533,7 @@ impl Pilot {
             0.0
         };
         controls.strafe = (me.rot.inverse() * correction / 40.0).clamp_length_max(1.0);
-        controls.target = nearest_threat(battle, me);
+        controls.target = nearest_threat(battle, me, me.pos);
         let danger = battle.inbound(me.id).first().map_or(f64::INFINITY, |t| t.1);
         controls.drop_decoy = danger < 3.0;
         controls
@@ -419,7 +541,7 @@ impl Pilot {
 
     /// Runs from the closest enemy, still shooting down whatever follows.
     fn flee(&mut self, battle: &Battle, me: &Ship, mut controls: Controls) -> Controls {
-        let Some(hunter) = nearest_threat(battle, me) else {
+        let Some(hunter) = nearest_threat(battle, me, me.pos) else {
             controls.retreat = true;
             return controls;
         };
@@ -547,7 +669,7 @@ fn pick_slug(me: &Ship, enemy: &Ship) -> u8 {
 /// Orders of an automatic carrier: one flight on the target, the other wherever it is needed.
 fn deploy(battle: &Battle, me: &Ship, target: ShipId, danger: f64) -> [Sortie; 2] {
     let raided = battle.ships.iter().any(|ship| {
-        ship.team != me.team
+        ship.is_foe_of(me.team)
             && ship.berth.is_some()
             && ship.is_effective()
             && ship.pos.distance(me.pos) < 9_000.0
@@ -573,13 +695,14 @@ fn preferred_part(skill: f64, seed: u64) -> Option<ModuleKind> {
     ][(seed % 4) as usize]
 }
 
-fn nearest_threat(battle: &Battle, me: &Ship) -> Option<ShipId> {
+/// The enemy of `me` that is closest to some place.
+fn nearest_threat(battle: &Battle, me: &Ship, place: DVec3) -> Option<ShipId> {
     battle
         .ships
         .iter()
-        .filter(|ship| ship.team != me.team && ship.is_effective())
+        .filter(|ship| ship.is_foe_of(me.team) && ship.is_effective())
         .min_by(|a, b| {
-            let range = |ship: &Ship| ship.pos.distance_squared(me.pos);
+            let range = |ship: &Ship| ship.pos.distance_squared(place);
             range(a).total_cmp(&range(b))
         })
         .map(|ship| ship.id)
@@ -617,7 +740,7 @@ fn steer_clear(battle: &Battle, me: &Ship, heading: DVec3) -> DVec3 {
 fn pick_target(battle: &Battle, me: &Ship, current: Option<ShipId>) -> Option<ShipId> {
     let mut best: Option<(f64, ShipId)> = None;
     for enemy in &battle.ships {
-        if enemy.team == me.team || !enemy.is_effective() {
+        if !enemy.is_foe_of(me.team) || !enemy.is_effective() {
             continue;
         }
         let mut cost = enemy.pos.distance(me.pos);

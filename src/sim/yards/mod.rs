@@ -3,6 +3,7 @@
 mod decks;
 mod earth;
 mod saturn;
+mod train;
 mod venus;
 
 use super::arms::{Arsenal, Cannon, Method, Missile, Rail, Special};
@@ -30,8 +31,8 @@ pub(super) fn draw(class: ShipClass) -> ShipSpec {
 /// there. Ships without such a place ignore it.
 pub(super) fn draw_with(class: ShipClass, wanted: Option<Special>) -> ShipSpec {
     let mut ship = drawing(class);
-    // A depot only turns.
-    if class != ShipClass::Depot {
+    // A station only turns.
+    if !class.is_fixed() {
         ship.cruise_g *= THRUST;
         ship.max_g *= THRUST;
         ship.strafe_g *= THRUSTERS;
@@ -120,8 +121,8 @@ fn seat_guns(ship: &mut ShipSpec) {
 fn special(class: ShipClass) -> Option<(Special, &'static [usize])> {
     use ShipClass as C;
     use Special::{
-        Abrolho, Caravela, Chuvisco, Clava, Enxame, Farol, Granizo, Macarico, Ourico, Pilao,
-        Prisma, Trovao,
+        Abrolho, Caravela, Chiado, Chuvisco, Clava, Enxame, Estatica, Farol, Granizo, Macarico,
+        Ourico, Pilao, Prisma, Trovao, Veu,
     };
     let found: (Special, &'static [usize]) = match class {
         // Nobody passes a strait the Coalition has mined.
@@ -198,6 +199,9 @@ fn special(class: ShipClass) -> Option<(Special, &'static [usize])> {
         C::Thrymr => (Pilao, &[11, 12]),
         C::Aegir => (Pilao, &[12, 13]),
         C::Depot => (Pilao, &[0, 1]),
+        C::Tyrrhenian => (Estatica, &[0, 1]),
+        C::Metis => (Veu, &[0, 1]),
+        C::Tarqeq => (Chiado, &[0, 1]),
         C::Farbauti => (Macarico, &[10]),
         C::Hyperion => (Abrolho, &[5]),
         C::Erriapus => (Macarico, &[4, 5]),
@@ -421,6 +425,15 @@ fn drawing(class: ShipClass) -> ShipSpec {
         ShipClass::Vesta => decks::vesta(),
         ShipClass::Farbauti => decks::farbauti(),
         ShipClass::Hyrrokkin => decks::hyrrokkin(),
+        ShipClass::Tyrrhenian => train::tyrrhenian(),
+        ShipClass::Hudson => train::hudson(),
+        ShipClass::Metis => train::metis(),
+        ShipClass::Hestia => train::hestia(),
+        ShipClass::Tarqeq => train::tarqeq(),
+        ShipClass::Suttung => train::suttung(),
+        ShipClass::Tanker => train::tanker(),
+        ShipClass::Liner => train::liner(),
+        ShipClass::Station => train::station(),
         ShipClass::Petrel => decks::petrel(),
         ShipClass::Harpy => decks::harpy(),
         ShipClass::Tick => decks::tick(),
@@ -625,6 +638,11 @@ impl Layout {
         for &place in places {
             self.mirrored(ModuleKind::Thrusters, place, [size, size, size * 1.4]);
         }
+    }
+
+    /// One thruster pod on its own.
+    pub(super) fn jets_at(&mut self, place: [f64; 3], size: f64) {
+        self.module(ModuleKind::Thrusters, place, [size, size, size * 1.4]);
     }
 
     /// Mirrored pair of defence cannons on the beam or, with `axis`, anywhere.

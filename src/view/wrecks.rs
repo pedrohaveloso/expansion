@@ -594,7 +594,7 @@ fn break_ships(
         let size = ship.spec.length as f32;
         // A reactor lets go harder than anything else aboard.
         let force = match ship.lost_to {
-            Some(Loss::Reactor) => 1.0,
+            Some(Loss::Reactor | Loss::Cargo) => 1.0,
             Some(Loss::Magazine) => 0.8,
             Some(Loss::Collision) | None => 0.35,
         };

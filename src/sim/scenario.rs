@@ -1,9 +1,10 @@
 //! Hand-made battles: the operations and the endless mode.
 
 use super::ai::{Order, Pilot};
+use super::arms::Missile;
 use super::field::Place;
 use super::mission::{Objective, Reinforcement};
-use super::ship::PdcMode;
+use super::ship::{NEUTRAL, PdcMode};
 use super::spec::{Faction, ShipClass, spec};
 use super::{Battle, ShipId, WEAPONS_LOCK};
 use ShipClass as C;
@@ -24,7 +25,7 @@ struct Setting {
     skill: f64,
 }
 
-pub const OPERATIONS: [Operation; 8] = [
+pub const OPERATIONS: [Operation; 12] = [
     Operation {
         title: "Carga proibida",
         briefing: "Um cargueiro leva peças de reator sem registro. Tire-o de ação antes que ele escape com a escolta.",
@@ -72,6 +73,30 @@ pub const OPERATIONS: [Operation; 8] = [
         briefing: "Um encouraçado com tripulação veterana e duas escoltas. Você tem uma esquadra leve.",
         advice: "Espalhe a esquadra, desarme as torres e termine com mísseis.",
         build: giant,
+    },
+    Operation {
+        title: "Barril de pólvora",
+        briefing: "Quatro naves escoltam um petroleiro cheio e não saem de perto dele. O tanque explode com um tiro.",
+        advice: "Acerte o petroleiro enquanto a escolta está ao lado, e fique a mais de 2 km quando ele explodir.",
+        build: powder_keg,
+    },
+    Operation {
+        title: "Rota de cruzeiro",
+        briefing: "Três naves inimigas se escondem atrás de uma nave de passageiros. Um tiro nosso nela encerra a operação.",
+        advice: "Dê a volta até ter o alvo contra o espaço vazio, e deixe os canhões em cessar-fogo.",
+        build: bystanders,
+    },
+    Operation {
+        title: "Quatro braços",
+        briefing: "A estação Angrboda tem uma bateria e um paiol na ponta de cada braço. Tire-a de ação.",
+        advice: "Desarme um braço de cada vez e use a massa da própria estação como escudo contra os outros.",
+        build: stronghold,
+    },
+    Operation {
+        title: "Uma só ogiva",
+        briefing: "Um encouraçado avança com escolta pesada. Você leva uma única ogiva nuclear dirigida, a Aurora.",
+        advice: "Ela queima um cone inteiro a 4 km do alvo. Espere as naves se alinharem antes de lançar.",
+        build: single_shot,
     },
 ];
 
@@ -443,6 +468,104 @@ fn giant(s: &mut Setting) {
         s.order(escort, Order::Cover(giant));
     }
     s.battle.scatter_rocks(18, 9_000.0);
+}
+
+fn powder_keg(s: &mut Setting) {
+    let [light, second, heavy, _] = C::core(s.rival());
+    s.flagship(DVec3::Z * 10_000.0, DVec3::NEG_Z);
+    s.line(
+        &[C::core(s.mine())[0]],
+        0,
+        DVec3::new(-900.0, 300.0, 10_400.0),
+        DVec3::NEG_Z,
+    );
+    let way = DVec3::X;
+    let keg = s.ship(C::Tanker, 1, DVec3::ZERO, way, 90.0);
+    s.order(keg, Order::Transit(way));
+    for (class, place) in [
+        (light, DVec3::new(500.0, 250.0, 500.0)),
+        (light, DVec3::new(-500.0, 250.0, 500.0)),
+        (second, DVec3::new(600.0, -350.0, -400.0)),
+        (heavy, DVec3::new(-700.0, -350.0, -300.0)),
+    ] {
+        let escort = s.ship(class, 1, place, way, 90.0);
+        s.order(escort, Order::Cover(keg));
+    }
+    s.battle.scatter_rocks(12, 11_000.0);
+}
+
+fn bystanders(s: &mut Setting) {
+    let [light, second, ..] = C::core(s.rival());
+    s.flagship(DVec3::Z * 9_000.0, DVec3::NEG_Z);
+    let ally = C::core(s.mine())[1];
+    let friend = s.ship(
+        ally,
+        0,
+        DVec3::new(1_200.0, 300.0, 9_400.0),
+        DVec3::NEG_Z,
+        120.0,
+    );
+    let way = DVec3::new(1.0, 0.0, -0.2).normalize();
+    let liner = s.ship(C::Liner, NEUTRAL, DVec3::NEG_X * 2_500.0, way, 70.0);
+    s.order(liner, Order::Transit(way));
+    for (class, z) in [(light, -700.0), (second, -1_300.0), (light, -1_900.0)] {
+        let place = DVec3::new(-2_500.0, z * 0.2, z);
+        let foe = s.ship(class, 1, place, way, 70.0);
+        s.order(foe, Order::Cover(liner));
+    }
+    // Whoever flies with us was told about the passengers too.
+    s.battle.ships[friend.0].controls.pdc_mode = PdcMode::Defend;
+    s.battle.objective = Objective::Spare(liner);
+    s.battle.scatter_rocks(10, 10_000.0);
+}
+
+fn stronghold(s: &mut Setting) {
+    let own = C::core(s.mine());
+    let [light, ..] = C::core(s.rival());
+    s.flagship(DVec3::Z * 15_000.0, DVec3::NEG_Z);
+    s.line(
+        &[own[2], own[1], C::aides(s.mine())[1]],
+        0,
+        DVec3::new(0.0, 700.0, 16_200.0),
+        DVec3::NEG_Z,
+    );
+    let station = s.ship(C::Station, 1, DVec3::ZERO, DVec3::Z, 0.0);
+    if let Some(pilot) = &mut s.battle.pilots[station.0] {
+        pilot.stands_ground = true;
+    }
+    for guard in s.line(
+        &[light, light],
+        1,
+        DVec3::new(900.0, 700.0, 1_800.0),
+        DVec3::Z,
+    ) {
+        s.order(guard, Order::Cover(station));
+    }
+    s.battle.objective = Objective::Destroy(station);
+    s.battle.scatter_rocks(26, 13_000.0);
+}
+
+fn single_shot(s: &mut Setting) {
+    let own = C::core(s.mine());
+    let [light, second, heavy, capital] = C::core(s.rival());
+    s.flagship(DVec3::Z * 12_000.0, DVec3::NEG_Z);
+    s.line(
+        &[own[1]],
+        0,
+        DVec3::new(900.0, 400.0, 12_400.0),
+        DVec3::NEG_Z,
+    );
+    let flagship = s.ship(capital, 1, DVec3::NEG_Z * 6_000.0, DVec3::Z, 100.0);
+    for (class, place) in [
+        (heavy, DVec3::new(900.0, 200.0, -5_600.0)),
+        (second, DVec3::new(-900.0, 200.0, -5_600.0)),
+        (light, DVec3::new(300.0, 700.0, -5_000.0)),
+    ] {
+        let escort = s.ship(class, 1, place, DVec3::Z, 100.0);
+        s.order(escort, Order::Cover(flagship));
+    }
+    s.battle.gift = Some(Missile::Aurora);
+    s.battle.scatter_rocks(12, 11_000.0);
 }
 
 #[cfg(test)]

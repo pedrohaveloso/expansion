@@ -45,6 +45,7 @@ O anfitrião decide a batalha, mas nenhum dos lados confia no outro.
 | Uma isca ativa só se passa por uma nave presente | `Battle::correct`, em `sim/replica.rs` | `drones_that_pass_for_missing_ships_are_ignored` |
 | Um boletim só muda naves e mísseis que existem, e precisa de um ponto de referência válido | `Battle::correct`, em `sim/replica.rs` | `a_report_about_what_is_not_there_changes_nothing`, `a_report_from_nowhere_changes_nothing` |
 | Ordem para um caça que não existe é ignorada | `Console::controls` | `orders_to_craft_that_do_not_exist_are_dropped` |
+| Uma ordem à esquadra só cita naves que existem e só vale para o próprio lado | `Battle::allows`, em `sim/mission.rs` | `orders_that_make_no_sense_are_refused` |
 | Eventos só citam naves e peças presentes | `Event::fits` | `events_about_missing_parts_are_ignored` |
 | Feitos só citam naves presentes, cada uma perdida uma vez | `Tally::fits` | `deeds_against_missing_ships_wait_until_they_arrive`, `nobody_is_lost_twice` |
 | Uma batalha tem até 400 naves | `Battle::welcome` | `a_crowd_of_newcomers_stops_at_the_limit` |

@@ -21,11 +21,12 @@ pub mod ship;
 pub mod spec;
 pub mod special;
 pub mod stores;
+pub mod train;
 pub mod trial;
 mod yards;
 
 use ai::Pilot;
-use arms::{Arsenal, Belt};
+use arms::{Arsenal, Belt, Missile};
 use bevy::math::DVec3;
 use damage::{Impact, Penetrator, Weapon, strike};
 use field::{Place, Rock};
@@ -55,6 +56,8 @@ pub enum Loss {
     Reactor,
     Magazine,
     Collision,
+    /// A tanker full of propellant.
+    Cargo,
 }
 
 impl Loss {
@@ -64,6 +67,7 @@ impl Loss {
             Self::Reactor => ModuleKind::Reactor,
             Self::Magazine => ModuleKind::Magazine,
             Self::Collision => ModuleKind::Bridge,
+            Self::Cargo => ModuleKind::Tank,
         }
     }
 }
@@ -92,6 +96,14 @@ pub enum Event {
     },
     DecoyDropped {
         ship: ShipId,
+    },
+    /// A directed warhead went off far from its target.
+    Lance {
+        pos: DVec3,
+        #[serde(with = "packing::short")]
+        vel: DVec3,
+        #[serde(with = "packing::short")]
+        dir: DVec3,
     },
     InterceptorLaunched {
         ship: ShipId,
@@ -200,6 +212,8 @@ pub struct Battle {
     tracks: Vec<[Track; SIDES]>,
     /// Nobody hides from anybody.
     bare: bool,
+    /// Missile an operation puts aboard the flagship, whatever else she loads.
+    pub(crate) gift: Option<Missile>,
     /// Missiles that interceptors are after: number, place, velocity and acceleration.
     prey: Vec<(u64, DVec3, DVec3, DVec3)>,
     rng: Rng,
@@ -301,6 +315,7 @@ impl Battle {
             pilots: Vec::new(),
             tracks: Vec::new(),
             bare: false,
+            gift: None,
             prey: Vec::new(),
             rng: Rng::new(seed),
             next_torpedo: 0,
@@ -441,6 +456,7 @@ impl Battle {
             }
         }
         self.settle_accounts();
+        self.step_tenders();
         self.step_director();
     }
 
@@ -473,7 +489,7 @@ impl Battle {
         let ship = self.ship(id);
         self.ships
             .iter()
-            .filter(|other| other.team != ship.team && other.holds_field())
+            .filter(|other| other.is_foe_of(ship.team) && other.holds_field())
             .map(|other| other.pos.distance(ship.pos))
             .fold(f64::INFINITY, f64::min)
     }

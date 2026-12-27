@@ -81,19 +81,26 @@ pub enum Branch {
     Line,
     Assault,
     Carrier,
+    /// Electronic warfare: hides its own side and uncovers the other.
+    Watch,
+    /// Tenders, which rearm and mend the ships around them.
+    Support,
 }
 
 impl Branch {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::Escort,
         Self::Gunnery,
         Self::Missiles,
         Self::Line,
         Self::Assault,
         Self::Carrier,
+        Self::Watch,
+        Self::Support,
     ];
 
-    /// The ones with a ship at every rank. Carriers only come at the end.
+    /// The ones with a ship at every rank. Carriers only come at the end, and of the others
+    /// each nation has one.
     pub const LINES: [Self; 5] = [
         Self::Escort,
         Self::Gunnery,
@@ -110,6 +117,8 @@ impl Branch {
             Self::Line => "Linha",
             Self::Assault => "Assalto",
             Self::Carrier => "Porta-naves",
+            Self::Watch => "Guerra eletrônica",
+            Self::Support => "Apoio",
         }
     }
 }
@@ -119,6 +128,10 @@ pub const RANKS: usize = 8;
 const CLASSES: usize = 3 * 5 * RANKS;
 /// Carriers of each nation, one for each of the last ranks.
 const DECKS: usize = 2;
+/// Ships of each nation that belong to no line: electronic warfare and support.
+const AIDES: usize = 2;
+/// Classes on the trees of the three nations.
+const ON_TREES: usize = CLASSES + 3 * (DECKS + AIDES);
 
 /// Declares the classes in the order of the trees: nation, line and rank all follow from it.
 /// The identifier is what saves keep and must not change; the name shown beside it may.
@@ -126,31 +139,37 @@ macro_rules! fleet {
     (
         $([$([$($class:ident $name:literal,)+])+])+;
         $([$($deck:ident $title:literal,)+])+;
+        $([$($aide:ident $post:literal,)+])+;
         $($extra:ident $label:literal,)+
     ) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
         pub enum ShipClass {
             $($($($class,)+)+)+
             $($($deck,)+)+
+            $($($aide,)+)+
             $($extra,)+
         }
 
         impl ShipClass {
             /// Everything on the trees.
-            pub const ALL: [Self; CLASSES + 3 * DECKS] =
-                [$($($(Self::$class,)+)+)+ $($(Self::$deck,)+)+];
+            pub const ALL: [Self; ON_TREES] =
+                [$($($(Self::$class,)+)+)+ $($(Self::$deck,)+)+ $($(Self::$aide,)+)+];
 
             /// The trees plus the craft carriers launch and the ships only missions use.
-            pub const EVERY: [Self; CLASSES + 3 * DECKS + 11] =
-                [$($($(Self::$class,)+)+)+ $($(Self::$deck,)+)+ $(Self::$extra,)+];
+            pub const EVERY: [Self; ON_TREES + 14] = [
+                $($($(Self::$class,)+)+)+ $($(Self::$deck,)+)+ $($(Self::$aide,)+)+
+                $(Self::$extra,)+
+            ];
 
             const TREES: [[[Self; RANKS]; 5]; 3] = [$([$([$(Self::$class,)+],)+],)+];
             const CARRIERS: [[Self; DECKS]; 3] = [$([$(Self::$deck,)+],)+];
+            const AIDES: [[Self; AIDES]; 3] = [$([$(Self::$aide,)+],)+];
 
             pub fn name(self) -> &'static str {
                 match self {
                     $($($(Self::$class => $name,)+)+)+
                     $($(Self::$deck => $title,)+)+
+                    $($(Self::$aide => $post,)+)+
                     $(Self::$extra => $label,)+
                 }
             }
@@ -186,6 +205,11 @@ fleet! {
     [Juno "Juno", Vesta "Vesta",]
     [Farbauti "Farbauti", Hyrrokkin "Hyrrokkin",]
     ;
+    // One of electronic warfare and one of support.
+    [Tyrrhenian "Tirreno", Hudson "Hudson",]
+    [Metis "Métis", Hestia "Héstia",]
+    [Tarqeq "Tarqeq", Suttung "Suttung",]
+    ;
     // What flies from their decks.
     Petrel "Petrel",
     Harpy "Harpia",
@@ -199,17 +223,27 @@ fleet! {
     // An unarmed ore carrier, and an armed depot that turns but does not travel.
     Hauler "Reia",
     Depot "Febe",
+    // A propellant tanker, a passenger ship and a station made of modules.
+    Tanker "Kari",
+    Liner "Gunnlod",
+    Station "Angrboda",
 }
 
 impl ShipClass {
     pub fn faction(self) -> Faction {
         match self {
-            Self::Hauler | Self::Depot | Self::Tick | Self::Hornet | Self::Beetle => {
-                Faction::Saturn
-            }
+            Self::Hauler
+            | Self::Depot
+            | Self::Tanker
+            | Self::Liner
+            | Self::Station
+            | Self::Tick
+            | Self::Hornet
+            | Self::Beetle => Faction::Saturn,
             Self::Petrel | Self::Swallow | Self::Albatross => Faction::Earth,
             Self::Harpy | Self::Sylph | Self::Erinys => Faction::Venus,
             _ if self.is_carrier() => Faction::ALL[(self as usize - CLASSES) / DECKS],
+            _ if self.is_aide() => Faction::ALL[self.aide_index() / AIDES],
             _ => Faction::ALL[self as usize / (5 * RANKS)],
         }
     }
@@ -217,9 +251,10 @@ impl ShipClass {
     /// Line of development; the ships of no tree count as part of the line.
     pub fn branch(self) -> Branch {
         match self {
-            Self::Hauler | Self::Depot => Branch::Line,
+            _ if self.is_civilian() || self.is_fixed() => Branch::Line,
             _ if self.is_craft() => Branch::Escort,
             _ if self.is_carrier() => Branch::Carrier,
+            _ if self.is_aide() => [Branch::Watch, Branch::Support][self.aide_index() % AIDES],
             _ => Branch::LINES[self as usize / RANKS % 5],
         }
     }
@@ -228,8 +263,10 @@ impl ShipClass {
     pub fn rank(self) -> usize {
         match self {
             _ if self.is_craft() => 1,
-            Self::Hauler => 3,
-            Self::Depot => RANKS,
+            Self::Hauler | Self::Tanker => 3,
+            Self::Liner => 5,
+            Self::Depot | Self::Station => RANKS,
+            _ if self.is_aide() => [5, 4][self.aide_index() % AIDES],
             _ if self.is_carrier() => RANKS - DECKS + (self as usize - CLASSES) % DECKS + 1,
             _ => self as usize % RANKS + 1,
         }
@@ -237,6 +274,29 @@ impl ShipClass {
 
     pub fn is_carrier(self) -> bool {
         (CLASSES..CLASSES + 3 * DECKS).contains(&(self as usize))
+    }
+
+    fn aide_index(self) -> usize {
+        self as usize - CLASSES - 3 * DECKS
+    }
+
+    fn is_aide(self) -> bool {
+        (CLASSES + 3 * DECKS..ON_TREES).contains(&(self as usize))
+    }
+
+    /// The electronic warfare ship and the tender of a nation.
+    pub fn aides(faction: Faction) -> [Self; AIDES] {
+        Self::AIDES[faction as usize]
+    }
+
+    /// Ships that neither fight nor take orders.
+    pub fn is_civilian(self) -> bool {
+        matches!(self, Self::Hauler | Self::Tanker | Self::Liner)
+    }
+
+    /// Armed, but it turns where it is and goes nowhere.
+    pub fn is_fixed(self) -> bool {
+        matches!(self, Self::Depot | Self::Station)
     }
 
     /// Small craft that live in the hangar of a carrier.
@@ -268,6 +328,7 @@ impl ShipClass {
             .flatten()
             .chain(carriers)
             .copied()
+            .chain(Self::aides(faction))
     }
 
     /// Backbone of a faction's fleet: light, second light or medium, heavy and capital.
@@ -557,6 +618,9 @@ impl ShipSpec {
                 "NM Rio Branco",
                 "NM Patagônia",
             ],
+            ShipClass::Tanker => &["NM Gota Serena", "NM Boa Pressão", "NM Hidra"],
+            ShipClass::Liner => &["NP Estrela Dalva", "NP Cruzeiro do Sul", "NP Saudade"],
+            ShipClass::Station => &["Baluarte Angrboda"],
             ShipClass::Depot => &[
                 "Estação Egeon",
                 "Estação Skrymir",
@@ -569,7 +633,7 @@ impl ShipSpec {
 
     /// Cargo ships neither fight nor take orders.
     pub fn is_civilian(&self) -> bool {
-        self.class == ShipClass::Hauler
+        self.class.is_civilian()
     }
 
     /// Acceleration commanded by a throttle setting; see `Controls::throttle`.

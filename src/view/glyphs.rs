@@ -104,6 +104,8 @@ glyphs! {
     Cabin = [Ring(12.0, 12.0, 9.0), Fill("6,9 9,7 15,7 18,9 18,13 15,15.5 9,15.5 6,13")],
     // Readings.
     Power = [Fill("13.5,1.5 5,13.5 11,13.5 9.5,22.5 19,9.5 12.5,9.5")],
+    Jammer = [Dot(12.0, 12.0, 2.6), Arc(12.0, 12.0, 6.5, 300.0, 420.0), Arc(12.0, 12.0, 6.5, 120.0, 240.0), Arc(12.0, 12.0, 10.6, 305.0, 415.0), Arc(12.0, 12.0, 10.6, 125.0, 235.0)],
+    Tender = [Line("4,21 4,3 20,3"), Line("4,9 10,3"), Line("16,3 16,9"), Fill("11,10 21,10 21,20 11,20"), Cut("15,12 17,12 17,18 15,18"), Cut("13,14 19,14 19,16 13,16")],
     Interceptor = [Fill("12,1.5 14.5,6 14.5,15 18.5,20.5 5.5,20.5 9.5,15 9.5,6")],
     Phantom = [Line("12,2 14.5,10 21.5,17 14,16.5 12,21 10,16.5 2.5,17 9.5,10 12,2"), Dot(12.0, 13.0, 1.8)],
     Crew = [Dot(12.0, 6.5, 4.2), Fill("3.5,21.5 5,15 8.5,12.5 15.5,12.5 19,15 20.5,21.5")],
@@ -226,11 +228,13 @@ pub fn of_branch(branch: Branch) -> Glyph {
         Branch::Line => Glyph::Liner,
         Branch::Assault => Glyph::Assault,
         Branch::Carrier => Glyph::Carrier,
+        Branch::Watch => Glyph::Jammer,
+        Branch::Support => Glyph::Tender,
     }
 }
 
 /// In the order of `OPERATIONS`.
-pub const OPERATIONS: [Glyph; 8] = [
+pub const OPERATIONS: [Glyph; 12] = [
     Glyph::Crate,
     Glyph::Convoy,
     Glyph::Station,
@@ -239,6 +243,10 @@ pub const OPERATIONS: [Glyph; 8] = [
     Glyph::Rock,
     Glyph::Flags,
     Glyph::Giant,
+    Glyph::Fuel,
+    Glyph::Quarters,
+    Glyph::Hangar,
+    Glyph::Reactor,
 ];
 
 /// In the order of `LESSONS`.

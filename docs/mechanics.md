@@ -4,7 +4,7 @@ Os números vivem no código. Esta página explica as regras e aponta onde cada 
 
 ## Árvores de tecnologia
 
-Cada nação tem 42 classes: cinco linhas de oito postos e dois porta-naves, nos postos VII e VIII. A lista está em `fleet!`, em `src/sim/spec.rs`, e os desenhos em `src/sim/yards/`.
+Cada nação tem 44 classes: cinco linhas de oito postos, dois porta-naves, nos postos VII e VIII, uma nave de guerra eletrônica, no V, e uma de apoio, no IV. A lista está em `fleet!`, em `src/sim/spec.rs`, e os desenhos em `src/sim/yards/`.
 
 | Linha | O que faz bem | O que falta |
 | --- | --- | --- |
@@ -14,10 +14,12 @@ Cada nação tem 42 classes: cinco linhas de oito postos e dois porta-naves, nos
 | Artilharia | railguns melhores e mais munição | defesa contra mísseis |
 | Assalto | blindagem e canhões pesados | velocidade |
 | Porta-naves | duas esquadrilhas que lutam longe dela | combate de perto |
+| Guerra eletrônica | dois interferidores | poder de fogo |
+| Apoio | conserta e reabastece quem voa ao lado | armas e velocidade |
 
 As nações resolvem os mesmos papéis de jeitos diferentes. A Coalizão põe chapa na proa e tanques em volta da espinha. O Diretório faz lâminas finas e velozes. A Frente arma o que já tinha: rebocadores, refinarias, uma tuneladora, um asteroide oco.
 
-As classes da Coalizão levam nomes de estreitos, mares e oceanos; as do Diretório, de deusas do relevo de Vênus; as da Frente, de luas de Saturno. O prefixo do nome diz de quem é a nave: NCT, NDV, NFS, e NM para cargueiros.
+As classes da Coalizão levam nomes de estreitos, mares e oceanos; as do Diretório, de deusas do relevo de Vênus; as da Frente, de luas de Saturno. O prefixo do nome diz de quem é a nave: NCT, NDV, NFS, NM para cargueiros e NP para naves de passageiros.
 
 Operações e campanha usam `ShipClass::core` nos papéis fixos. O porte (`tier`) vem do posto: I e II são leves, III a VI pesadas, VII e VIII capitais.
 
@@ -34,7 +36,7 @@ As regras ficam em `src/career.rs`.
 - Um posto custa 80, 200, 420, 750, 1.200, 1.800, 2.600 e 3.600 pontos, do I ao VIII. Os pontos são da nação da nave usada.
 - Uma batalha rende por tempo, acertos, mísseis abatidos, ondas e abates. Vencer multiplica por 1,5, e postos altos rendem mais.
 - Carreira, operações, sobrevivência e campanha rendem pesquisa e só aceitam naves já abertas. A batalha personalizada aceita qualquer uma e não rende nada. Para quem joga na sala de outra pessoa, uma batalha rende no máximo 10.000 pontos.
-- Na carreira, os dois lados têm o mesmo número de naves, com no máximo um posto de diferença da sua.
+- Na carreira, os dois lados têm o mesmo número de naves, com no máximo um posto de diferença da sua. Metade das batalhas é até o último lado de pé; as outras pedem para escoltar dois cargueiros por 170 s, impedir a fuga de um cargueiro inimigo ou resistir a reforços por 210 s (`assign`). Às vezes os dois lados trazem uma nave de apoio ou de guerra eletrônica.
 
 Uma batalha tem até três lados e termina quando sobra só um capaz de lutar.
 
@@ -360,6 +362,30 @@ Cada lugar tem céu, luz e obstáculos próprios (`Place`, em `src/sim/field.rs`
 | Cinturão | o dobro de asteroides, sem planeta |
 | Cemitério | montes de destroços, com pouca luz, perto de Netuno |
 | Cometa | um núcleo de gelo de 5 km de diâmetro e a cauda atrás |
+
+## Esquadra
+
+As ordens (`src/sim/ai.rs`) valem para todas as naves da esquadra ou, com `F4`, para uma só:
+
+- `F5` a `F8`: lutar livre, atacar o alvo, cobrir a sua nave, recuar;
+- `F3`: a distância em que lutam, a normal da nave, 55% dela ou 170%;
+- `F2`: a formação em torno da sua nave. Em **coluna**, uma atrás da outra, só a primeira fica diante dos canhões. No **muro**, lado a lado, todas atiram. Na **cortina antimíssil**, elas ficam 1,5 km à frente, entre você e os mísseis. A formação aponta para o seu alvo e só vale para quem está livre ou atacando.
+
+Ordens que citam naves que não existem ou de outro lado são recusadas (`Battle::allows`).
+
+### Naves de apoio
+
+Quem voa a menos de 2,5 km de uma nave de apoio, e quase na mesma velocidade, conserta 60% mais rápido e recebe a cada 12 s um míssil, um interceptador, uma isca e um pouco de projéteis e propelente (`src/sim/train.rs`). Na campanha, uma nave de apoio na esquadra quase triplica o que a tripulação conserta entre as paradas: 35% em vez de 12%.
+
+### Civis e estações
+
+- **Petroleiro:** um tiro que atravessa um tanque costuma explodir a carga, e um tanque destruído sempre explode. Os estilhaços atingem tudo a até 1,8 km, tanto mais quanto mais perto.
+- **Nave de passageiros:** é neutra (`NEUTRAL`). Ninguém mira nela, mas os tiros não sabem disso.
+- **Estação modular:** quatro braços, cada um com paiol, radiador e duas torres.
+
+### Ogiva dirigida
+
+A Aurora só existe na operação "Uma só ogiva". Ela detona a 4 km do alvo e atinge na mesma hora tudo o que estiver em um cone de 23° à frente dela, até 9 km, amigo ou inimigo. A força cai com o quadrado da distância, e uma rocha no caminho protege quem está atrás.
 
 ## Terreno e colisões
 

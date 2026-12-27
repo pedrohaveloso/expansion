@@ -309,7 +309,7 @@ fn gear_from(model: &Section, scale: Scale, side: Vec3) -> Image {
 #[derive(Default)]
 pub struct Armory {
     pub missiles: Vec<Image>,
-    /// One for each nation.
+    /// One for each nation, and the directed warhead after them.
     pub interceptors: Vec<Image>,
     pub rails: Vec<Image>,
     pub cannons: Vec<Image>,
@@ -326,10 +326,10 @@ pub fn armory() -> Armory {
     std::thread::scope(|scope| {
         let missiles = Missile::ALL
             .map(|model| scope.spawn(move || gear(&arsenal::missile(model), Scale::Metres(metre))));
-        let interceptors = Faction::ALL.map(|nation| {
-            let model = Missile::interceptor(nation);
-            scope.spawn(move || gear(&arsenal::missile(model), Scale::Metres(metre)))
-        });
+        let models = Faction::ALL.map(Missile::interceptor);
+        let [earth, venus, saturn] = models;
+        let interceptors = [earth, venus, saturn, Missile::Aurora]
+            .map(|model| scope.spawn(move || gear(&arsenal::missile(model), Scale::Metres(metre))));
         let rails = Rail::ALL.map(|model| {
             // From the 0.4 m of the lightest to the 1.7 m of the heaviest.
             let size = 0.78 + 0.22 * ((model.spec().bore as f32 - 0.4) / 1.3).clamp(0.0, 1.0);
@@ -610,6 +610,16 @@ mod tests {
                     .into_iter()
                     .filter(|class| class.faction() == faction)
                     .filter(|class| class.is_carrier() || class.is_craft())
+                    .collect(),
+                // What goes with a fleet, and what operations are about.
+                6 => ShipClass::EVERY
+                    .into_iter()
+                    .filter(|class| class.faction() == faction)
+                    .filter(|class| {
+                        ShipClass::aides(faction).contains(class)
+                            || class.is_civilian()
+                            || class.is_fixed()
+                    })
                     .collect(),
                 line => ShipClass::tree(faction)[line].into(),
             };

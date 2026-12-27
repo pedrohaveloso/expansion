@@ -429,7 +429,7 @@ impl Battle {
         }
         let mut nearest: Option<(f64, DVec3)> = None;
         for enemy in &self.ships {
-            if enemy.team == ship.team || !(every || enemy.berth.is_some()) {
+            if !enemy.is_foe_of(ship.team) || !(every || enemy.berth.is_some()) {
                 continue;
             }
             let distance = enemy.pos.distance(ship.pos);
@@ -784,7 +784,11 @@ impl Battle {
                 });
                 return false;
             }
-            !self.torpedo_arrives(torpedo) && !self.releases(torpedo)
+            let lanced = match torpedo.seek {
+                Seek::Ship(target) if torpedo.age > IGNITION => self.lances(torpedo, target),
+                _ => false,
+            };
+            !lanced && !self.torpedo_arrives(torpedo) && !self.releases(torpedo)
         });
         // Whatever carriers released meanwhile.
         torpedoes.append(&mut self.torpedoes);
@@ -842,7 +846,7 @@ impl Battle {
             torpedo.seek = self
                 .ships
                 .iter()
-                .filter(|ship| ship.team != torpedo.team && !ship.destroyed && ship.is_present())
+                .filter(|ship| ship.is_foe_of(torpedo.team) && !ship.destroyed && ship.is_present())
                 .filter(|ship| ship.pos.distance(torpedo.pos) < 25_000.0)
                 .min_by(|a, b| {
                     let a = a.pos.distance_squared(torpedo.pos);
@@ -931,7 +935,7 @@ impl Battle {
     fn trip(&self, mine: &Torpedo, reach: f64) -> Seek {
         self.ships
             .iter()
-            .filter(|ship| ship.team != mine.team && ship.is_effective())
+            .filter(|ship| ship.is_foe_of(mine.team) && ship.is_effective())
             .map(|ship| (ship.pos.distance(mine.pos), ship.id))
             .filter(|(distance, _)| *distance < reach && mine.age > IGNITION * 3.0)
             .min_by(|a, b| a.0.total_cmp(&b.0))

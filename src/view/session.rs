@@ -6,7 +6,7 @@ use super::glyphs::Glyph;
 use super::online::{Companion, Online, spawn_companions};
 use super::portraits::close_up;
 use super::settings::spawn_form;
-use super::ui::{BAD, FOE, FRIEND, GOOD, Style, TEXT, Tone, WARN, column, row};
+use super::ui::{BAD, GOOD, Style, TEXT, Tone, WARN, column, row, side_color};
 use crate::sim::damage::Weapon;
 use crate::sim::hangar::FLIGHTS;
 use crate::sim::mission::{Fate, Tally};
@@ -384,6 +384,7 @@ pub fn ending(battle: &Battle, id: ShipId) -> String {
         Fate::ReactorExploded => format!("O reator de {name} explodiu{hand}."),
         Fate::MagazineExploded => format!("O paiol de {name} detonou{hand}."),
         Fate::Collision => format!("{name} se partiu numa colisão."),
+        Fate::CargoExploded => format!("A carga de {name} explodiu{hand}."),
         Fate::CrewLost => format!("{name} perdeu toda a tripulação{hand}."),
         Fate::Disabled => format!("{name} ficou à deriva, sem motor nem armas{hand}."),
         Fate::Withdrew => format!("{name} deixou a batalha."),
@@ -395,6 +396,7 @@ fn outcome(ship: &Ship, tally: &Tally) -> (&'static str, Color) {
         Some((Fate::ReactorExploded, _)) => ("Reator explodiu", BAD),
         Some((Fate::MagazineExploded, _)) => ("Paiol detonou", BAD),
         Some((Fate::Collision, _)) => ("Colisão", BAD),
+        Some((Fate::CargoExploded, _)) => ("Carga explodiu", BAD),
         Some((Fate::CrewLost, _)) => ("Sem tripulação", BAD),
         Some((Fate::Disabled, _)) => ("À deriva", BAD),
         Some((Fate::Withdrew, _)) => ("Recuou", WARN),
@@ -454,7 +456,7 @@ fn spawn_scoreboard(page: &mut ChildSpawnerCommands, f: &Style, battle: &Battle,
         for index in order.into_iter().take(LIMIT) {
             let (ship, tally) = (&battle.ships[index], &battle.tallies[index]);
             let (state, tint) = outcome(ship, tally);
-            let side = if ship.team == ours { FRIEND } else { FOE };
+            let side = side_color(ship, ours);
             let share = |hit: u32, fired: u32| (format!("{hit}/{fired}"), TEXT);
             let cells = [
                 (state.to_string(), tint),

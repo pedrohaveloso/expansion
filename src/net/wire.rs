@@ -2,7 +2,7 @@
 //! and also when the ships or the rules do: both sides build the battle on their own.
 
 use crate::campaign::Campaign;
-use crate::sim::ai::Order;
+use crate::sim::ai::Command;
 use crate::sim::field::Rock;
 use crate::sim::replica::{Console, Newcomer, News, Report};
 use crate::sim::spec::ShipClass;
@@ -30,7 +30,7 @@ pub enum ToHost {
     /// The hulls of this battle are ready to be drawn.
     Ready { battle: u32 },
     /// Instruction to the automatic captains of the same side.
-    Order(Order),
+    Order(Command),
     /// Back to the lobby; the ship goes to an automatic captain.
     Leave { battle: u32 },
 }

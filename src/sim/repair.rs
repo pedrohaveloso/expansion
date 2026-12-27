@@ -176,7 +176,9 @@ impl Ship {
         let workshop = 0.4 + 0.6 * self.output(ModuleKind::Engineering);
         let pressure = 0.6 + 0.4 * self.atmosphere;
         let load = (1.0 - (self.acc.length() / G - 4.0).max(0.0) * 0.25).max(0.0);
-        let craft = workshop * pressure * load * self.workshop;
+        // Hands and tools from the ship alongside.
+        let help = if self.tended > 0.0 { 1.6 } else { 1.0 };
+        let craft = workshop * pressure * load * self.workshop * help;
         let mut effort = vec![0.0f64; self.modules.len()];
         for member in &self.crew {
             if let Some(job) = member.job

@@ -3,9 +3,11 @@
 
 use crate::lineage::parents;
 use crate::sim::math::Rng;
+use crate::sim::mission::{Objective, Reinforcement};
 use crate::sim::spec::{Branch, Faction, RANKS, ShipClass};
 use crate::sim::stores::Loadout;
 use crate::sim::{Battle, ShipId, Verdict};
+use bevy::math::DVec3;
 use serde::{Deserialize, Serialize};
 
 pub const FILE: &str = "career.json";
@@ -197,8 +199,65 @@ pub fn lineup(player: ShipClass, guests: &[ShipClass], seed: u64) -> [Vec<ShipCl
     ours.extend(guests);
     let missing = size - ours.len();
     ours.extend(team(home, missing, &mut rng));
-    let theirs = team(rival, size, &mut rng);
+    let mut theirs = team(rival, size, &mut rng);
+    // Now and then both sides bring what goes with a fleet, always the same kind.
+    let fits = |kind: &usize| ShipClass::aides(home)[*kind].rank().abs_diff(rank) <= 1;
+    let kinds: Vec<usize> = (0..2).filter(fits).collect();
+    if missing > 0 && !kinds.is_empty() && rng.chance(0.35) {
+        let kind = kinds[rng.index(kinds.len())];
+        for (side, nation) in [(&mut ours, home), (&mut theirs, rival)] {
+            if let Some(last) = side.last_mut() {
+                *last = ShipClass::aides(nation)[kind];
+            }
+        }
+    }
     [ours, theirs]
+}
+
+/// Gives an even battle something to fight for besides the other team. The same seed always
+/// gives the same one, and half of the battles stay as they are.
+pub fn assign(battle: &mut Battle, player: ShipClass, seed: u64) {
+    let mut rng = Rng::new(seed ^ 0x51ED_270B);
+    let rival = (battle.ships.iter())
+        .find(|ship| ship.team == 1)
+        .map_or(player.faction(), |ship| ship.spec.faction);
+    let skill = skill(player);
+    match rng.index(6) {
+        // Two freighters cross behind our line.
+        3 => {
+            let mut wards = Vec::new();
+            for slot in 0..2 {
+                let pos = DVec3::new(-2_400.0 - 700.0 * f64::from(slot), -500.0, 8_600.0);
+                wards.push(battle.ship_out(ShipClass::Hauler, 0, pos, DVec3::X));
+            }
+            battle.objective = Objective::Protect {
+                wards,
+                until: 170.0,
+            };
+        }
+        // One of theirs runs for it while the others hold us.
+        4 => {
+            let way = DVec3::new(0.35, 0.05, -1.0).normalize();
+            let pos = DVec3::new(-600.0, 200.0, -4_200.0);
+            let prey = battle.ship_out(ShipClass::Hauler, 1, pos, way);
+            battle.objective = Objective::Destroy(prey);
+        }
+        // More of them come, and so does the end of the watch.
+        5 => {
+            battle.objective = Objective::Survive { until: 210.0 };
+            battle.director.skill = skill;
+            let rank = player.rank().saturating_sub(1).max(1);
+            let line = ShipClass::tree(rival)[rng.index(5)][rank - 1];
+            for at in [70.0, 130.0] {
+                battle.director.reinforcements.push(Reinforcement {
+                    at,
+                    team: 1,
+                    classes: vec![line],
+                });
+            }
+        }
+        _ => {}
+    }
 }
 
 /// How good the automatic captains are at this rank.
@@ -230,6 +289,26 @@ mod tests {
     }
 
     #[test]
+    fn half_of_the_battles_ask_for_something_else() {
+        let mut plain = 0;
+        for seed in 0..60 {
+            let build = || {
+                let sides = lineup(ShipClass::Adriatic, &[], seed);
+                let sides: Vec<&[ShipClass]> = sides.iter().map(Vec::as_slice).collect();
+                let mut battle = Battle::skirmish(seed, &sides, 15_000.0, 0.5);
+                assign(&mut battle, ShipClass::Adriatic, seed);
+                battle
+            };
+            let battle = build();
+            assert_eq!(battle.objective, build().objective, "seed {seed}");
+            assert_eq!(battle.verdict(), Verdict::Ongoing);
+            assert_eq!(battle.ships[0].spec.class, ShipClass::Adriatic);
+            plain += usize::from(battle.objective == Objective::Annihilate);
+        }
+        assert!((18..=42).contains(&plain), "{plain} of 60");
+    }
+
+    #[test]
     fn every_ship_can_be_reached() {
         let mut career = Career::default();
         for faction in Faction::ALL {
@@ -240,7 +319,7 @@ mod tests {
             for class in places.into_iter().map(|place| place.class) {
                 assert!(career.owns(class) || career.develop(class), "{class:?}");
             }
-            assert_eq!(career.owned_of(faction), 42);
+            assert_eq!(career.owned_of(faction), ShipClass::of(faction).count());
         }
     }
 

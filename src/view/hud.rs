@@ -11,7 +11,7 @@ use super::online::Online;
 use super::portraits::close_up;
 use super::ui::{
     BAD, DIM, FOE, FRIEND, GOOD, INK, PLATE, RIM, SIDE, SIDE_INNER, SIDE_PAD, Style, TEXT, TRACK,
-    WARN, column, distance, photo, row, set_text, speed,
+    WARN, column, distance, photo, row, set_text, side_color, speed,
 };
 use crate::sim::ai::Order;
 use crate::sim::arms::Special;
@@ -192,6 +192,14 @@ struct OrderInk(usize);
 
 #[derive(Component)]
 struct OrderBar;
+
+/// What is in force and changes with a key of its own.
+#[derive(Component)]
+enum OrderWord {
+    To,
+    Stance,
+    Shape,
+}
 
 /// One line of the log.
 #[derive(Component)]
@@ -455,26 +463,50 @@ fn spawn_orders(top: &mut ChildSpawnerCommands, f: &Style) {
         OrderBar,
         Node {
             display: Display::None,
-            ..row(2.0)
+            align_items: AlignItems::Center,
+            ..column(2.0)
         },
     ))
-    .with_children(|bar| {
-        for (index, (key, glyph, name)) in ORDERS.into_iter().enumerate() {
-            bar.spawn((
-                OrderPlate(index),
-                Node {
-                    height: px(30),
-                    padding: UiRect::horizontal(px(10)),
-                    ..row(7.0)
-                },
-                BackgroundColor(PLATE),
-                children![
-                    (f.bold(key, 18.0, DIM), OrderInk(index)),
-                    f.glyph(glyph, 16.0, DIM),
-                    (f.bold(name, 18.0, TEXT), OrderInk(index))
-                ],
-            ));
-        }
+    .with_children(|lines| {
+        lines.spawn(row(2.0)).with_children(|bar| {
+            for (index, (key, glyph, name)) in ORDERS.into_iter().enumerate() {
+                bar.spawn((
+                    OrderPlate(index),
+                    Node {
+                        height: px(30),
+                        padding: UiRect::horizontal(px(10)),
+                        ..row(7.0)
+                    },
+                    BackgroundColor(PLATE),
+                    children![
+                        (f.bold(key, 18.0, DIM), OrderInk(index)),
+                        f.glyph(glyph, 16.0, DIM),
+                        (f.bold(name, 18.0, TEXT), OrderInk(index))
+                    ],
+                ));
+            }
+        });
+        lines.spawn(row(2.0)).with_children(|bar| {
+            for (key, glyph, word) in [
+                ("F4", Glyph::Online, OrderWord::To),
+                ("F3", Glyph::Range, OrderWord::Stance),
+                ("F2", Glyph::Follow, OrderWord::Shape),
+            ] {
+                bar.spawn((
+                    Node {
+                        height: px(28),
+                        padding: UiRect::horizontal(px(10)),
+                        ..row(7.0)
+                    },
+                    BackgroundColor(PLATE),
+                    children![
+                        f.bold(key, 18.0, DIM),
+                        f.glyph(glyph, 16.0, DIM),
+                        (f.text("", 18.0, TEXT), word)
+                    ],
+                ));
+            }
+        });
     });
 }
 
@@ -1310,6 +1342,8 @@ const EVERY_KEY: [(&str, &[(&str, &str)]); 4] = [
         &[
             ("M", "mapa"),
             ("F5 a F8", "ordens à esquadra"),
+            ("F2 F3", "formação e distância da esquadra"),
+            ("F4", "ordem para todas ou para uma nave"),
             ("5", "esquadrilha Alfa ou Bravo"),
             ("6", "um caça de cada vez"),
             ("Clique", "com 5 ou 6: atacar ou proteger quem está na mira"),
@@ -1520,7 +1554,10 @@ fn mark(game: &Game, event: &Event) -> Glyph {
         Event::RailFired { .. } => Glyph::Railgun,
         Event::SpecialFired { .. } => Glyph::Special,
         Event::CraftLaunched { .. } | Event::CraftLanded { .. } => Glyph::Craft,
-        Event::FireStarted { .. } | Event::Detonation { .. } | Event::Impact { .. } => Glyph::Fire,
+        Event::FireStarted { .. }
+        | Event::Detonation { .. }
+        | Event::Lance { .. }
+        | Event::Impact { .. } => Glyph::Fire,
     }
 }
 
@@ -1584,7 +1621,7 @@ fn objective(battle: &Battle, me: &Ship) -> String {
             let foes = battle
                 .ships
                 .iter()
-                .filter(|ship| ship.team != me.team && ship.holds_field())
+                .filter(|ship| ship.is_foe_of(me.team) && ship.holds_field())
                 .count();
             match foes {
                 0 => String::new(),
@@ -1618,6 +1655,10 @@ fn objective(battle: &Battle, me: &Ship) -> String {
             )
         }
         Objective::Practice => String::new(),
+        Objective::Spare(bystander) => format!(
+            "Vença sem acertar a nave de passageiros {}",
+            battle.ship(*bystander).name
+        ),
         Objective::Escape => format!(
             "Fuja: {} de {} do inimigo mais próximo",
             distance(battle.pursuit(me.id).min(ESCAPE_RANGE)),
@@ -1638,6 +1679,7 @@ fn update_orders(
     mut bar: Single<&mut Node, With<OrderBar>>,
     mut plates: Query<(&OrderPlate, &mut BackgroundColor)>,
     mut inks: Query<(&OrderInk, &mut TextColor)>,
+    mut words: Query<(&OrderWord, &mut Text)>,
 ) {
     let me = game.me();
     let led = !game.is_out()
@@ -1651,12 +1693,23 @@ fn update_orders(
     if bar.display != display {
         bar.display = display;
     }
-    let standing = match helm.order {
+    let told = helm.wing.standing();
+    let standing = match told.order {
         Order::Free | Order::Transit(_) => 0,
         Order::Focus(_) => 1,
         Order::Cover(_) => 2,
         Order::Withdraw => 3,
     };
+    for (which, mut text) in &mut words {
+        let content = match which {
+            OrderWord::To => helm.wing.to.map_or("toda a esquadra".into(), |id| {
+                game.battle.ship(id).name.clone()
+            }),
+            OrderWord::Stance => told.stance.name().into(),
+            OrderWord::Shape => told.shape.name().into(),
+        };
+        set_text(&mut text, content);
+    }
     for (plate, mut fill) in &mut plates {
         fill.set_if_neq(BackgroundColor(if plate.0 == standing {
             TEXT
@@ -1785,6 +1838,7 @@ fn describe(game: &Game, event: &Event, mine: bool) -> Option<(String, Color)> {
                 Loss::Magazine => "paiol detonou",
                 Loss::Reactor => "reator explodiu",
                 Loss::Collision => "colisão",
+                Loss::Cargo => "carga explodiu",
             };
             (format!("{name} destruída: {reason}"), TEXT)
         }
@@ -1804,7 +1858,10 @@ fn describe(game: &Game, event: &Event, mine: bool) -> Option<(String, Color)> {
                 Fate::Disabled => format!("{name} à deriva"),
                 Fate::Withdrew => format!("{name} escapou"),
                 // The explosion already has its own line.
-                Fate::ReactorExploded | Fate::MagazineExploded | Fate::Collision => return None,
+                Fate::ReactorExploded
+                | Fate::MagazineExploded
+                | Fate::CargoExploded
+                | Fate::Collision => return None,
             };
             (text, TEXT)
         }
@@ -1818,6 +1875,7 @@ fn describe(game: &Game, event: &Event, mine: bool) -> Option<(String, Color)> {
             (text.into(), if ours { GOOD } else { WARN })
         }
         Event::Wave { number } => (format!("Onda {number}"), WARN),
+        Event::Lance { .. } => ("Ogiva dirigida detonada".into(), WARN),
         Event::ModuleRepaired { .. }
         | Event::CrewHurt { .. }
         | Event::HelmRelieved { .. }
@@ -2252,7 +2310,7 @@ fn place_markers(
             }
             Marker::Ship(slot) => others.get(slot).map(|ship| {
                 let range = ship.pos.distance(eye);
-                let base = if ship.team == me.team { FRIEND } else { FOE };
+                let base = side_color(ship, me.team);
                 let selected = game.target == Some(ship.id);
                 // A swarm would bury the screen in names.
                 let small = ship.berth.is_some();

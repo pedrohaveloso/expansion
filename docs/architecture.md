@@ -29,6 +29,7 @@ src/
     packing.rs   números curtos para a rede
     sense.rs     o que cada lado sabe das naves dos outros, e interferência
     share.rs     divide entre núcleos as perguntas de uma batalha grande
+    train.rs     naves de apoio, petroleiros e a ogiva dirigida
     trial.rs     tiros de ensaio contra uma nave fora de batalha
     hangar.rs    esquadrilhas: ordens, lançamento, pouso e recarga
     special.rs   lasers, obuseiros, foguetes e minas
@@ -83,6 +84,7 @@ src/
     hulls/kit.rs    ferramentas de modelagem com o estilo de cada nação
     hulls/arsenal.rs  um modelo para cada arma e projétil
     hulls/decks.rs  porta-naves e caças
+    hulls/train.rs  guerra eletrônica, apoio, civis e a estação
     hulls/trim.rs   placas, radiadores e baia que a oficina prende em qualquer casco
     hulls/mooring.rs  suportes que prendem peças soltas ao casco
     hulls/earth.rs, venus.rs, saturn.rs  um modelo por classe
@@ -174,13 +176,13 @@ Cinco conjuntos ficam prontos em `assets/` porque demorariam para ser feitos na 
 
 ## Nova classe de nave
 
-1. Acrescente a classe a uma linha de `fleet!`, em `spec.rs`. Nação, linha e posto vêm da posição. Cada linha tem oito.
+1. Acrescente a classe a uma linha de `fleet!`, em `spec.rs`. Nação, linha e posto vêm da posição. Cada linha tem oito; porta-naves e naves de guerra eletrônica e apoio têm listas à parte.
 2. Desenhe o interior em `sim/yards/`, com `Layout`. `launch` calcula tripulação, motor e tamanho; `guns`, `missiles` e `engines` ajustam o resto. Ligue a função em `drawing`.
 3. Modele o casco em `view/hulls/`, com `Kit`, e ligue a função em `assemble`. Comece pelo que a nave faz: cada uma tem uma silhueta própria.
 4. Dê a ela um lugar no tabuleiro, em `lineage.rs`, e uma lista de munição, em `options`, de `stores.rs`.
 5. Refaça os suportes com `pack_moorings`, compile de novo e refaça os cartões com `pack_portraits`.
 6. Rode os testes. Eles conferem se cada arma atira sem atravessar o próprio casco, se nada flutua e se o modelo coincide com o volume atingível.
-7. Olhe a nave: `GALLERY=earth:3 cargo test --lib gallery -- --ignored` desenha a linha inteira em `target/gallery`, sem abrir o jogo. A linha 5 mostra os porta-naves e os caças.
+7. Olhe a nave: `GALLERY=earth:3 cargo test --lib gallery -- --ignored` desenha a linha inteira em `target/gallery`, sem abrir o jogo. A linha 5 mostra os porta-naves e os caças, e a 6, as naves de guerra eletrônica, de apoio, as civis e as estações.
 8. Rode o relatório de balanceamento e aumente `PROTOCOL`.
 
 ## Nova arma
@@ -249,7 +251,7 @@ cargo run -- --demo --mode 2 --rate 4 --shot /caminho/b.png 8 --burst 6
 | Opção | Efeito |
 | --- | --- |
 | `--demo` | o computador pilota todas as naves |
-| `--mode` | 0 personalizada, 1 a 8 operações, 20 sobrevivência, 21 carreira, 22 campo de tiro, 30 a 34 lições |
+| `--mode` | 0 personalizada, 1 a 12 operações, 20 sobrevivência, 21 carreira, 22 campo de tiro, 30 a 34 lições |
 | `--place` | posição em `Place::ALL` |
 | `--ship` | posição em `ShipClass::ALL` |
 | `--fit` | peças da nave de `--ship`, um dígito por linha da oficina: railgun, canhão, arma especial, casco, radiador e baia. `000111` são placas extras, painéis blindados e tanque de calor |

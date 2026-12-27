@@ -107,8 +107,55 @@ pub fn missile(model: Missile) -> Section {
         | Missile::Picareta => saturn(&mut s, model, &paint),
         Missile::Ourico | Missile::Caravela | Missile::Abrolho => mine(&mut s, model, &paint),
         Missile::Terral | Missile::Caninana | Missile::Tacha => dart(&mut s, model, &paint),
+        Missile::Aurora => lance(&mut s, &paint),
     }
     s
+}
+
+/// The directed warhead: a fat drum with a dark plate at the front, where everything goes.
+fn lance(s: &mut Section, paint: &Colors) {
+    let warning = [0.72, 0.52, 0.02];
+    let skin = [
+        (-3.4, 0.0),
+        (-3.4, 0.86),
+        (-3.1, 0.98),
+        (-1.0, 0.98),
+        (-0.7, 0.62),
+        (0.4, 0.62),
+        (0.7, 0.86),
+        (3.0, 0.86),
+        (3.2, 0.7),
+    ];
+    s.hull.lathe(&skin, 24, |at| match at {
+        0 => [0.03; 3],
+        1 | 4 => paint.metal,
+        2 => paint.main,
+        3 | 5 => warning,
+        _ => scaled(paint.main, 0.8),
+    });
+    // Three dark marks on yellow, the same everywhere.
+    for blade in 0..6 {
+        let out = Quat::from_rotation_z((blade as f32 + 0.5) / 6.0 * TAU) * Vec3::X;
+        s.machinery.pipe(
+            out * 0.70 + Vec3::Z * -0.6,
+            out * 0.70 + Vec3::Z * 0.6,
+            0.07,
+            8,
+            paint.dark,
+        );
+        if blade % 2 == 0 {
+            s.machinery
+                .block(out * 1.0 - Vec3::Z * 2.0, Vec3::splat(0.16), 0.04, warning);
+        }
+    }
+    let shape = Fins {
+        count: 4,
+        root: [1.6, 3.0],
+        tip: [2.2, 3.0],
+        span: [0.86, 1.5],
+    };
+    fins(s, &shape, paint.metal);
+    bell(s, 3.1, 0.4, 0.62, paint);
 }
 
 /// Interceptors: mostly engine, with side jets to turn at once and a collar of steel instead of
@@ -787,6 +834,28 @@ fn dress(s: &mut Section, class: ShipClass) {
                     paint.dark,
                 );
             }
+        }
+        // Whoever listens wears antennas even on the guns.
+        Branch::Watch => {
+            for (index, side) in [1.0f32, -1.0, 0.45].into_iter().enumerate() {
+                let foot = v(side * 0.85, 0.9, 0.75);
+                let tall = 1.1 + 0.35 * index as f32;
+                s.machinery
+                    .pipe(foot, foot + v(0.0, tall, 0.25), 0.035, 6, paint.metal);
+            }
+            s.hull
+                .block(v(0.0, 1.42, 0.45), v(0.8 * size, 0.08, 0.35), 0.03, tone);
+        }
+        // Tenders bolt a lamp and a rail on them.
+        Branch::Support => {
+            s.machinery
+                .pipe(v(-0.9, 1.5, 0.9), v(0.9, 1.5, 0.9), 0.05, 8, tone);
+            s.glow.block(
+                v(0.0, 1.62, 0.9),
+                v(0.16, 0.08, 0.06),
+                0.02,
+                super::LAMP_WARM,
+            );
         }
     }
 }

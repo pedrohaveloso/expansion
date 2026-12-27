@@ -236,6 +236,10 @@ pub struct Hole {
     pub depth: f64,
 }
 
+/// Side of whoever has nothing to do with the battle. Nobody aims at it, but shots do not
+/// know that.
+pub const NEUTRAL: u8 = 3;
+
 /// Holes remembered on each hull; the oldest ones are forgotten.
 const MOST_HOLES: usize = 72;
 /// Share of the mass of a laden ship that is propellant.
@@ -425,6 +429,9 @@ pub struct Ship {
     pub drill: f64,
     /// Multiplier on repair work.
     pub workshop: f64,
+    /// Seconds a tender beside it still counts as helping, and until it hands over more.
+    pub tended: f64,
+    pub handover: f64,
     /// Set by whatever destroyed the ship.
     pub lost_to: Option<Loss>,
     helm_vacant: f64,
@@ -536,6 +543,8 @@ impl Ship {
             } else {
                 1.0
             },
+            tended: 0.0,
+            handover: 0.0,
             lost_to: None,
             helm_vacant: 0.0,
             spec,
@@ -570,6 +579,11 @@ impl Ship {
     /// Kind of slug the next shot uses.
     pub fn slug(&self) -> Slug {
         self.slugs.next(self.controls.slug).unwrap_or_default()
+    }
+
+    /// Whether the side `team` fights this ship.
+    pub fn is_foe_of(&self, team: u8) -> bool {
+        self.team != team && self.team != NEUTRAL && team != NEUTRAL
     }
 
     /// Out in space, and not inside a hangar or gone.
@@ -762,6 +776,7 @@ impl Ship {
                 Loss::Reactor => Fate::ReactorExploded,
                 Loss::Magazine => Fate::MagazineExploded,
                 Loss::Collision => Fate::Collision,
+                Loss::Cargo => Fate::CargoExploded,
             }
         } else if self.alive_crew() == 0 {
             Fate::CrewLost
@@ -794,6 +809,27 @@ impl Ship {
     }
 
     /// Restocks a share of every consumable and patches what can still be patched.
+    /// One load from a tender: a few of everything that is missing.
+    pub(super) fn take_load(&mut self) {
+        let share =
+            |full: u32, part: f64| (f64::from(full) * part).max(1.0) / f64::from(full.max(1));
+        let slugs = share(self.loadout.slugs.total(), 0.06);
+        self.slugs.top_up(&self.loadout.slugs, slugs);
+        // Missiles one at a time: they are heavy, and nobody wants to drop one.
+        let full = &self.loadout.missiles.lots;
+        let room = self.torpedoes.total() < self.loadout.missiles.total();
+        let mut short = self.torpedoes.lots.iter_mut().zip(full).filter(|_| room);
+        if let Some(((_, count), _)) = short.find(|((_, have), (_, most))| have < most) {
+            *count += 1;
+        }
+        self.interceptors = (self.interceptors + 1).min(self.loadout.interceptors);
+        self.decoys = (self.decoys + 1).min(self.spec.decoys);
+        for pdc in &mut self.pdcs {
+            pdc.ammo = (pdc.ammo + self.spec.pdc_rounds / 20).min(self.spec.pdc_rounds);
+        }
+        self.delta_v = (self.delta_v + self.spec.delta_v * 0.03).min(self.spec.delta_v);
+    }
+
     pub fn resupply(&mut self, share: f64) {
         if self.destroyed {
             return;
@@ -830,6 +866,14 @@ impl Ship {
             return;
         }
         self.safety = (self.safety - dt).max(0.0);
+        if super::train::is_volatile(self.spec.class)
+            && self
+                .spec
+                .modules_of(ModuleKind::Tank)
+                .any(|tank| self.modules[tank].integrity <= 0.0)
+        {
+            self.blow_up(Loss::Cargo, events);
+        }
         self.step_core(dt, rng, events);
         self.step_crew(dt, rng, events);
         self.step_attitude(dt);

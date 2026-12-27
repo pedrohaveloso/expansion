@@ -95,6 +95,7 @@ impl Plan {
                 let skill = crate::career::skill(setup.player);
                 let mut battle = Battle::skirmish(seed, &sides, 15_000.0, skill);
                 battle.place = setup.place;
+                crate::career::assign(&mut battle, setup.player, seed);
                 battle.scatter_rocks(14, 11_800.0);
                 (battle, (1..=guests.len()).map(ShipId).collect())
             }
@@ -674,7 +675,7 @@ fn nearest_enemy(game: &Game) -> Option<ShipId> {
     game.battle
         .ships
         .iter()
-        .filter(|ship| ship.team != me.team && ship.is_effective())
+        .filter(|ship| ship.is_foe_of(me.team) && ship.is_effective())
         .min_by(|a, b| {
             let distance = |ship: &Ship| ship.pos.distance_squared(me.pos);
             let small = a.berth.is_some().cmp(&b.berth.is_some());

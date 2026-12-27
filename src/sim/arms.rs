@@ -36,6 +36,8 @@ pub enum Missile {
     Terral,
     Caninana,
     Tacha,
+    /// A nuclear charge that throws nearly everything it has in one direction.
+    Aurora,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -73,6 +75,9 @@ pub struct MissileSpec {
     pub bulk: f64,
     /// Distance at which it wakes up, for the ones that lie in wait, metres.
     pub ambush: f64,
+    /// Distance at which it goes off without touching anything, metres; 0 for the ones that
+    /// have to arrive.
+    pub standoff: f64,
 }
 
 const fn missile(name: &'static str, faction: Faction, role: &'static str) -> MissileSpec {
@@ -95,6 +100,7 @@ const fn missile(name: &'static str, faction: Faction, role: &'static str) -> Mi
         splits: None,
         bulk: 1.5,
         ambush: 0.0,
+        standoff: 0.0,
     }
 }
 
@@ -135,7 +141,7 @@ const fn mine(name: &'static str, faction: Faction, role: &'static str) -> Missi
     }
 }
 
-static MISSILES: [MissileSpec; 24] = [
+static MISSILES: [MissileSpec; 25] = [
     MissileSpec {
         acceleration: 24.0 * G,
         closing: 1700.0,
@@ -400,6 +406,24 @@ static MISSILES: [MissileSpec; 24] = [
         closing: 2_200.0,
         fuse: 70.0,
         ..interceptor("Tacha", Faction::Saturn, "Sai sozinha e estoura largo")
+    },
+    MissileSpec {
+        acceleration: 18.0 * G,
+        closing: 2_000.0,
+        delta_v: 16_000.0,
+        life: 60.0,
+        hardness: 30.0,
+        penetration: 420.0,
+        fragments: 0,
+        fuse: 0.0,
+        wits: 1.0,
+        standoff: 4_000.0,
+        bulk: 6.0,
+        ..missile(
+            "Aurora",
+            Faction::Earth,
+            "Queima tudo em um cone, a 4 km do alvo",
+        )
     },
 ];
 

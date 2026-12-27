@@ -220,7 +220,7 @@ pub const LESSONS: [Lesson; 5] = [
             },
             Step {
                 text: "Escolha um alvo com T e aperte F6 para a esquadra inteira atacá-lo.",
-                done: |a| matches!(a.helm.order, Order::Focus(_)),
+                done: |a| matches!(a.helm.wing.standing().order, Order::Focus(_)),
             },
             Step {
                 text: "Aperte Q para voltar o tempo e tire uma nave inimiga de ação.",
@@ -234,7 +234,7 @@ pub const LESSONS: [Lesson; 5] = [
             },
             Step {
                 text: "Aperte F7 para a esquadra cobrir sua nave. F5 devolve a liberdade a ela.",
-                done: |a| matches!(a.helm.order, Order::Cover(_)),
+                done: |a| matches!(a.helm.wing.standing().order, Order::Cover(_)),
             },
         ],
     },

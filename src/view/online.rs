@@ -17,7 +17,7 @@ use crate::net::wire::{
     Bulletin, Input, Lobby, MAX_PLAYERS, PROTOCOL, Player, Start, ToGuest, ToHost, clean_name,
     decode, encode,
 };
-use crate::sim::ai::{Order, Pilot};
+use crate::sim::ai::{Command, Pilot};
 use crate::sim::field::Rock;
 use crate::sim::replica::Newcomer;
 use crate::sim::scenario::OPERATIONS;
@@ -170,9 +170,9 @@ impl Online {
         std::mem::take(&mut self.events)
     }
 
-    pub fn order(&self, order: Order) {
+    pub fn order(&self, command: Command) {
         if let Role::Guest(visit) = &self.role {
-            say(&visit.link, HOST, Lane::Steady, &ToHost::Order(order));
+            say(&visit.link, HOST, Lane::Steady, &ToHost::Order(command));
         }
     }
 

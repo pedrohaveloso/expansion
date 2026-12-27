@@ -317,10 +317,11 @@ impl ShipRecord {
         self.rounds.fill(ship.pdc_rounds);
     }
 
-    /// What a crew can do between stops with tools and spare parts.
-    fn patch_up(&mut self) {
+    /// What a crew can do between stops with tools and spare parts. A tender in the squadron does far more than a crew alone.
+    fn patch_up(&mut self, tended: bool) {
+        let mended = if tended { 0.35 } else { 0.12 };
         for integrity in &mut self.modules {
-            *integrity = (*integrity + if *integrity > 0.0 { 0.12 } else { 0.0 }).min(1.0);
+            *integrity = (*integrity + if *integrity > 0.0 { mended } else { 0.0 }).min(1.0);
         }
         // Reloaded casings and salvaged warheads, so nobody is ever left without a shot.
         let ship = self.spec();
@@ -508,8 +509,8 @@ pub const SIGNALS: [Signal; 6] = [
                 label: "Aceitar",
                 outcome: |c, _| {
                     for ship in &mut c.squadron {
-                        ship.patch_up();
-                        ship.patch_up();
+                        ship.patch_up(false);
+                        ship.patch_up(false);
                     }
                     c.pursuit += 1;
                     "A oficina deles é boa. A perseguição ganhou terreno.".into()
@@ -749,8 +750,10 @@ impl Campaign {
         self.at = Some(node);
         self.news.clear();
         self.pursuit += 1;
+        let tended = (self.squadron.iter())
+            .any(|ship| ship.class.branch() == crate::sim::spec::Branch::Support);
         for ship in &mut self.squadron {
-            ship.patch_up();
+            ship.patch_up(tended);
         }
         self.phase = Phase::Docked;
         let mut rng = self.dice();

@@ -455,6 +455,7 @@ fn build_shipyard(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, setu
         .into_iter()
         .chain(mines)
         .chain(interceptors)
+        .chain([Missile::Aurora])
         .map(arsenal::missile)
         .collect();
     let missiles = stock(&models);

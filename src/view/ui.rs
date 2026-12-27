@@ -8,6 +8,7 @@ use super::world::{Palette, faction_index};
 use crate::sim::arms::{Belt, Cannon, Missile, Rail, Slug, Special};
 use crate::sim::field::Place;
 use crate::sim::fit::{Bay, Cooling, Plating};
+use crate::sim::ship::Ship;
 use crate::sim::spec::{Faction, ShipClass, spec};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
@@ -209,7 +210,12 @@ impl Style {
     }
 
     pub fn missile(&self, model: Missile, width: f32) -> (ImageNode, Node) {
-        photo(self.missiles[model as usize].clone(), width, width * 0.3)
+        let image = if model == Missile::Aurora {
+            self.interceptors.last()
+        } else {
+            self.missiles.get(model as usize)
+        };
+        photo(image.cloned().unwrap_or_default(), width, width * 0.3)
     }
 
     pub fn interceptor(&self, nation: Faction, width: f32) -> (ImageNode, Node) {
@@ -327,6 +333,17 @@ pub const SIDE_INNER: f32 = SIDE - 2.0 * SIDE_PAD;
 pub const RIM: f32 = 20.0;
 
 /// Picture of a given size.
+/// Colour of a ship on every map and marker, seen by the side `mine`.
+pub fn side_color(ship: &Ship, mine: u8) -> Color {
+    if ship.team == mine {
+        FRIEND
+    } else if ship.is_foe_of(mine) {
+        FOE
+    } else {
+        TEXT
+    }
+}
+
 pub fn photo(image: Handle<Image>, width: f32, height: f32) -> (ImageNode, Node) {
     (
         ImageNode::new(image),

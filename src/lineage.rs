@@ -67,7 +67,7 @@ const EARTH_ERAS: [Era; 5] = [
     era("Esquadra do oceano", 2350, 2368, 8),
 ];
 
-static EARTH: [Place; 42] = [
+static EARTH: [Place; 44] = [
     at(
         C::Gibraltar,
         3,
@@ -404,6 +404,22 @@ static EARTH: [Place; 42] = [
         2365,
         "Desde que as catapultas dela entraram em serviço, as batalhas começam mais longe.",
     ),
+    at(
+        C::Hudson,
+        5,
+        3,
+        &[C::Dardanelles],
+        2316,
+        "Era a doca flutuante que montava as Dardanelos. Ganhou motor e foi atrás delas.",
+    ),
+    at(
+        C::Tyrrhenian,
+        5,
+        5,
+        &[C::Drake],
+        2333,
+        "O estaleiro tirou o canhão de uma Drake e gastou a energia dele em ruído.",
+    ),
 ];
 
 /// The Directorate thinks in schools: a pilot's ship, a sniper's ship, a ship nobody sees.
@@ -415,7 +431,7 @@ const VENUS_ERAS: [Era; 5] = [
     era("Capitânias", 2352, 2368, 9),
 ];
 
-static VENUS: [Place; 42] = [
+static VENUS: [Place; 44] = [
     at(
         C::Artemis,
         3,
@@ -752,6 +768,22 @@ static VENUS: [Place; 42] = [
         2366,
         "As oito portas do anel ficam viradas para o inimigo, e as Harpias já saem no rumo.",
     ),
+    at(
+        C::Hestia,
+        5,
+        3,
+        &[C::Thetis],
+        2315,
+        "O Comitê encomendou quarenta Tétis e só depois pensou em quem iria consertá-las.",
+    ),
+    at(
+        C::Metis,
+        5,
+        6,
+        &[C::Diana],
+        2335,
+        "As barbatanas que escondiam a tripulação da Diana viraram uma antena que esconde a esquadra.",
+    ),
 ];
 
 /// The Free Front never planned anything: every ship was something else first.
@@ -763,7 +795,7 @@ const SATURN_ERAS: [Era; 5] = [
     era("Últimas trincheiras", 2349, 2368, 8),
 ];
 
-static SATURN: [Place; 42] = [
+static SATURN: [Place; 44] = [
     at(
         C::Pandora,
         3,
@@ -1040,7 +1072,7 @@ static SATURN: [Place; 42] = [
         C::Farbauti,
         1,
         7,
-        &[C::Iapetus, C::Helene],
+        &[C::Iapetus, C::Tarqeq],
         2347,
         "Os galpões deste trem de minério se abrem de lado para soltar os Carrapatos.",
     ),
@@ -1099,6 +1131,22 @@ static SATURN: [Place; 42] = [
         &[C::Farbauti, C::Janus],
         2364,
         "Doze Carrapatos saem cantando o mesmo hino pela proa aberta deste tambor.",
+    ),
+    at(
+        C::Suttung,
+        5,
+        3,
+        &[C::Hati],
+        2314,
+        "Levava cerveja para as minas em três tonéis. Dois agora têm munição, e ninguém fala do terceiro.",
+    ),
+    at(
+        C::Tarqeq,
+        1,
+        5,
+        &[C::Helene],
+        2330,
+        "Era o radiotelescópio de Encélado. A Frente o soltou do chão e virou a antena para o inimigo.",
     ),
 ];
 

@@ -480,7 +480,7 @@ fn play_events(
             Event::Detonation { pos, .. } if pos.distance(place) < 400.0 => {
                 blast = blast.max(0.6);
             }
-            Event::ShipDestroyed { .. } => blast = 1.0,
+            Event::ShipDestroyed { .. } | Event::Lance { .. } => blast = 1.0,
             Event::Collision { speed, .. } => {
                 blow = blow.max((*speed as f32 / 60.0).clamp(0.3, 1.0));
             }

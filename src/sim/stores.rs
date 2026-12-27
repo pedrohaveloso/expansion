@@ -411,6 +411,15 @@ pub fn options(class: ShipClass) -> Options {
         C::Beetle => (&[Marreta], &[D], Mixed),
         C::Hauler => (&[Rebite], &[D], Mixed),
         C::Depot => (&[Arpao, Broca, Marreta], &[D, F], Prox),
+        // The fleet train: enough to defend itself while others fight.
+        C::Tyrrhenian => (&[Zonda, Minuano], &[D, F], Prox),
+        C::Hudson => (&[Minuano, Brisa], &[D, F], Prox),
+        C::Metis => (&[Serpe, Urutu], &[D, L], Prox),
+        C::Hestia => (&[Urutu, Naja], &[D, F], Prox),
+        C::Tarqeq => (&[Arpao, Cascalho], &[D, F], Prox),
+        C::Suttung => (&[Rebite, Arpao], &[D, F], Prox),
+        C::Tanker | C::Liner => (&[Rebite], &[D], Mixed),
+        C::Station => (&[Marreta, Broca, Arpao], &[D, F], Prox),
     };
     Options {
         missiles,

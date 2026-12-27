@@ -97,7 +97,12 @@ impl Battle {
 
     /// What a side knows about a ship.
     pub fn track(&self, side: u8, ship: ShipId) -> Track {
-        if self.bare || self.ships.get(ship.0).is_none_or(|ship| ship.team == side) {
+        if self.bare
+            || self
+                .ships
+                .get(ship.0)
+                .is_none_or(|ship| !ship.is_foe_of(side))
+        {
             return Track::CLEAR;
         }
         let tracks = self.tracks.get(ship.0);

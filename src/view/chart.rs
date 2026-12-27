@@ -3,7 +3,7 @@
 
 use super::camera::{Assist, Helm, MainCamera, Trigger, send_flight};
 use super::game::{Game, Hold, Screen, step_battle};
-use super::ui::{DIM, FOE, FRIEND, GOOD, WARN};
+use super::ui::{DIM, FRIEND, GOOD, WARN, side_color};
 use super::world::BEACON_LAYER;
 use crate::sim::ESCAPE_RANGE;
 use crate::sim::navigation::stopping_distance;
@@ -244,7 +244,7 @@ fn draw(game: Res<Game>, helm: Res<Helm>, chart: Res<Chart>, mut gizmos: Gizmos)
     }
     for ship in game.battle.ships.iter().filter(|ship| ship.is_effective()) {
         let at = game.place(game.position(ship));
-        let color = if ship.team == me.team { FRIEND } else { FOE };
+        let color = side_color(ship, me.team);
         if ship.id != me.id {
             stem(&mut gizmos, at, faint(color, 0.45));
         }

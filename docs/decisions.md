@@ -405,3 +405,13 @@ O rastreio é calculado nos dois lados da rede com as mesmas regras, em vez de s
 ## 2026-12-27: interceptadores automáticos
 
 Escolher qual míssil derrubar com qual interceptador viraria a tarefa principal da batalha. Eles saem sozinhos, e a decisão de quem joga é quanto espaço do paiol dar a eles.
+
+## 2026-12-27: naves que acompanham a esquadra
+
+Já havia seis linhas de combate, e mais um cruzador não mudaria nenhuma batalha. As naves novas têm papéis que faltavam: esconder a esquadra e mantê-la lutando. Elas ficam fora das cinco linhas, uma por nação, e não têm posto acima nem abaixo.
+
+Tarqeq entrou no caminho entre Helena e Farbauti no tabuleiro da Frente. Quem já tinha Helena precisa agora de Tarqeq ou de Jápeto para chegar ao porta-naves. Naves já pesquisadas continuam abertas.
+
+## 2026-12-27: a ogiva nuclear fica em uma operação
+
+Uma arma que decide a batalha com um tiro acabaria com as outras se estivesse na carreira. Ela existe em uma operação escrita para ela, uma por batalha, e sai na nave de quem joga.

@@ -181,6 +181,11 @@ impl Battle {
             self.ships[id.0] = fresh;
         }
         self.ships[id.0].load(loadout);
+        if id == ShipId(0)
+            && let Some(missile) = self.gift
+        {
+            self.ships[0].torpedoes.lots.push((missile, 1));
+        }
         let Some(flights) = loadout.flights else {
             return;
         };
@@ -239,7 +244,7 @@ impl Battle {
             Sortie::Strike(_) => self
                 .ships
                 .iter()
-                .filter(|other| other.team != ship.team && other.holds_field())
+                .filter(|other| other.is_foe_of(ship.team) && other.holds_field())
                 .min_by(|a, b| {
                     let gap = |other: &Ship| other.pos.distance_squared(ship.pos);
                     gap(a).total_cmp(&gap(b))

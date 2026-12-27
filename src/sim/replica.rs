@@ -703,6 +703,7 @@ impl Battle {
         self.step_collisions();
         self.step_decoys();
         self.step_sight();
+        self.step_tenders();
         self.note_prey();
         let mut torpedoes = std::mem::take(&mut self.torpedoes);
         for torpedo in &mut torpedoes {
@@ -900,7 +901,9 @@ impl Battle {
                         }
                     }
                     Event::Wave { number } => self.director.wave = *number,
-                    Event::TorpedoKilled { pos, vel } | Event::Detonation { pos, vel } => {
+                    Event::TorpedoKilled { pos, vel }
+                    | Event::Detonation { pos, vel }
+                    | Event::Lance { pos, vel, .. } => {
                         let at = *pos + *vel * (DT * self.lead_over(tick) as f64);
                         let nearest = (0..self.torpedoes.len())
                             .map(|index| (self.torpedoes[index].pos.distance(at), index))
@@ -1020,6 +1023,7 @@ impl Event {
             }
             Self::TorpedoKilled { .. }
             | Self::Detonation { .. }
+            | Self::Lance { .. }
             | Self::RockHit { .. }
             | Self::Reinforcements { .. }
             | Self::Wave { .. } => true,
