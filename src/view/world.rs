@@ -81,6 +81,8 @@ pub struct Palette {
     pub radiator: Handle<StandardMaterial>,
     pub flags: [Handle<Image>; 3],
     pub flag_materials: [Handle<StandardMaterial>; 3],
+    /// Glow, smoke, streak and scorch, a quarter each.
+    pub sprites: Handle<Image>,
     pub sprites_add: Handle<StandardMaterial>,
     pub sprites_blend: Handle<StandardMaterial>,
     pub rock: Handle<StandardMaterial>,
@@ -222,6 +224,7 @@ pub fn load_palette(
         radiator,
         flags,
         flag_materials,
+        sprites: atlas,
         sprites_add,
         sprites_blend,
         rock,
@@ -373,18 +376,13 @@ impl SpriteBatch {
             .extend([0, 1, 2, 0, 2, 3].map(|offset| first + offset));
     }
 
-    pub fn write(self, mesh: &mut Mesh) {
-        let normals = vec![Vec3::Y; self.positions.len()];
-        mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, self.positions);
-        mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
-        mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs);
-        mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, self.colors);
-        mesh.insert_indices(Indices::U32(self.indices));
-    }
-
     pub fn into_mesh(self, usage: RenderAssetUsages) -> Mesh {
-        let mut mesh = Mesh::new(PrimitiveTopology::TriangleList, usage);
-        self.write(&mut mesh);
-        mesh
+        let normals = vec![Vec3::Y; self.positions.len()];
+        Mesh::new(PrimitiveTopology::TriangleList, usage)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, self.positions)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, self.uvs)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, self.colors)
+            .with_inserted_indices(Indices::U32(self.indices))
     }
 }

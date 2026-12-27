@@ -34,6 +34,7 @@ mod sheet;
 mod ships;
 mod sky;
 mod splash;
+mod sprites;
 mod textures;
 mod tour;
 mod tree;
@@ -191,7 +192,7 @@ pub fn run(options: Options) -> AppExit {
         campaign::CampaignPlugin,
         (ships::ShipsPlugin, wrecks::WrecksPlugin, ruins::RuinsPlugin),
         rocks::RocksPlugin,
-        fx::FxPlugin,
+        (fx::FxPlugin, sprites::SpritesPlugin),
         (camera::CameraPlugin, chart::ChartPlugin),
         (
             hud::HudPlugin,

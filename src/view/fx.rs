@@ -1,21 +1,21 @@
-//! Tracers, sparks, gas and explosions, batched into two meshes rebuilt every frame.
+//! Tracers, sparks, gas and explosions, written as sprites every frame.
 
 use super::camera::{MainCamera, Shake};
 use super::game::{Game, Screen, step_battle};
 use super::hulls::{pod_nozzles, pod_scale};
 use super::noise::hash;
 use super::ships::{Scars, ShipView, Shipyard, add_scar};
-use super::world::{BEACON_LAYER, Palette, SpriteBatch};
+use super::sprites::{Batches, Kind, Page, Sheet, SpriteMaterial};
+use super::world::Palette;
 use crate::sim::arms::{Method, Missile};
 use crate::sim::damage::{Impact, Outcome, Weapon};
 use crate::sim::ship::{Core, ModuleState, Ship};
 use crate::sim::spec::{Faction, ModuleKind};
 use crate::sim::{Event, Loss, ShipId};
-use bevy::asset::RenderAssetUsages;
-use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
-use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::math::DVec3;
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
+use bevy::render::storage::ShaderBuffer;
 
 const MAX_PARTICLES: usize = 9000;
 
@@ -201,14 +201,6 @@ impl Fx {
 }
 
 #[derive(Component)]
-enum Batch {
-    Blend,
-    Add,
-    /// Additive, seen by the main camera only.
-    Beacon,
-}
-
-#[derive(Component)]
 struct FlashLight(usize);
 
 pub struct FxPlugin;
@@ -230,26 +222,20 @@ impl Plugin for FxPlugin {
     }
 }
 
-fn spawn_batches(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, palette: Res<Palette>) {
-    for kind in [Batch::Blend, Batch::Add, Batch::Beacon] {
-        let mut batch = SpriteBatch::default();
-        batch.quad(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, Vec4::ZERO, 0);
-        let (material, layer) = match kind {
-            Batch::Blend => (&palette.sprites_blend, 0),
-            Batch::Add => (&palette.sprites_add, 0),
-            Batch::Beacon => (&palette.sprites_add, BEACON_LAYER),
-        };
-        commands.spawn((
-            kind,
-            RenderLayers::layer(layer),
-            Mesh3d(meshes.add(batch.into_mesh(RenderAssetUsages::default()))),
-            MeshMaterial3d(material.clone()),
-            Transform::default(),
-            NoFrustumCulling,
-            NotShadowCaster,
-            NotShadowReceiver,
-        ));
-    }
+fn spawn_batches(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<SpriteMaterial>>,
+    mut buffers: ResMut<Assets<ShaderBuffer>>,
+    palette: Res<Palette>,
+) {
+    commands.insert_resource(Batches::new(
+        &palette.sprites,
+        MAX_PARTICLES,
+        &mut meshes,
+        &mut materials,
+        &mut buffers,
+    ));
     for slot in 0..3 {
         commands.spawn((
             FlashLight(slot),
@@ -746,9 +732,17 @@ fn simulate(game: Res<Game>, mut fx: ResMut<Fx>) {
             );
         }
     }
+    let mut slugs = HashMap::new();
+    if !fx.trails.is_empty() {
+        let rounds = game.battle.rounds.iter();
+        slugs.extend(
+            rounds
+                .filter(|round| round.weapon == Weapon::Slug)
+                .map(|round| (round.id, round)),
+        );
+    }
     for trail in &mut fx.trails {
-        let slug = game.battle.rounds.iter().find(|r| r.id == trail.round);
-        if let Some(slug) = slug {
+        if let Some(slug) = slugs.get(&trail.round) {
             trail.head = game.blend(slug.prev_pos, slug.pos);
             trail.age = trail.age.min(0.15);
         }
@@ -862,8 +856,10 @@ fn draw(
     screen: Res<State<Screen>>,
     fx: Res<Fx>,
     camera: Single<(&Transform, &Projection), With<MainCamera>>,
-    batches: Query<(&Batch, &Mesh3d)>,
-    mut meshes: ResMut<Assets<Mesh>>,
+    mut commands: Commands,
+    mut batches: ResMut<Batches>,
+    mut buffers: ResMut<Assets<ShaderBuffer>>,
+    mut pages: Query<&mut Visibility, With<Page>>,
     mut lights: Query<(&FlashLight, &mut PointLight, &mut Transform), Without<MainCamera>>,
 ) {
     let (view, projection) = *camera;
@@ -874,42 +870,26 @@ fn draw(
     };
     // World size of roughly one screen pixel, per metre of distance.
     let pixel = zoom * 2.0 / 1080.0;
-    let mut add = SpriteBatch::default();
-    let mut blend = SpriteBatch::default();
-    let mut beacon = SpriteBatch::default();
-    let still = Vec4::ZERO;
-    add.quad(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, still, 0);
-    blend.quad(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, still, 1);
-    beacon.quad(Vec3::ZERO, Vec3::ZERO, Vec3::ZERO, still, 0);
+    let mut add = Sheet::default();
+    let mut blend = Sheet::default();
+    let mut beacon = Sheet::default();
 
     // The last battle outlives its screen; its lights should not.
     if let Some(game) = game.filter(|_| *screen.get() == Screen::Battle) {
-        let facing = |at: Vec3| {
-            let to_eye = (eye - at).normalize_or(Vec3::Z);
-            let side = view.up().cross(to_eye).normalize_or(Vec3::X);
-            (side, to_eye.cross(side))
-        };
         let ahead = view.forward();
         let mark = game.target.map(|id| game.place(game.battle.ship(id).pos));
         let mut line = |a: Vec3, b: Vec3, width: f32, color: Vec3| {
             if ahead.dot(a - eye) < 0.0 && ahead.dot(b - eye) < 0.0 {
                 return;
             }
-            // Each end faces the camera on its own: long trails pass close by one of them.
-            let side = |at: Vec3| (b - a).cross(eye - at).normalize_or_zero();
-            let sides = [side(a), side(b)];
             let least = [a, b].map(|at| at.distance(eye) * pixel * 0.85);
             // Thinner than a pixel, only its beacon is seen, except through the telescope.
             let seen = least[0].min(least[1]) < width;
             if seen || mark.is_some_and(|mark| mark.distance_squared(b) < 4.0e6) {
-                add.ribbon([a, b], sides.map(|side| side * width), color.extend(1.0));
+                add.line([a, b], [width; 2], color);
             }
             if least[0].max(least[1]) > width {
-                let sides = [
-                    sides[0] * least[0].max(width),
-                    sides[1] * least[1].max(width),
-                ];
-                beacon.ribbon([a, b], sides, color.extend(1.0));
+                beacon.line([a, b], least.map(|least| least.max(width)), color);
             }
         };
         let my_velocity = game.watched().vel;
@@ -987,30 +967,17 @@ fn draw(
             let at = game.place(particle.pos);
             let size = particle.size[0] + (particle.size[1] - particle.size[0]) * t;
             let fade = (1.0 - t).powi(2);
-            let (side, up) = facing(at);
             match particle.look {
-                Look::Glow => {
-                    add.quad(
-                        at,
-                        side * size,
-                        up * size,
-                        (particle.color * fade).extend(1.0),
-                        0,
-                    );
-                }
-                Look::Smoke => {
-                    let color = particle.color.extend(fade * 0.55);
-                    blend.quad(at, side * size, up * size, color, 1);
-                }
+                Look::Glow => add.glow(at, size, particle.color * fade),
+                Look::Smoke => blend.smoke(at, size, particle.color.extend(fade * 0.55)),
                 Look::Spark(_) => {}
             }
         }
         let mut lamp = |at: Vec3, size: f32, least_pixels: f32, color: Vec3| {
-            let (side, up) = facing(at);
             let least = at.distance(eye) * pixel * least_pixels;
-            add.quad(at, side * size, up * size, color.extend(1.0), 0);
+            add.glow(at, size, color);
             if least > size {
-                beacon.quad(at, side * least, up * least, color.extend(1.0), 0);
+                beacon.glow(at, least, color);
             }
         };
         for torpedo in &game.battle.torpedoes {
@@ -1091,21 +1058,18 @@ fn draw(
         }
         dust(&game, view, &mut add);
     }
-    for (batch, handle) in &batches {
-        if let Some(mut mesh) = meshes.get_mut(&handle.0) {
-            let sprites = std::mem::take(match batch {
-                Batch::Blend => &mut blend,
-                Batch::Add => &mut add,
-                Batch::Beacon => &mut beacon,
-            });
-            sprites.write(&mut mesh);
-        }
+    for (kind, sheet) in [
+        (Kind::Blend, blend),
+        (Kind::Add, add),
+        (Kind::Beacon, beacon),
+    ] {
+        batches.show(kind, sheet, &mut commands, &mut buffers, &mut pages);
     }
 }
 
 /// Faint motes at rest in the battle's frame. Space has no such thing at this density, but
 /// without it a drifting ship looks parked.
-fn dust(game: &Game, view: &Transform, add: &mut SpriteBatch) {
+fn dust(game: &Game, view: &Transform, add: &mut Sheet) {
     const CELL: f64 = 420.0;
     let velocity = game.watched().vel;
     let speed = velocity.length() as f32;
@@ -1126,8 +1090,7 @@ fn dust(game: &Game, view: &Transform, add: &mut SpriteBatch) {
         let far = local.length() as f32 / (CELL as f32 * 0.5);
         let light = (1.0 - far).max(0.0) * 0.10 * (speed / 200.0).min(1.0);
         let reach = along * (speed * 0.006).clamp(0.1, 14.0);
-        let side = reach.cross(view.translation - at).normalize_or_zero() * 0.05;
-        add.quad(at, reach, side, Vec3::splat(light).extend(1.0), 2);
+        add.line([at - reach, at + reach], [0.05; 2], Vec3::splat(light));
     }
 }
 
