@@ -204,7 +204,7 @@ fn uncover(
     let wanted = battle
         .as_ref()
         .map_or_else(|| vec![stage.class], |game| classes(game));
-    let ready = |class: &ShipClass| yard.classes.contains_key(class);
+    let ready = |class: &ShipClass| yard.has(*class);
     let done = wanted.iter().filter(|class| ready(class)).count();
     for (pending, mut image) in &mut pictures {
         let tint = if ready(&pending.0) {

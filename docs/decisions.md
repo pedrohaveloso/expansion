@@ -415,3 +415,7 @@ Tarqeq entrou no caminho entre Helena e Farbauti no tabuleiro da Frente. Quem j�
 ## 2026-12-27: a ogiva nuclear fica em uma operação
 
 Uma arma que decide a batalha com um tiro acabaria com as outras se estivesse na carreira. Ela existe em uma operação escrita para ela, uma por batalha, e sai na nave de quem joga.
+
+## 2026-12-27: `ab_glyph` para escrever no casco
+
+O nome da nave é pintado em uma textura pequena e assentado sobre as chapas, como as queimaduras. O texto do Bevy só sabe desenhar na interface. `ab_glyph` já era compilado por causa das janelas do Linux e lê a mesma fonte dos menus.

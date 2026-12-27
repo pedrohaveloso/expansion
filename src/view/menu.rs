@@ -1207,7 +1207,7 @@ fn await_ship(
     mut runners: Query<&mut Node, With<Runner>>,
 ) {
     let class = stage.class;
-    let waiting = !yard.classes.contains_key(&class) && !is_crowded(*page, &journey);
+    let waiting = yard.hull(&stage.spec()).is_none() && !is_crowded(*page, &journey);
     let mut shown = false;
     for (entity, picture) in &awaited {
         if waiting && picture.0 == class {
@@ -1304,7 +1304,7 @@ fn clear_stage(
     mut displays: Query<&mut Visibility, With<Display>>,
 ) {
     // The camera already looks for the next ship: the previous one would be out of scale.
-    let stale = !yard.classes.contains_key(&stage.class);
+    let stale = yard.hull(&stage.spec()).is_none();
     for mut visibility in &mut displays {
         let hidden = stale || is_crowded(*page, &journey) || super::analysis::is_open(*page);
         visibility.set_if_neq(if hidden {

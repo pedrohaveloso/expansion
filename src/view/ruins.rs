@@ -318,7 +318,7 @@ fn ruin(
             let (place, out) = outside(shape);
             let (from, normal) = (place.as_vec3(), out.as_vec3());
             // The mark goes on the plate under the part.
-            if let Some(entry) = yard.classes.get(&ship.spec.class) {
+            if let Some(entry) = yard.hull(&ship.spec) {
                 let start = from + normal * 6.0;
                 if let Some((distance, face)) = entry.surface.cast(start, -normal, 30.0) {
                     let plate = start - normal * distance;

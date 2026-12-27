@@ -11,6 +11,8 @@ bevy = { version = "0.20.1", features = ["jpeg", "serialize", "system_clipboard"
 mimalloc = { version = "3.7.3", default-features = false, features = ["no_thp"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+# Already here for the window frames of Linux; writes the names on the hulls.
+ab_glyph = "0.2.33"
 iroh = "1.7.0"
 iroh-tickets = "1.0.0"
 blake3 = "1.8.9"

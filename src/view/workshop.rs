@@ -5,12 +5,13 @@
 use super::campaign::Journey;
 use super::game::Setup;
 use super::glyphs::Glyph;
+use super::hulls::swatch;
 use super::menu::{CONTENT, Page, group_title, sheet_node};
 use super::munitions::{Bench, change_stock, restock};
 use super::sheet;
 use super::tree::{Browsing, OnStage, Progress, Tried};
 use super::ui::{Style, Tone, clickable, column, row};
-use crate::sim::fit::{Bay, Cooling, Fit, Plating, choices};
+use crate::sim::fit::{Bay, COATS, Cooling, Fit, Plating, choices};
 use crate::sim::spec::ShipClass;
 use crate::sim::stores::Loadout;
 use bevy::picking::hover::Hovered;
@@ -48,8 +49,71 @@ pub struct FitSheet;
 /// Width of a card: five of them go across the page.
 const CARD: f32 = (CONTENT - 4.0 * 6.0) / 5.0;
 
-/// The two halves of the page, joined like one switch.
-pub fn spawn_tabs(page: &mut ChildSpawnerCommands, f: &Style, open: Shelf) {
+/// The two halves of the page, joined like one switch, and the coats of paint across from
+/// them.
+pub fn spawn_tabs(
+    page: &mut ChildSpawnerCommands,
+    f: &Style,
+    open: Shelf,
+    (bench, class): (Bench, ShipClass),
+    fit: Fit,
+) {
+    page.spawn(Node {
+        width: px(CONTENT),
+        justify_content: JustifyContent::SpaceBetween,
+        ..row(0.0)
+    })
+    .with_children(|line| {
+        spawn_switch(line, f, open);
+        line.spawn(row(6.0)).with_children(|coats| {
+            coats.spawn(f.text("Pintura", 18.0, f.livery.soft));
+            for paint in 0..COATS {
+                let tone = if paint == fit.paint {
+                    Tone::Chosen
+                } else {
+                    Tone::Plain
+                };
+                let node = Node {
+                    width: px(84),
+                    height: px(46),
+                    padding: UiRect::all(px(6)),
+                    ..default()
+                };
+                coats
+                    .spawn((
+                        clickable(tone, node),
+                        restock(bench, class, move |loadout| {
+                            let fit = Fit {
+                                paint,
+                                ..loadout.fit
+                            };
+                            loadout.set_fit(class, fit);
+                        }),
+                    ))
+                    .with_children(|swatch| {
+                        let tones = swatch_of(class, paint);
+                        for (tone, share) in tones.into_iter().zip([56.0, 30.0, 14.0]) {
+                            swatch.spawn((
+                                Node {
+                                    width: percent(share),
+                                    height: percent(100),
+                                    ..default()
+                                },
+                                BackgroundColor(tone),
+                            ));
+                        }
+                    });
+            }
+        });
+    });
+}
+
+/// The colours of a coat as they look in sunlight.
+fn swatch_of(class: ShipClass, paint: u8) -> [Color; 3] {
+    swatch(class.faction(), paint).map(|[r, g, b]| Color::linear_rgb(r, g, b).lighter(0.03))
+}
+
+fn spawn_switch(page: &mut ChildSpawnerCommands, f: &Style, open: Shelf) {
     page.spawn(row(2.0)).with_children(|tabs| {
         for (shelf, glyph, name) in [
             (Shelf::Parts, Glyph::Wrench, "Peças"),

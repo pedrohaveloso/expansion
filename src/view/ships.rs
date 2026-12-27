@@ -1,8 +1,9 @@
 //! Ship, turret and torpedo entities kept in step with the simulation.
 
 use super::camera::MainCamera;
-use super::game::{Game, Screen, Setup, step_battle};
-use super::hulls::{self, Section, ShipModel, Skin, arsenal};
+use super::game::{Game, Plan, Screen, Setup, step_battle};
+use super::hulls::{self, Coat, Section, ShipModel, Skin, arsenal};
+use super::markings;
 use super::meshes::{Builder, Bvh};
 use super::world::{Effect, GlowMaterial, Palette, SpriteBatch, faction_index};
 use super::wrecks::Broken;
@@ -39,6 +40,7 @@ pub struct Look {
     plating: Plating,
     cooling: Cooling,
     bay: Bay,
+    paint: u8,
 }
 
 impl Look {
@@ -49,6 +51,7 @@ impl Look {
             plating: ship.fit.plating,
             cooling: ship.fit.cooling,
             bay: ship.fit.bay,
+            paint: ship.fit.paint,
         }
     }
 
@@ -56,8 +59,15 @@ impl Look {
     fn spec(self) -> ShipSpec {
         let mut ship = spec(self.class).clone();
         (ship.fit.plating, ship.fit.cooling) = (self.plating, self.cooling);
-        ship.fit.bay = self.bay;
+        (ship.fit.bay, ship.fit.paint) = (self.bay, self.paint);
         ship
+    }
+
+    fn coat(self) -> Coat {
+        Coat {
+            class: self.class,
+            paint: self.paint,
+        }
     }
 }
 
@@ -72,7 +82,7 @@ struct Dressing {
 impl Dressing {
     fn build(look: Look) -> Self {
         let ship = look.spec();
-        let gun = arsenal::ship_cannon(look.cannon, look.class);
+        let gun = arsenal::ship_cannon(look.cannon, look.coat());
         let bare = look.plating == Plating::Plain && look.bay == Bay::Empty;
         let trim = if bare {
             Section::default()
@@ -113,10 +123,10 @@ struct Hull {
 }
 
 impl Hull {
-    fn build(class: ShipClass) -> Self {
-        let (ship, model) = (spec(class), hulls::model(class));
+    fn build(coat: Coat) -> Self {
+        let (ship, model) = (spec(coat.class), hulls::model(coat));
         Self {
-            middle: middle(ship, &model),
+            middle: middle(ship, &model, coat),
             distant: distant(ship, &model).into_mesh(),
             flags: model.flags.iter().map(|f| (f.transform, f.size)).collect(),
             nozzles: model.nozzles,
@@ -138,9 +148,9 @@ pub type Parts = [Option<Handle<Mesh>>; 3];
 #[derive(Resource)]
 pub struct Shipyard {
     /// Finished models, in main memory.
-    models: HashMap<ShipClass, Hull>,
+    models: HashMap<Coat, Hull>,
     /// The ones on the graphics card, which could not hold them all.
-    pub classes: HashMap<ShipClass, ClassMeshes>,
+    classes: HashMap<Coat, ClassMeshes>,
     dressings: HashMap<Look, Dressing>,
     pub looks: HashMap<Look, Dressed>,
     /// In the order of `ALL` of each kind; the mines come after the missiles.
@@ -160,7 +170,17 @@ impl Shipyard {
 
     /// Whether everything a ship is made of can be drawn.
     pub fn is_ready(&self, ship: &ShipSpec) -> bool {
-        self.classes.contains_key(&ship.class) && self.looks.contains_key(&Look::of(ship))
+        self.classes.contains_key(&Coat::of(ship)) && self.looks.contains_key(&Look::of(ship))
+    }
+
+    /// Hull of a ship, once it is ready.
+    pub fn hull(&self, ship: &ShipSpec) -> Option<&ClassMeshes> {
+        self.classes.get(&Coat::of(ship))
+    }
+
+    /// Whether some ship of a class can be drawn, whatever its coat.
+    pub fn has(&self, class: ShipClass) -> bool {
+        self.classes.keys().any(|coat| coat.class == class)
     }
 
     pub fn special(&self, model: Special) -> Parts {
@@ -306,7 +326,7 @@ impl Details {
 pub struct Scars(HashMap<ShipId, Soot>);
 
 /// Triangles on the hull, with the place of each corner on the mark, from -1 to 1.
-type Patch = Vec<[(Vec3, Vec2); 3]>;
+pub type Patch = Vec<[(Vec3, Vec2); 3]>;
 
 /// The marks on one hull. They follow its shape, and all of them are a single mesh.
 #[derive(Default)]
@@ -368,12 +388,12 @@ const KEPT: usize = 14;
 /// Work for the slipway.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Order {
-    Hull(ShipClass),
+    Hull(Coat),
     Dressing(Look),
 }
 
 enum Finished {
-    Hull(ShipClass, Box<Hull>),
+    Hull(Coat, Box<Hull>),
     Dressing(Look, Box<Dressing>),
 }
 
@@ -401,8 +421,8 @@ impl Slipway {
                     let done = match order {
                         // The game was closed.
                         None => return,
-                        Some(Order::Hull(class)) => {
-                            Finished::Hull(class, Box::new(Hull::build(class)))
+                        Some(Order::Hull(coat)) => {
+                            Finished::Hull(coat, Box::new(Hull::build(coat)))
                         }
                         Some(Order::Dressing(look)) => {
                             Finished::Dressing(look, Box::new(Dressing::build(look)))
@@ -472,7 +492,7 @@ fn build_shipyard(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, setu
     });
 
     let mut slipway = Slipway::open();
-    slipway.order(Order::Hull(setup.player));
+    slipway.order(Order::Hull(Coat::plain(setup.player)));
     commands.insert_resource(slipway);
 }
 
@@ -500,9 +520,9 @@ fn launch_hulls(
         .map_or_default(|queue| queue.try_iter().collect());
     for done in arrived {
         match done {
-            Finished::Hull(class, hull) => {
-                slipway.ordered.remove(&Order::Hull(class));
-                models.insert(class, *hull);
+            Finished::Hull(coat, hull) => {
+                slipway.ordered.remove(&Order::Hull(coat));
+                models.insert(coat, *hull);
             }
             Finished::Dressing(look, dressing) => {
                 slipway.ordered.remove(&Order::Dressing(look));
@@ -517,10 +537,11 @@ fn launch_hulls(
         }
         _ => std::iter::once(Look::of(&stage.spec())).collect(),
     };
-    let wanted: HashSet<ShipClass> = dressed.iter().map(|look| look.class).collect();
-    for class in wanted.iter().chain(&next.0) {
-        if !models.contains_key(class) {
-            slipway.order(Order::Hull(*class));
+    let next = next.0.map(Coat::plain);
+    let wanted: HashSet<Coat> = dressed.iter().map(|look| look.coat()).collect();
+    for coat in wanted.iter().chain(&next) {
+        if !models.contains_key(coat) {
+            slipway.order(Order::Hull(*coat));
         }
     }
     for look in &dressed {
@@ -536,23 +557,23 @@ fn launch_hulls(
             looks.insert(look, dress(&mut meshes, dressing));
         }
     }
-    let spare: Vec<ShipClass> = models
+    let spare: Vec<Coat> = models
         .keys()
         .copied()
-        .filter(|class| !wanted.contains(class) && next.0 != Some(*class))
+        .filter(|coat| !wanted.contains(coat) && next != Some(*coat))
         .collect();
-    for class in spare.iter().skip(KEPT) {
-        models.remove(class);
+    for coat in spare.iter().skip(KEPT) {
+        models.remove(coat);
     }
     // Ships still on screen hold their own handles, so nothing vanishes early.
-    classes.retain(|class, _| wanted.contains(class));
+    classes.retain(|coat, _| wanted.contains(coat));
     // One upload per frame, so none of them causes a hitch.
     let next = wanted
         .into_iter()
-        .filter(|class| !classes.contains_key(class))
-        .find_map(|class| Some((class, models.get(&class)?)));
-    if let Some((class, model)) = next {
-        classes.insert(class, load(&mut meshes, model));
+        .filter(|coat| !classes.contains_key(coat))
+        .find_map(|coat| Some((coat, models.get(&coat)?)));
+    if let Some((coat, model)) = next {
+        classes.insert(coat, load(&mut meshes, model));
     }
 }
 
@@ -590,10 +611,10 @@ fn distant(ship: &ShipSpec, model: &ShipModel) -> Builder {
 }
 
 /// Every gun of a ship that turns, at rest.
-fn guns_at_rest(ship: &ShipSpec) -> Vec<(Transform, Arc<Section>)> {
+fn guns_at_rest(ship: &ShipSpec, coat: Coat) -> Vec<(Transform, Arc<Section>)> {
     let mut guns = Vec::new();
     // One model serves every mount: its shading takes a moment to work out.
-    let cannon = Arc::new(arsenal::ship_cannon(ship.arms.cannon, ship.class));
+    let cannon = Arc::new(arsenal::ship_cannon(ship.arms.cannon, coat));
     for mount in &ship.pdcs {
         let (seat, axis) = (mount.position.as_vec3(), mount.axis.as_vec3());
         guns.push((turret_transform(seat, axis, axis), cannon.clone()));
@@ -617,8 +638,8 @@ fn guns_at_rest(ship: &ShipSpec) -> Vec<(Transform, Arc<Section>)> {
 
 /// Copy of a ship without what is smaller than a pixel when it covers `Detail::MIDDLE` of the
 /// screen. Its guns are part of the hull.
-fn middle(ship: &ShipSpec, model: &ShipModel) -> [Option<Mesh>; 3] {
-    let guns = guns_at_rest(ship);
+fn middle(ship: &ShipSpec, model: &ShipModel, coat: Coat) -> [Option<Mesh>; 3] {
+    let guns = guns_at_rest(ship, coat);
     Skin::ALL.map(|skin| {
         let mut whole = Builder::new();
         for section in &model.sections {
@@ -701,10 +722,7 @@ pub fn spawn_display(
     let root = commands
         .spawn((Transform::default(), Visibility::default()))
         .id();
-    let (Some(entry), Some(look)) = (
-        yard.classes.get(&ship.class),
-        yard.looks.get(&Look::of(ship)),
-    ) else {
+    let (Some(entry), Some(look)) = (yard.hull(ship), yard.looks.get(&Look::of(ship))) else {
         return root;
     };
     commands.entity(root).with_children(|root| {
@@ -817,6 +835,9 @@ fn spawn_ships(
     palette: Res<Palette>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut glows: ResMut<Assets<GlowMaterial>>,
+    mut images: ResMut<Assets<Image>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    plan: Option<Res<Plan>>,
     views: Query<&ShipView>,
 ) {
     // Ships may join after the battle starts.
@@ -827,10 +848,9 @@ fn spawn_ships(
         if views.iter().any(|view| view.0 == ship.id) {
             continue;
         }
-        let (Some(entry), Some(look)) = (
-            yard.classes.get(&ship.spec.class),
-            yard.looks.get(&Look::of(&ship.spec)),
-        ) else {
+        let (Some(entry), Some(look)) =
+            (yard.hull(&ship.spec), yard.looks.get(&Look::of(&ship.spec)))
+        else {
             continue;
         };
         let id = ship.id;
@@ -862,9 +882,38 @@ fn spawn_ships(
                 ));
             }
         });
+        // Marks are earned in a campaign, by ships that come back from it.
+        let kills = plan
+            .as_ref()
+            .and_then(|plan| plan.campaign.as_ref())
+            .and_then(|campaign| campaign.squadron.get(id.0))
+            .map_or(0, |record| record.kills);
+        let ink = markings::ink(Coat::of(&ship.spec));
+        let lettering = (ship.berth.is_none())
+            .then(|| markings::lettering(&ship.name, kills, ink))
+            .flatten()
+            .and_then(|letters| {
+                let mesh = markings::lay(&ship.spec, &entry.surface, &entry.flags, letters.wide)?;
+                let material = materials.add(StandardMaterial {
+                    base_color_texture: Some(images.add(letters.image)),
+                    alpha_mode: AlphaMode::Blend,
+                    perceptual_roughness: 0.7,
+                    depth_bias: 30.0,
+                    ..default()
+                });
+                Some((meshes.add(mesh), material))
+            });
         commands
             .spawn((ShipView(id), body(Role::Whole)))
             .with_children(|root| {
+                if let Some((mesh, material)) = lettering {
+                    root.spawn((
+                        Whole(id),
+                        Mesh3d(mesh),
+                        MeshMaterial3d(material),
+                        NotShadowCaster,
+                    ));
+                }
                 for section in entry.sections.iter().chain([&look.trim]) {
                     root.spawn((Whole(id), Transform::default(), Visibility::default()))
                         .with_children(|parent| {
@@ -1162,8 +1211,7 @@ fn update_plumes(
         };
         visibility.set_if_neq(wanted);
         let nozzle = yard
-            .classes
-            .get(&ship.spec.class)
+            .hull(&ship.spec)
             .and_then(|entry| entry.nozzles.get(view.nozzle));
         let Some((_, radius)) = nozzle.copied() else {
             continue;
@@ -1295,17 +1343,23 @@ impl Scars {
 /// The part of a surface under a square stamp, with the place of each corner on the stamp,
 /// from -1 to 1. Whatever the stamp does not touch is left out, so nothing sticks out of it.
 fn patch(surface: &Bvh, point: Vec3, normal: Vec3, radius: f32) -> Patch {
-    /// Faces that look further away than this are around a corner.
-    const FACING: f32 = 0.2;
-    /// Off the plate, so that it does not flicker.
-    const LIFT: f32 = 0.04;
     let normal = normal.normalize_or(Vec3::Y);
     let turn = Quat::from_axis_angle(normal, point.x * 12.7 + point.z * 5.1);
     let side = turn * normal.any_orthonormal_vector();
     let up = normal.cross(side);
+    stamp(surface, point, [side, up, normal], Vec2::splat(radius))
+}
+
+/// The same for a stamp of any proportions, whose sides follow `side` and `up`.
+pub fn stamp(surface: &Bvh, point: Vec3, [side, up, normal]: [Vec3; 3], half: Vec2) -> Patch {
+    /// Faces that look further away than this are around a corner.
+    const FACING: f32 = 0.2;
+    /// Off the plate, so that it does not flicker.
+    const LIFT: f32 = 0.04;
+    let deep = half.min_element();
     let mut pieces = Vec::new();
-    // The corners of a square are further than its sides.
-    for corners in surface.around(point, radius * 1.42) {
+    // The corners are further than the sides.
+    for corners in surface.around(point, half.length()) {
         let [a, b, c] = corners;
         let Some(face) = (b - a).cross(c - a).try_normalize() else {
             continue;
@@ -1317,8 +1371,9 @@ fn patch(surface: &Bvh, point: Vec3, normal: Vec3, radius: f32) -> Patch {
         let mut shape: Vec<Vec3> = corners
             .iter()
             .map(|corner| {
-                let from = (corner - point) / radius;
-                Vec3::new(from.dot(side), from.dot(up), from.dot(normal))
+                let from = corner - point;
+                let across = Vec2::new(from.dot(side), from.dot(up)) / half;
+                across.extend(from.dot(normal) / deep)
             })
             .collect();
         for (axis, limit) in [(Vec3::X, 1.0), (Vec3::Y, 1.0), (Vec3::Z, 0.8)] {
@@ -1326,7 +1381,7 @@ fn patch(surface: &Bvh, point: Vec3, normal: Vec3, radius: f32) -> Patch {
             shape = trimmed(&shape, -axis, limit);
         }
         let corner = |at: Vec3| {
-            let place = point + (side * at.x + up * at.y + normal * at.z) * radius;
+            let place = point + side * at.x * half.x + up * at.y * half.y + normal * at.z * deep;
             (place + face * LIFT, at.truncate())
         };
         for index in 2..shape.len() {

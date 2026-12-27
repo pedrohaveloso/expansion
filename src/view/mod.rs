@@ -19,6 +19,7 @@ mod hud;
 mod hulls;
 mod lessons;
 mod loading;
+mod markings;
 mod menu;
 mod meshes;
 mod meter;
@@ -452,7 +453,7 @@ mod tests {
         clock("sounds", &mut || drop(audio::render_all()));
         clock("every ship model", &mut || {
             for class in ShipClass::EVERY {
-                drop(hulls::model(class));
+                drop(hulls::model(hulls::Coat::plain(class)));
             }
         });
         clock("one rock shape", &mut || drop(rocks::rock_mesh(1)));

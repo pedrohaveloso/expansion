@@ -195,6 +195,8 @@ Cada nave pode trocar seis coisas, sem custo de pesquisa (`src/sim/fit.rs`). Tod
 
 - **Baia de serviço:** tanque de calor, iscas ativas, oficina a bordo (consertos 40% mais rápidos), mais iscas (60%) ou vazia, sem peso.
 
+A **pintura** é a única escolha sem efeito na batalha: quatro por nação (`coated`, em `src/view/hulls.rs`).
+
 As peças aparecem no modelo da nave (`src/view/hulls/trim.rs`), e a torre do canhão tem a forma da linha a que a nave pertence. O botão "Testar" abre um campo de tiro com três naves inimigas que não atiram.
 
 ## Armas
@@ -414,6 +416,18 @@ As regras ficam em `src/campaign.rs`, sem nada de tela.
 - Nave que não pode voar é rebocada se a batalha foi vencida e perdida se não foi.
 - Batalhas sobrevividas melhoram a pontaria em até 25%.
 - Fechar o jogo no meio de uma batalha conta como retirada às pressas.
+
+### Abordagem
+
+Vencida a batalha, até três naves inimigas que ficaram à deriva podem ser abordadas, uma por vez e só antes de seguir viagem (`src/boarding.rs`). A equipe leva até oito pessoas em condições, e pelo menos duas ficam em cada nave.
+
+| Alvo | Chance de partida | O que rende |
+| --- | --- | --- |
+| Munição | 72% | metade dos paióis de toda a esquadra |
+| Peças | 60% | 14, 26 ou 44 suprimentos, conforme o porte |
+| A nave | 34% | ela entra na esquadra, avariada e com um terço da munição |
+
+Cada pessoa a mais do nosso lado soma 4 pontos, cada defensor tira 4, e uma tripulação experiente soma até 15. Quem resiste a bordo fere ou mata gente da equipe, principalmente quando a abordagem falha. O resultado é sorteado com a semente da campanha, então reabrir o jogo não muda nada.
 
 ## Com mais gente
 

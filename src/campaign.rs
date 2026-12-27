@@ -1,6 +1,7 @@
 //! Campaign rules: a squadron crossing hostile space with whatever it has left. No engine
 //! types here; `view::campaign` draws this and `store` keeps it on disk.
 
+use crate::boarding::{Haul, Hulk, PARTY};
 use crate::sim::ai::{Order, Pilot};
 use crate::sim::field::Place;
 use crate::sim::math::Rng;
@@ -112,6 +113,9 @@ pub struct ShipRecord {
     /// Munitions it asks for in port; the standard ones when nobody chose.
     #[serde(default)]
     pub loadout: Option<Loadout>,
+    /// Ships it took out of action, painted under the bridge.
+    #[serde(default)]
+    pub kills: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -151,6 +155,7 @@ impl ShipRecord {
             rounds: Vec::new(),
             refits: Vec::new(),
             loadout: None,
+            kills: 0,
         };
         record.read(&ship);
         // Reading counts a battle; leaving the yard is not one.
@@ -428,6 +433,9 @@ pub struct Campaign {
     pub pursuit: u32,
     /// What happened last, shown on the map.
     pub news: Vec<String>,
+    /// Enemies left adrift by the last battle, until somebody boards one or we move on.
+    #[serde(default)]
+    pub hulks: Vec<Hulk>,
     /// Signal being answered, index into `SIGNALS`.
     pub signal: Option<usize>,
     /// Ships and refits for sale at the current port.
@@ -635,6 +643,7 @@ impl Campaign {
             at: None,
             phase: Phase::Map,
             pursuit: 0,
+            hulks: Vec::new(),
             news: vec![
                 "A frota se dispersou. O porto de casa fica quatro setores à frente.".into(),
             ],
@@ -661,6 +670,7 @@ impl Campaign {
             && (1..=SECTORS).contains(&self.sector)
             && self.squadron.len() <= MAX_SQUADRON
             && self.squadron.iter().all(sound)
+            && self.hulks.iter().all(Hulk::is_sound)
             && self.at.is_none_or(|at| at < self.nodes.len())
             && self.signal.is_none_or(|signal| signal < SIGNALS.len())
     }
@@ -749,6 +759,7 @@ impl Campaign {
         }
         self.at = Some(node);
         self.news.clear();
+        self.hulks.clear();
         self.pursuit += 1;
         let tended = (self.squadron.iter())
             .any(|ship| ship.class.branch() == crate::sim::spec::Branch::Support);
@@ -905,6 +916,99 @@ impl Campaign {
     pub fn promote(&mut self, ship: usize) {
         if ship < self.squadron.len() {
             self.squadron.swap(0, ship);
+        }
+    }
+
+    // --- Boarding ---
+
+    /// People who can be sent over, the whole squadron together, and how well they work.
+    pub fn party(&self) -> (usize, f64) {
+        let fit: usize = self
+            .squadron
+            .iter()
+            .map(|ship| ship.count(Health::Fit))
+            .sum();
+        let drill = self.squadron.iter().map(ShipRecord::drill);
+        let drill = drill.sum::<f64>() / self.squadron.len().max(1) as f64;
+        // Somebody has to stay with every ship.
+        (
+            fit.saturating_sub(self.squadron.len() * 2).min(PARTY),
+            drill,
+        )
+    }
+
+    /// Whether a haul makes sense: a ship needs a berth in the squadron and a hull that flies.
+    pub fn may_take(&self, hulk: &Hulk, haul: Haul) -> bool {
+        haul != Haul::Ship || self.squadron.len() < MAX_SQUADRON && hulk.can_be_kept()
+    }
+
+    /// Sends a party to one of the hulks. The others drift away meanwhile.
+    pub fn board_hulk(&mut self, index: usize, haul: Haul) {
+        let (party, drill) = self.party();
+        let Some(hulk) = self.hulks.get(index).cloned() else {
+            return;
+        };
+        if party == 0 || !self.may_take(&hulk, haul) {
+            return;
+        }
+        self.hulks.clear();
+        self.news.clear();
+        let mut rng = self.dice();
+        let outcome = hulk.attempt(haul, party, drill, &mut rng);
+        self.wound(outcome.hurt, outcome.lost, &mut rng);
+        let name = &hulk.name;
+        let news = match (outcome.taken, haul) {
+            (false, _) => format!("A equipe não conseguiu tomar {name} e voltou de mãos vazias."),
+            (true, Haul::Munitions) => {
+                for ship in &mut self.squadron {
+                    let (slugs, missiles) = ship.capacity();
+                    ship.slugs = slugs.min(ship.slugs + slugs / 2);
+                    ship.torpedoes = missiles.min(ship.torpedoes + missiles.div_ceil(2));
+                }
+                format!("O paiol de {name} encheu metade dos nossos.")
+            }
+            (true, Haul::Parts) => {
+                let found = [14, 26, 44][usize::from(hulk.class.tier())];
+                self.gain(found);
+                format!("A equipe desmontou {name} e trouxe {found} suprimentos.")
+            }
+            (true, Haul::Ship) => {
+                let seed = 60 + self.battles as usize * 7 + self.squadron.len();
+                let mut prize = ShipRecord::new(hulk.class, hulk.name.clone(), seed);
+                for (own, left) in prize.modules.iter_mut().zip(&hulk.modules) {
+                    *own = left.max(0.15);
+                }
+                // What its crew did not fire before giving up.
+                (prize.slugs, prize.torpedoes) = (prize.slugs / 3, prize.torpedoes / 3);
+                self.squadron.push(prize);
+                format!("{name} agora voa conosco, avariada e quase sem munição.")
+            }
+        };
+        self.news.push(news);
+        if outcome.hurt + outcome.lost > 0 {
+            self.news.push(match (outcome.hurt, outcome.lost) {
+                (hurt, 0) => format!("Feridos na abordagem: {hurt}."),
+                (0, lost) => format!("Mortos na abordagem: {lost}."),
+                (hurt, lost) => format!("Na abordagem, {hurt} feridos e {lost} mortos."),
+            });
+        }
+    }
+
+    /// Takes the fit of the squadron, ship after ship, and leaves some of them hurt or worse.
+    fn wound(&mut self, hurt: usize, lost: usize, rng: &mut Rng) {
+        for fate in (0..lost)
+            .map(|_| Health::Dead)
+            .chain((0..hurt).map(|_| Health::Wounded))
+        {
+            let mut fit: Vec<&mut CrewRecord> = (self.squadron.iter_mut())
+                .filter(|ship| ship.count(Health::Fit) > 2)
+                .flat_map(|ship| &mut ship.crew)
+                .filter(|member| member.health == Health::Fit)
+                .collect();
+            if !fit.is_empty() {
+                let unlucky = rng.index(fit.len());
+                fit[unlucky].health = fate;
+            }
         }
     }
 
@@ -1067,6 +1171,7 @@ impl Campaign {
         let aboard = std::mem::take(&mut self.squadron);
         for (mut record, ship) in aboard.into_iter().zip(&battle.ships) {
             let before = record.count(Health::Dead);
+            record.kills += battle.tallies[ship.id.0].kills.len() as u32;
             record.read(ship);
             // A dead drive on a won field can be towed; on a lost one it is left behind.
             let saved = !ship.destroyed && ship.alive_crew() > 0 && (won || ship.withdrawn);
@@ -1101,6 +1206,7 @@ impl Campaign {
                 Stop::Patrol | Stop::Port | Stop::Signal => 0,
             };
             self.gain(spoils + bonus);
+            self.hulks = Hulk::salvage(battle.ships.iter());
             self.news
                 .push(format!("Recolhemos {} suprimentos.", spoils + bonus));
             // Beating the hunters throws the rest off the trail.
@@ -1244,6 +1350,66 @@ mod tests {
         assert_eq!(campaign.squadron.len(), 2);
         assert_eq!(campaign.phase, Phase::Map);
         assert!(campaign.reachable().contains(&gate));
+    }
+
+    /// A campaign that has just won a battle and left somebody adrift.
+    fn after_a_win(seed: u64) -> Campaign {
+        let mut campaign = Campaign::new(Faction::Earth, 1, seed);
+        let class = ShipClass::Danu;
+        campaign.hulks = vec![Hulk {
+            class,
+            name: "NDV Prova".into(),
+            modules: vec![0.5; spec(class).modules.len()],
+            defenders: 1,
+        }];
+        for ship in &mut campaign.squadron {
+            (ship.slugs, ship.torpedoes) = (0, 0);
+        }
+        campaign
+    }
+
+    #[test]
+    fn a_party_comes_back_with_what_it_went_for() {
+        for haul in Haul::ALL {
+            let mut taken = 0;
+            for seed in 0..40 {
+                let mut campaign = after_a_win(seed);
+                let before = campaign.clone();
+                campaign.board_hulk(0, haul);
+                assert!(campaign.hulks.is_empty() && campaign.is_usable());
+                let won = match haul {
+                    Haul::Munitions => campaign.squadron[0].slugs > 0,
+                    Haul::Parts => campaign.supplies > before.supplies,
+                    Haul::Ship => campaign.squadron.len() > before.squadron.len(),
+                };
+                taken += u32::from(won);
+                // The dice do not change when the same save is opened again.
+                let mut again = before.clone();
+                again.board_hulk(0, haul);
+                assert_eq!(again, campaign);
+                for ship in &campaign.squadron {
+                    assert!(ship.count(Health::Fit) >= 2);
+                }
+            }
+            assert!((15..=40).contains(&taken), "{haul:?}: {taken} of 40");
+        }
+    }
+
+    #[test]
+    fn a_full_squadron_takes_no_more_ships_and_hulks_drift_away() {
+        let mut campaign = after_a_win(1);
+        while campaign.squadron.len() < MAX_SQUADRON {
+            let extra = campaign.squadron[0].clone();
+            campaign.squadron.push(extra);
+        }
+        campaign.board_hulk(0, Haul::Ship);
+        assert_eq!(campaign.squadron.len(), MAX_SQUADRON);
+        assert_eq!(campaign.hulks.len(), 1, "nobody went");
+        campaign.board_hulk(7, Haul::Parts);
+        assert_eq!(campaign.hulks.len(), 1);
+        let next = campaign.reachable()[0];
+        campaign.travel(next);
+        assert_eq!(campaign.hulks, []);
     }
 
     #[test]

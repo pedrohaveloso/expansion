@@ -236,7 +236,7 @@ fn portrait(class: ShipClass, model: &ShipModel, eye: Vec3, size: UVec2, scale: 
         canvas.draw(&panel, place, &lens, false, 0.3);
     }
     let (cannon, gun) = (
-        arsenal::ship_cannon(ship.arms.cannon, ship.class),
+        arsenal::ship_cannon(ship.arms.cannon, super::hulls::Coat::of(ship)),
         arsenal::rail(ship.arms.rail),
     );
     for mount in &ship.pdcs {

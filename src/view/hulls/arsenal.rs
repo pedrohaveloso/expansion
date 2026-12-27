@@ -4,9 +4,9 @@
 //! Earth builds plain heavy cylinders, Venus thin needles with swept fins, Saturn whatever
 //! can be welded together. Within a nation, the shape follows what the weapon is for.
 
-use super::{Colors, Dice, Section, bake, colors, greebles, scaled, v};
+use super::{Coat, Colors, Dice, Section, bake, coated, colors, greebles, scaled, v};
 use crate::sim::arms::{Belt, Cannon, Missile, Rail, Slug, Special};
-use crate::sim::spec::{Branch, ShipClass};
+use crate::sim::spec::Branch;
 use crate::view::meshes::{Paint, regular};
 use bevy::prelude::*;
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
@@ -737,15 +737,16 @@ pub fn cannon(model: Cannon) -> Section {
 
 /// The same cannon as one class mounts it: every line of ships shields, feeds and aims its
 /// guns in its own way, and no two classes paint them alike.
-pub fn ship_cannon(model: Cannon, class: ShipClass) -> Section {
+pub fn ship_cannon(model: Cannon, coat: Coat) -> Section {
     let mut s = bare_cannon(model);
-    dress(&mut s, class);
+    dress(&mut s, coat);
     bake(&mut s);
     s
 }
 
-fn dress(s: &mut Section, class: ShipClass) {
-    let paint = colors(class.faction());
+fn dress(s: &mut Section, coat: Coat) {
+    let class = coat.class;
+    let paint = coated(class.faction(), coat.paint);
     let mut dice = Dice(class as u32 * 13 + 5, 0);
     let tone = match (dice.roll() * 4.0) as u32 {
         0 => paint.main,

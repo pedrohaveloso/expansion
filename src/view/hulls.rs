@@ -111,6 +111,79 @@ struct Colors {
     metal: Paint,
 }
 
+/// What the hull of a ship is painted like: its class and the coat it wears.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Coat {
+    pub class: ShipClass,
+    pub paint: u8,
+}
+
+impl Coat {
+    pub fn of(ship: &ShipSpec) -> Self {
+        Self {
+            class: ship.class,
+            paint: ship.fit.paint,
+        }
+    }
+
+    /// As it leaves the yard.
+    pub fn plain(class: ShipClass) -> Self {
+        Self { class, paint: 0 }
+    }
+}
+
+/// Letters that read on the main colour of a coat.
+pub fn lettering_paint(coat: Coat) -> Paint {
+    let paint = coated(coat.class.faction(), coat.paint);
+    let bright = paint.main.iter().sum::<f32>() / 3.0;
+    if bright > 0.22 {
+        scaled(paint.dark, 0.5)
+    } else {
+        [0.72, 0.71, 0.66]
+    }
+}
+
+/// Main, second and accent colours of a coat, for a sample of it.
+pub fn swatch(faction: Faction, paint: u8) -> [Paint; 3] {
+    let paint = coated(faction, paint);
+    [paint.main, paint.second, paint.accent]
+}
+
+/// Colours of a nation in one of its coats. The first is `colors`; the others keep its bare
+/// metal and change everything that comes out of a can.
+fn coated(faction: Faction, paint: u8) -> Colors {
+    let plain = colors(faction);
+    let [main, second, accent] = match (faction, paint) {
+        // Winter patrol, night watch and dress parade.
+        (Faction::Earth, 1) => [[0.80, 0.83, 0.85], [0.16, 0.40, 0.56], [0.82, 0.24, 0.05]],
+        (Faction::Earth, 2) => [[0.075, 0.088, 0.11], [0.17, 0.20, 0.24], [0.62, 0.64, 0.66]],
+        (Faction::Earth, 3) => [[0.055, 0.12, 0.27], [0.74, 0.75, 0.76], [0.80, 0.56, 0.12]],
+        // Cloud deck, obsidian and the red of the Committee.
+        (Faction::Venus, 1) => [[0.44, 0.44, 0.43], [0.20, 0.21, 0.23], [0.72, 0.62, 0.38]],
+        (Faction::Venus, 2) => [
+            [0.045, 0.040, 0.045],
+            [0.13, 0.035, 0.05],
+            [0.74, 0.48, 0.14],
+        ],
+        (Faction::Venus, 3) => [[0.40, 0.035, 0.04], [0.09, 0.02, 0.025], [0.78, 0.68, 0.50]],
+        // Ring ice, rust and coal.
+        (Faction::Saturn, 1) => [[0.60, 0.66, 0.63], [0.08, 0.34, 0.33], [0.42, 0.48, 0.47]],
+        (Faction::Saturn, 2) => [[0.36, 0.11, 0.045], [0.24, 0.22, 0.20], [0.58, 0.36, 0.12]],
+        (Faction::Saturn, 3) => [
+            [0.085, 0.080, 0.075],
+            [0.55, 0.40, 0.05],
+            [0.20, 0.19, 0.18],
+        ],
+        _ => return plain,
+    };
+    Colors {
+        main,
+        second,
+        accent,
+        ..plain
+    }
+}
+
 fn colors(faction: Faction) -> Colors {
     match faction {
         Faction::Earth => Colors {
@@ -142,8 +215,8 @@ const LAMP_COLD: Paint = [2.6, 3.6, 5.0];
 const LAMP_RED: Paint = [9.0, 0.5, 0.3];
 const LAMP_GREEN: Paint = [0.4, 7.0, 1.6];
 
-pub fn model(class: ShipClass) -> ShipModel {
-    let mut model = assemble(class);
+pub fn model(coat: Coat) -> ShipModel {
+    let mut model = assemble_with(coat, true);
     for section in &mut model.sections {
         model.surface.bake_occlusion(&mut section.hull);
         model.surface.bake_occlusion(&mut section.machinery);
@@ -151,15 +224,21 @@ pub fn model(class: ShipClass) -> ShipModel {
     model
 }
 
+/// The same in a coat of paint, for whoever takes it apart.
+pub fn assemble_painted(coat: Coat) -> ShipModel {
+    assemble_with(coat, true)
+}
+
 /// Geometry only; `model` adds the slower occlusion pass.
 pub fn assemble(class: ShipClass) -> ShipModel {
-    assemble_with(class, true)
+    assemble_with(Coat::plain(class), true)
 }
 
 /// The same with or without the arms that hold loose parts.
-fn assemble_with(class: ShipClass, moored: bool) -> ShipModel {
+fn assemble_with(coat: Coat, moored: bool) -> ShipModel {
+    let class = coat.class;
     let ship = spec(class);
-    let paint = colors(ship.faction);
+    let paint = coated(ship.faction, coat.paint);
     let mut kit = Kit::new(ship, &paint);
     match class {
         ShipClass::Dover => earth::dover(&mut kit),
@@ -2248,7 +2327,7 @@ mod tests {
                 std::thread::spawn(move || {
                     let ship = spec(class);
                     let third = ship.length as f32 / 6.0;
-                    let mut sections = assemble_with(class, false).sections;
+                    let mut sections = assemble_with(Coat::plain(class), false).sections;
                     let paint = colors(ship.faction);
                     let bounds = [-third, third];
                     mooring::plan(class, &mut sections, &panels(ship), &paint, bounds)

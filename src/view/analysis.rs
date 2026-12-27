@@ -422,7 +422,7 @@ fn show_ghost(
     let Some(class) = wanted.filter(|_| !shown) else {
         return;
     };
-    let Some(entry) = yard.classes.get(&class) else {
+    let Some(entry) = yard.hull(spec(class)) else {
         return;
     };
     let target = Arc::new(spec(class).clone());

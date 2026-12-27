@@ -336,7 +336,7 @@ fn pick_hit(
         return;
     }
     let ship = game.battle.ship(id);
-    let Some(entry) = yard.classes.get(&ship.spec.class) else {
+    let Some(entry) = yard.hull(&ship.spec) else {
         return;
     };
     stage(
@@ -453,7 +453,7 @@ fn replay_chosen(
         }
         return;
     }
-    let Some(entry) = yard.classes.get(&hit.ship.spec.class) else {
+    let Some(entry) = yard.hull(&hit.ship.spec) else {
         return;
     };
     *staged = Some(hit.time);

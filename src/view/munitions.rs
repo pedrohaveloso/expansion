@@ -133,7 +133,7 @@ pub fn spawn_page(
     page_title_to(page, f, "Oficina", bench.origin());
     let plain = choices(class).rails.len() == 1;
     if !plain {
-        workshop::spawn_tabs(page, f, shelf);
+        workshop::spawn_tabs(page, f, shelf, (bench, class), loadout.fit);
     }
     if shelf == Shelf::Parts && !plain {
         workshop::spawn_parts(page, f, bench, class, loadout);

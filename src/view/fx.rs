@@ -629,7 +629,7 @@ fn show_impact(
     impact: &Impact,
 ) {
     let ship = game.battle.ship(id);
-    let Some(entry) = yard.classes.get(&ship.spec.class) else {
+    let Some(entry) = yard.hull(&ship.spec) else {
         return;
     };
     let dir = impact.dir.as_vec3();

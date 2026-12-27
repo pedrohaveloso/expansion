@@ -6,6 +6,7 @@ use super::menu::{Page, page_title};
 use super::munitions::Bench;
 use super::portraits::close_up;
 use super::ui::{BAD, GOOD, Style, Tone, WARN, clickable, column, meter, row};
+use crate::boarding::Haul;
 use crate::campaign::{
     Campaign, FILE, HUNTED, MAX_SQUADRON, Phase, REFIT_PRICE, SECTORS, SIGNALS, ShipRecord, Stop,
 };
@@ -303,6 +304,9 @@ fn spawn_journey(page: &mut ChildSpawnerCommands, f: &Style, campaign: &Campaign
                     }
                 });
             }
+            if !campaign.hulks.is_empty() {
+                spawn_hulks(left, f, campaign);
+            }
             if campaign.phase == Phase::Docked {
                 spawn_stop(left, f, campaign);
             }
@@ -409,6 +413,64 @@ fn spawn_line(map: &mut ChildSpawnerCommands, from: Vec2, to: Vec2, color: Color
         UiTransform::from_rotation(Rot2::radians(along.y.atan2(along.x))),
         BackgroundColor(color),
     ));
+}
+
+/// Enemies left adrift: who is still aboard, and the odds of each thing a party could go for.
+fn spawn_hulks(parent: &mut ChildSpawnerCommands, f: &Style, campaign: &Campaign) {
+    let paint = &f.livery;
+    let (party, drill) = campaign.party();
+    parent.spawn(card(f, px(MAP.x))).with_children(|panel| {
+        panel.spawn(row(14.0)).with_children(|head| {
+            head.spawn(f.glyph(Glyph::Craft, 34.0, paint.stripe));
+            head.spawn(f.bold("Abordar uma nave à deriva", 26.0, paint.pale));
+            head.spawn(f.glyph(Glyph::Crew, 20.0, paint.soft));
+            head.spawn(f.bold(&format!("{party} dos nossos"), 20.0, paint.soft));
+        });
+        for (index, hulk) in campaign.hulks.iter().enumerate() {
+            panel.spawn(row(14.0)).with_children(|line| {
+                line.spawn(close_up(f, hulk.class, 150.0));
+                line.spawn(Node {
+                    width: px(250),
+                    ..column(0.0)
+                })
+                .with_children(|words| {
+                    words.spawn(f.bold(&hulk.name, 21.0, paint.pale));
+                    words.spawn(row(6.0)).with_children(|aboard| {
+                        aboard.spawn(f.text(spec(hulk.class).name, 18.0, paint.soft));
+                        aboard.spawn(f.glyph(Glyph::Crew, 16.0, paint.soft));
+                        aboard.spawn(f.bold(&hulk.defenders.to_string(), 18.0, paint.soft));
+                        aboard.spawn(f.text(hulk.danger(party), 18.0, paint.soft));
+                    });
+                });
+                for haul in Haul::ALL {
+                    let able = party > 0 && campaign.may_take(hulk, haul);
+                    let chance = hulk.chance(haul, party, drill) * 100.0;
+                    let node = Node {
+                        width: px(186),
+                        height: px(52),
+                        padding: UiRect::horizontal(px(14)),
+                        justify_content: JustifyContent::SpaceBetween,
+                        ..row(8.0)
+                    };
+                    let mut button = if able {
+                        line.spawn((
+                            clickable(Tone::Plain, node),
+                            act(move |campaign| campaign.board_hulk(index, haul)),
+                        ))
+                    } else {
+                        line.spawn((node, BackgroundColor(paint.field.with_alpha(0.4))))
+                    };
+                    button.with_children(|words| {
+                        let ink = if able { paint.pale } else { paint.soft };
+                        words.spawn(f.bold(haul.name(), 20.0, ink));
+                        if able {
+                            words.spawn(f.bold(&format!("{chance:.0}%"), 20.0, paint.stripe));
+                        }
+                    });
+                }
+            });
+        }
+    });
 }
 
 /// What can be done at the current stop.
@@ -775,7 +837,7 @@ fn spawn_magazines(line: &mut ChildSpawnerCommands, f: &Style, index: usize) {
             },
         ),
         children![
-            f.glyph(Glyph::Ammo, 16.0, f.livery.pale),
+            f.glyph(Glyph::Wrench, 16.0, f.livery.pale),
             f.bold("Oficina", 18.0, f.livery.pale)
         ],
         observe(move |_: On<Activate>, mut page: ResMut<Page>| {

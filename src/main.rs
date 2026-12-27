@@ -66,15 +66,21 @@ fn parse(mut args: impl Iterator<Item = String>) -> Options {
     options
 }
 
-/// Six digits, one for each line of the workshop: `000211` is spaced armour, armoured
+/// Six digits, one for each line of the workshop, and one more for the coat of paint: `000211` is spaced armour, armoured
 /// radiators and a heat sink.
 fn fit(parts: &str) -> Option<Fit> {
     let digits: Vec<usize> = parts
         .chars()
         .map(|digit| digit.to_digit(10).map(|digit| digit as usize))
         .collect::<Option<_>>()?;
-    let [rail, cannon, special, plating, cooling, bay] = digits[..] else {
+    let (parts, paint) = digits.split_at_checked(6)?;
+    let [rail, cannon, special, plating, cooling, bay] = *parts else {
         return None;
+    };
+    let paint = match paint {
+        [] => 0,
+        [paint] => *paint as u8,
+        _ => return None,
     };
     Some(Fit {
         rail: rail as u8,
@@ -83,6 +89,7 @@ fn fit(parts: &str) -> Option<Fit> {
         plating: *Plating::ALL.get(plating)?,
         cooling: *Cooling::ALL.get(cooling)?,
         bay: *Bay::ALL.get(bay)?,
+        paint,
     })
 }
 
@@ -110,7 +117,7 @@ mod tests {
             ..Fit::default()
         };
         assert_eq!(fit("010302"), Some(wanted));
-        for wrong in ["", "01030", "0103020", "01030x", "000900"] {
+        for wrong in ["", "01030", "01030200", "01030x", "000900"] {
             assert_eq!(fit(wrong), None, "{wrong}");
         }
     }

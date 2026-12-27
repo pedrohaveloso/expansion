@@ -1,7 +1,7 @@
 //! What the workshop bolts on a hull: plates over the plating, other radiators and the pod of
 //! the service bay. The same rules dress every class, following the surface of its own model.
 
-use super::{Colors, Dice, Section, bake, colors, scaled, v};
+use super::{Colors, Dice, Section, bake, coated, colors, scaled, v};
 use crate::sim::fit::{Bay, Cooling, Plating};
 use crate::sim::spec::{Faction, ModuleKind, ShipSpec};
 use crate::view::meshes::{Builder, Bvh, Paint};
@@ -165,7 +165,7 @@ const TILE: Paint = [0.045, 0.047, 0.055];
 
 /// Everything the workshop adds to the outside of a ship.
 pub fn trim(ship: &ShipSpec, surface: &Bvh) -> Section {
-    let paint = colors(ship.faction);
+    let paint = coated(ship.faction, ship.fit.paint);
     let mut s = Section::new();
     let mut dice = Dice(ship.class as u32 * 11 + 3, 0);
     let long = (ship.length as f32 / 20.0).clamp(2.4, 7.0);

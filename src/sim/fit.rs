@@ -208,7 +208,12 @@ pub struct Fit {
     pub plating: Plating,
     pub cooling: Cooling,
     pub bay: Bay,
+    /// Which of the coats of paint of the nation it wears.
+    pub paint: u8,
 }
+
+/// Coats of paint each nation has.
+pub const COATS: u8 = 4;
 
 /// Weapons a class can mount.
 #[derive(Debug, Clone, PartialEq)]
@@ -326,6 +331,7 @@ impl Fit {
         usize::from(self.rail) < choices.rails.len()
             && usize::from(self.cannon) < choices.cannons.len()
             && usize::from(self.special) < choices.specials.len()
+            && self.paint < COATS
             && (!plain || self == Self::default())
     }
 

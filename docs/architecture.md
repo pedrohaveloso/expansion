@@ -3,6 +3,7 @@
 ```text
 src/
   main.rs        opções de linha de comando
+  boarding.rs    abordagem das naves à deriva, na campanha
   career.rs      pesquisa, munição escolhida e escalação da carreira
   lineage.rs     lugar, ano, história e ascendência de cada nave no tabuleiro
   campaign.rs    regras da campanha e formato do salvamento
@@ -72,6 +73,7 @@ src/
     chart.rs     mapa tático em 3D
     reach.rs     faixa de alcance do míssil
     radar.rs     radar
+    markings.rs  nome, número e marcas de vitória pintados no casco
     hitcam.rs    câmera de impacto em raio-X
     ships.rs     entidades das naves e mísseis, modelos sob demanda
     wrecks.rs    cortes do casco e destroços
@@ -254,7 +256,7 @@ cargo run -- --demo --mode 2 --rate 4 --shot /caminho/b.png 8 --burst 6
 | `--mode` | 0 personalizada, 1 a 12 operações, 20 sobrevivência, 21 carreira, 22 campo de tiro, 30 a 34 lições |
 | `--place` | posição em `Place::ALL` |
 | `--ship` | posição em `ShipClass::ALL` |
-| `--fit` | peças da nave de `--ship`, um dígito por linha da oficina: railgun, canhão, arma especial, casco, radiador e baia. `000111` são placas extras, painéis blindados e tanque de calor |
+| `--fit` | peças da nave de `--ship`, um dígito por linha da oficina: railgun, canhão, arma especial, casco, radiador e baia, e um sétimo para a pintura. `000111` são placas extras, painéis blindados e tanque de calor |
 | `--preset` | na personalizada: 0 duelo, 1 esquadras, 2 três nações, 3 e 4 frotas de 16 e de 32 |
 | `--distance` | metros entre os lados |
 | `--skill` | habilidade das tripulações inimigas, em porcentagem; abaixo de 35 os sensores revelam tudo |

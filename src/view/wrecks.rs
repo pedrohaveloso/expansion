@@ -2,12 +2,12 @@
 //! ship was hit, plus loose plates and beams.
 
 use super::game::{Game, Screen, step_battle};
-use super::hulls::{Section, assemble};
+use super::hulls::{Coat, Section, assemble_painted};
 use super::meshes::{Builder, Corner, Paint};
 use super::noise::{hash, value3};
 use super::ships::Wrecks;
 use super::world::{Palette, faction_index};
-use crate::sim::spec::{ModuleKind, ShipClass, ShipSpec, spec};
+use crate::sim::spec::{ModuleKind, ShipSpec, spec};
 use crate::sim::{Loss, ShipId};
 use bevy::asset::RenderAssetUsages;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
@@ -400,23 +400,23 @@ struct Cut {
 /// so they only go to the graphics card once a ship of the class breaks up.
 #[derive(Resource, Default)]
 struct Breakers {
-    cut: HashMap<ShipClass, Vec<Cut>>,
-    ready: HashMap<ShipClass, Vec<Debris>>,
-    working: HashMap<ShipClass, Mutex<Receiver<Vec<Cut>>>>,
+    cut: HashMap<Coat, Vec<Cut>>,
+    ready: HashMap<Coat, Vec<Debris>>,
+    working: HashMap<Coat, Mutex<Receiver<Vec<Cut>>>>,
 }
 
 impl Breakers {
-    fn debris(&mut self, class: ShipClass, meshes: &mut Assets<Mesh>) -> Option<&[Debris]> {
-        if let Some(pieces) = self.cut.remove(&class) {
+    fn debris(&mut self, coat: Coat, meshes: &mut Assets<Mesh>) -> Option<&[Debris]> {
+        if let Some(pieces) = self.cut.remove(&coat) {
             let debris = pieces.into_iter().map(|piece| Debris {
                 center: piece.center,
                 meshes: piece
                     .meshes
                     .map(|mesh| mesh.map(|mesh| Mesh3d(meshes.add(mesh)))),
             });
-            self.ready.insert(class, debris.collect());
+            self.ready.insert(coat, debris.collect());
         }
-        self.ready.get(&class).map(Vec::as_slice)
+        self.ready.get(&coat).map(Vec::as_slice)
     }
 }
 
@@ -448,9 +448,9 @@ impl Plugin for WrecksPlugin {
 
 fn clear_field(game: Res<Game>, mut broken: ResMut<Broken>, mut breakers: ResMut<Breakers>) {
     broken.0.clear();
-    let present = |class: &ShipClass| game.battle.ships.iter().any(|s| s.spec.class == *class);
-    breakers.ready.retain(|class, _| present(class));
-    breakers.cut.retain(|class, _| present(class));
+    let present = |coat: &Coat| game.battle.ships.iter().any(|s| Coat::of(&s.spec) == *coat);
+    breakers.ready.retain(|coat, _| present(coat));
+    breakers.cut.retain(|coat, _| present(coat));
 }
 
 /// Classes being cut at the same time. A whole fleet at once would take every core from the
@@ -464,8 +464,8 @@ fn cut_hulls(game: Res<Game>, mut breakers: ResMut<Breakers>) {
         working,
     } = &mut *breakers;
     for ship in &game.battle.ships {
-        let class = ship.spec.class;
-        if cut.contains_key(&class) || ready.contains_key(&class) || working.contains_key(&class) {
+        let coat = Coat::of(&ship.spec);
+        if cut.contains_key(&coat) || ready.contains_key(&coat) || working.contains_key(&coat) {
             continue;
         }
         if working.len() >= CUTTERS {
@@ -474,7 +474,7 @@ fn cut_hulls(game: Res<Game>, mut breakers: ResMut<Breakers>) {
         let (sender, receiver) = channel();
         std::thread::spawn(move || {
             let mut pieces = Vec::new();
-            for fragment in shatter(spec(class), &assemble(class).sections) {
+            for fragment in shatter(spec(coat.class), &assemble_painted(coat).sections) {
                 pieces.push(Cut {
                     center: fragment.center,
                     meshes: [fragment.shell, fragment.guts, fragment.edges]
@@ -484,7 +484,7 @@ fn cut_hulls(game: Res<Game>, mut breakers: ResMut<Breakers>) {
             // Nobody is left to receive it if the game closed meanwhile.
             let _ = sender.send(pieces);
         });
-        working.insert(class, Mutex::new(receiver));
+        working.insert(coat, Mutex::new(receiver));
     }
     let mut finished = Vec::new();
     for (class, receiver) in &*working {
@@ -586,7 +586,7 @@ fn break_ships(
         if !ship.destroyed || broken.0.contains(&ship.id) {
             continue;
         }
-        let Some(debris) = breakers.debris(ship.spec.class, &mut meshes) else {
+        let Some(debris) = breakers.debris(Coat::of(&ship.spec), &mut meshes) else {
             continue;
         };
         broken.0.insert(ship.id);
@@ -703,6 +703,7 @@ fn drift(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sim::spec::ShipClass;
 
     fn area(mesh: &Builder) -> f32 {
         (0..mesh.triangles())
@@ -717,7 +718,7 @@ mod tests {
     fn hulls_break_into_many_pieces_without_losing_any_plate() {
         for class in ShipClass::EVERY {
             let ship = spec(class);
-            let sections = assemble(class).sections;
+            let sections = assemble_painted(Coat::plain(class)).sections;
             let plates: f32 = sections.iter().map(|section| area(&section.hull)).sum();
             let seeds = seeds(ship);
             let mut pieces = blank(&seeds);
