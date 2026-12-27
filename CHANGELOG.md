@@ -16,7 +16,10 @@ O que muda para quem joga, da versão mais nova para a mais antiga.
 - Em "Munição", cada esquadrilha recebe um tipo de caça: ataque, interceptadora ou bombardeira. São nove modelos, três por nação.
 - `6` escolhe um caça para receber ordens sozinho, `U` o recolhe e `O` mostra a batalha pela câmera dele.
 - Um painel mostra o combustível de cada caça, a ordem que ele segue e a distância até o alvo.
-- A batalha personalizada aceita até 64 naves, com opções prontas de 16 contra 16 e 32 contra 32. Com amigos o limite continua em 16.
+- A batalha personalizada aceita até 64 naves, sozinho ou com amigos.
+- Em "Esquadras" e "Três nações" você escolhe o total de naves, e ele é dividido igualmente entre os lados. A nave de cada jogador entra na conta.
+- As partidas com amigos usam cerca de oito vezes menos internet.
+- Nas partidas com amigos, o menu do `Esc` lista quem está jogando e como está a conexão de cada um. Essa informação saiu da tela da batalha.
 - A página da batalha personalizada tem uma coluna por nação, com cada nave numa linha e a quantidade ao lado. O botão de iniciar não sai mais da tela.
 - Uma tela de carregamento aparece ao abrir o jogo e antes de cada batalha. A luta só começa quando todas as naves estão prontas.
 - Quem perde a nave pode acompanhar as naves aliadas com `Tab`, ouvindo o que cada uma ouve, ou voar pelo espaço com a câmera livre, na tecla `C`. Funciona também nas partidas com amigos.

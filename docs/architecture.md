@@ -25,6 +25,7 @@ src/
     ship.rs      voo, energia, calor, tripulação
     repair.rs    engenheiros: quem vai aonde, incêndios e consertos
     passages.rs  caminhos dentro do casco e passarelas entre as partes
+    packing.rs   números curtos para a rede
     share.rs     divide entre núcleos as perguntas de uma batalha grande
     hangar.rs    esquadrilhas: ordens, lançamento, pouso e recarga
     special.rs   lasers, obuseiros, foguetes e minas
@@ -117,7 +118,8 @@ Um computador cria a sala e roda a batalha de verdade. Os outros constroem a mes
 
 - **Relógio adiantado.** O convidado roda alguns passos à frente do anfitrião, o bastante para os comandos dele chegarem três passos antes de serem usados. O anfitrião informa essa folga em cada boletim, e o convidado acelera ou desacelera até 6% para mantê-la. Assim a própria nave responde na hora.
 - **Previsão.** A cópia usa a mesma física de voo (`Ship::coast`), sem sorteios e sem dano. Como as naves têm muita inércia, a posição prevista erra por pouco.
-- **Correção.** Vinte vezes por segundo chega um boletim (`Report`) com posição, giro e comandos de todas as naves, mísseis e iscas, mais a condição interna de um quinto das naves. `Battle::correct` refaz o voo desde aquele instante e puxa a cópia 30% em direção ao resultado; acima de 60 m, ela salta.
+- **Correção.** Vinte vezes por segundo cada convidado recebe um boletim (`Report`) feito para ele (`Audience`). A nave dele, o alvo e as doze mais próximas vêm em todos; as outras, em um a cada três. O que há dentro das naves vem a cada quarto de segundo para a dele e o alvo, e a cada segundo para o resto. Dos mísseis vai a lista dos que ainda voam e o estado de um quarto deles, porque a cópia os conduz pelas mesmas regras. Uma isca só é informada ao nascer. `Battle::correct` refaz o voo desde aquele instante e puxa a cópia 30% em direção ao resultado; acima de 60 m, ela salta.
+- **Tamanho.** `sim/packing.rs` encurta os números: posições em relação à nave de quem recebe, em passos de 3 cm, e direções em 3 ou 6 bytes. Com 64 naves são cerca de 100 KB/s por convidado, com pico perto de 180. `cargo test --lib traffic_report -- --ignored --nocapture` mede isso.
 - **Notícias.** O que não pode se perder (acertos, avarias, tiros de railgun, reforços, resultado) vai em ordem e com garantia (`News`).
 - **Tiros.** O disparo do convidado aparece na tela dele na hora. Quem decide se acertou é o anfitrião.
 - **Desconfiança.** Tudo que chega é validado: direções normalizadas, índices conferidos, tamanhos limitados. Um dado novo que cite uma nave precisa da mesma conferência, em `Event::fits`, `Tally::fits` ou `Torpedo::is_sound`. A cópia aceita até 400 naves (`MAX_ROSTER`), contando as destruídas.

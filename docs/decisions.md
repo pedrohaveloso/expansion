@@ -357,3 +357,13 @@ No Linux, o alocador padrão guarda para cada thread a memória que ela usou, e 
 ## 2026-12-26: threads do Bevy na simulação
 
 A simulação criava threads novas três vezes por passo, o que levava mais tempo do que algumas das contas divididas entre elas. Ela passou a usar o `ComputeTaskPool`, que já existe no jogo. É a única peça do Bevy em `sim/` além da matemática, e não muda o resultado: batalhas inteiras, comparadas antes e depois, terminaram iguais em cada posição, peça e tripulante.
+
+## 2026-12-26: 64 naves também com amigos
+
+Revê "até 64 naves, ou 16 com amigos". O limite vinha do tamanho dos envios, e a medição mostrou que quase tudo era desperdício: cada míssil ocupava 150 bytes em todos os boletins, embora a cópia já soubesse conduzi-lo. Com 64 naves, cada convidado recebia 1 MB/s em média. Com o formato novo são cerca de 100 KB/s, menos do que uma batalha de 16 naves gastava antes.
+
+As naves distantes passaram a ser corrigidas quase sete vezes por segundo, em vez de vinte. Em um teste com 64 naves, atraso e perda de pacotes, metade delas fica a menos de um metro do lugar certo, e 99%, a menos de doze.
+
+## 2026-12-26: total de naves dividido por igual
+
+Os atalhos de 16 contra 16 e 32 contra 32 saíram. "Esquadras" e "Três nações" agora aceitam qualquer total, e os lados ficam sempre do mesmo tamanho. As naves de quem joga contam no lado delas, para que chegar mais um amigo não desequilibre a batalha ao dividir de novo.

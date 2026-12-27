@@ -40,8 +40,10 @@ O anfitrião decide a batalha, mas nenhum dos lados confia no outro.
 | Um caça precisa de um porta-naves que já está na batalha | `Newcomer::is_sound` | `craft_need_a_carrier_that_is_already_there` |
 | Um convite precisa descrever uma batalha possível | `Visit::sit` | `only_battles_that_make_sense_are_joined` |
 | Uma campanha recebida passa pela mesma conferência de uma salva | `Campaign::is_usable` | `campaigns_from_nowhere_are_refused`, `impossible_campaigns_are_refused` |
-| Posição que não é um número é ignorada | `Motion::is_sound` | `ships_reported_nowhere_stay_where_they_are` |
+| Posição que não é um número não tem como ser escrita | `Steps`, em `sim/packing.rs` | `amounts_survive_the_trip`, `ships_reported_nowhere_stay_where_they_are` |
 | Mísseis só citam naves presentes | `Torpedo::is_sound` | `torpedoes_of_missing_ships_are_ignored` |
+| Um boletim só muda naves e mísseis que existem, e precisa de um ponto de referência válido | `Battle::correct`, em `sim/replica.rs` | `a_report_about_what_is_not_there_changes_nothing`, `a_report_from_nowhere_changes_nothing` |
+| Ordem para um caça que não existe é ignorada | `Console::controls` | `orders_to_craft_that_do_not_exist_are_dropped` |
 | Eventos só citam naves e peças presentes | `Event::fits` | `events_about_missing_parts_are_ignored` |
 | Feitos só citam naves presentes, cada uma perdida uma vez | `Tally::fits` | `deeds_against_missing_ships_wait_until_they_arrive`, `nobody_is_lost_twice` |
 | Uma batalha tem até 400 naves | `Battle::welcome` | `a_crowd_of_newcomers_stops_at_the_limit` |
