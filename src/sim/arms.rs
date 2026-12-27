@@ -1180,6 +1180,9 @@ pub enum Special {
     Estatica,
     Veu,
     Chiado,
+    Balestra,
+    Virote,
+    Ariete,
 }
 
 /// How a special weapon works.
@@ -1193,6 +1196,8 @@ pub enum Method {
     Rockets,
     /// Missiles that wait.
     Mines(Missile),
+    /// A slow, heavy slug that corrects its course while its gas lasts.
+    Coilgun,
     /// Noise that blinds whoever is in front of it, and tells everybody where it comes from.
     Jammer,
 }
@@ -1220,6 +1225,8 @@ pub struct SpecialSpec {
     pub fragments: usize,
     /// Distance from the hull, or from a missile, at which a shell bursts, metres.
     pub fuse: f64,
+    /// Speed a guided slug can spend correcting its course, m/s.
+    pub steer: f64,
     /// Added to the heat of the ship by a shot, or by a second of light.
     pub heat: f64,
 }
@@ -1241,6 +1248,7 @@ const fn laser(name: &'static str, faction: Faction, role: &'static str) -> Spec
         damage: 5.0,
         fragments: 0,
         fuse: 0.0,
+        steer: 0.0,
         heat: 0.030,
     }
 }
@@ -1296,6 +1304,22 @@ const fn mines(
     }
 }
 
+const fn coilgun(name: &'static str, faction: Faction, role: &'static str) -> SpecialSpec {
+    SpecialSpec {
+        method: Method::Coilgun,
+        rounds: 20,
+        reload: 9.0,
+        speed: 3_000.0,
+        range: 13_000.0,
+        spread: 0.0010,
+        penetration: 700.0,
+        damage: 24.0,
+        steer: 420.0,
+        heat: 0.030,
+        ..laser(name, faction, role)
+    }
+}
+
 /// `damage` is how loud it is.
 const fn jammer(name: &'static str, faction: Faction, role: &'static str) -> SpecialSpec {
     SpecialSpec {
@@ -1308,7 +1332,7 @@ const fn jammer(name: &'static str, faction: Faction, role: &'static str) -> Spe
     }
 }
 
-static SPECIALS: [SpecialSpec; 15] = [
+static SPECIALS: [SpecialSpec; 18] = [
     laser(
         "Farol 2 MW",
         Faction::Earth,
@@ -1441,10 +1465,45 @@ static SPECIALS: [SpecialSpec; 15] = [
             "Cega mais os sensores e esquenta mais",
         )
     },
+    coilgun(
+        "Balestra 240 mm",
+        Faction::Earth,
+        "Projétil lento que corrige o rumo",
+    ),
+    SpecialSpec {
+        rounds: 26,
+        reload: 7.0,
+        speed: 3_800.0,
+        range: 15_000.0,
+        penetration: 560.0,
+        damage: 18.0,
+        steer: 520.0,
+        heat: 0.026,
+        ..coilgun(
+            "Virote 180 mm",
+            Faction::Venus,
+            "Projétil guiado mais leve, rápido e ágil",
+        )
+    },
+    SpecialSpec {
+        rounds: 14,
+        reload: 12.0,
+        speed: 2_400.0,
+        range: 11_000.0,
+        penetration: 980.0,
+        damage: 36.0,
+        steer: 330.0,
+        heat: 0.040,
+        ..coilgun(
+            "Aríete 320 mm",
+            Faction::Saturn,
+            "Projétil guiado pesado, que mal faz curva",
+        )
+    },
 ];
 
 impl Special {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 18] = [
         Self::Farol,
         Self::Prisma,
         Self::Macarico,
@@ -1460,6 +1519,9 @@ impl Special {
         Self::Estatica,
         Self::Veu,
         Self::Chiado,
+        Self::Balestra,
+        Self::Virote,
+        Self::Ariete,
     ];
 
     pub fn spec(self) -> &'static SpecialSpec {
@@ -1479,6 +1541,7 @@ impl SpecialSpec {
             weapon: match self.method {
                 Method::Laser | Method::Jammer => Weapon::Laser,
                 Method::Rockets => Weapon::Rocket,
+                Method::Coilgun => Weapon::Coil,
                 Method::Howitzer | Method::Mines(_) => Weapon::Shell,
             },
             origin,

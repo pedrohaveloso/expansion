@@ -476,6 +476,17 @@ fn react(
                             shake.add(0.5);
                         }
                     }
+                    Method::Coilgun => {
+                        // Magnets, no powder: a ring of light and the frost it shakes loose.
+                        fx.flash(muzzle, shooter.vel, 14.0, 0.10, ARC * 30.0);
+                        let ring = (Vec3::new(0.45, 0.7, 1.0) * 1.2).extend(0.0);
+                        fx.spot(Spot::Shell, muzzle, shooter.vel, [1.0, 11.0], 0.35, ring);
+                        let push = shooter.vel + dir * 14.0;
+                        fx.gas(muzzle, push, [0.8, 5.0], 0.8, STEAM, 0.22);
+                        if *ship == game.watched().id {
+                            shake.add(0.6);
+                        }
+                    }
                     Method::Rockets => {
                         fx.flash(muzzle, shooter.vel, 8.0, 0.12, HOT * 20.0);
                         let push = shooter.vel - dir * 30.0;
@@ -522,7 +533,7 @@ fn react(
                         Weapon::Pdc | Weapon::Fragment => 0.05,
                         Weapon::Rocket => 0.35,
                         Weapon::Shell => 0.7,
-                        Weapon::Slug => 1.3,
+                        Weapon::Slug | Weapon::Coil => 1.3,
                         Weapon::Torpedo => 1.8,
                     });
                 }
@@ -586,7 +597,7 @@ fn react(
             }
             Event::RockHit { pos, weapon } => {
                 let (count, speed, size) = match weapon {
-                    Weapon::Slug => (70, 360.0, 26.0),
+                    Weapon::Slug | Weapon::Coil => (70, 360.0, 26.0),
                     Weapon::Shell | Weapon::Rocket => (24, 200.0, 12.0),
                     Weapon::Pdc | Weapon::Torpedo | Weapon::Fragment | Weapon::Laser => {
                         (3, 80.0, 3.0)
@@ -655,7 +666,7 @@ fn show_impact(
         Weapon::Laser => (3, 60.0, 0.7),
         Weapon::Rocket => (34, 260.0, 1.6),
         Weapon::Shell => (60, 330.0, 2.4),
-        Weapon::Slug => (120, 560.0, 1.9),
+        Weapon::Slug | Weapon::Coil => (120, 560.0, 1.9),
         Weapon::Torpedo => (130, 420.0, 5.5),
     };
     let (point, normal) =
@@ -674,7 +685,7 @@ fn show_impact(
         // The warhead itself shows up as a detonation.
         Weapon::Pdc | Weapon::Fragment | Weapon::Laser | Weapon::Torpedo => {}
         Weapon::Rocket | Weapon::Shell => fx.explosion(world, ship.vel, size * 1.3),
-        Weapon::Slug => {
+        Weapon::Slug | Weapon::Coil => {
             // Armour turned to vapour, thrown back the way the slug came.
             let back = ship.vel + out * 38.0;
             fx.fire(world, back, [size * 0.8, size * 4.2], 0.30);
@@ -686,6 +697,7 @@ fn show_impact(
     let tear = match impact.weapon {
         _ if impact.outcome == Outcome::Ricochet => 0.0,
         Weapon::Slug => 1.7,
+        Weapon::Coil => 2.1,
         Weapon::Rocket => 1.3,
         Weapon::Torpedo => 3.4,
         Weapon::Shell | Weapon::Pdc | Weapon::Fragment | Weapon::Laser => 0.0,
@@ -838,6 +850,14 @@ fn simulate(game: Res<Game>, mut fx: ResMut<Fx>) {
             fx.gas(pos, drift, [0.8, 5.0], 1.0, SOOT * 1.5, 0.26);
         }
     }
+    for round in game.battle.rounds.iter().filter(|r| r.steer > 0.0) {
+        // Puffs of the jets that keep a guided slug on course.
+        if fx.roll() < dt * 9.0 {
+            let pos = game.on_screen(round.pos, round.vel);
+            let push = round.vel * 0.9 + fx.direction() * 40.0;
+            fx.gas(pos, push, [0.5, 3.2], 0.6, STEAM, 0.24);
+        }
+    }
     for torpedo in game.battle.torpedoes.iter().filter(|t| t.is_burning()) {
         if fx.roll() < dt * 26.0 {
             let back = game.on_screen(torpedo.pos, torpedo.vel) - torpedo.nose * 4.0;
@@ -977,6 +997,10 @@ fn draw(
                 Weapon::Shell => {
                     let tint = Vec3::new(1.0, 0.58, 0.22) * 14.0;
                     line(head - motion * flown.min(0.010), head, 0.42, tint);
+                }
+                Weapon::Coil => {
+                    let tint = Vec3::new(0.55, 0.95, 1.0) * 16.0;
+                    line(head - motion * flown.min(0.016), head, 0.55, tint);
                 }
                 Weapon::Rocket => {
                     let glow = if round.age < 1.0 { 12.0 } else { 2.5 };

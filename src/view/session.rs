@@ -396,6 +396,7 @@ pub fn ending(battle: &Battle, id: ShipId) -> String {
             Weapon::Torpedo | Weapon::Fragment => "um míssil",
             Weapon::Pdc => "os canhões",
             Weapon::Shell => "um obus",
+            Weapon::Coil => "um projétil guiado",
             Weapon::Rocket => "uma salva de foguetes",
             Weapon::Laser => "o laser",
         };

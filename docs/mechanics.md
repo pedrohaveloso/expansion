@@ -175,7 +175,7 @@ Cada nave pode trocar seis coisas, sem custo de pesquisa (`src/sim/fit.rs`). Tod
 
 - **Railgun:** a de fábrica, a um tamanho acima e a um abaixo, da mesma nação. Uma arma maior demora mais para recarregar e leva menos projéteis.
 - **Canhões de defesa:** os da nação. Algumas classes têm também um canhão que só elas montam.
-- **Arma especial:** pode ser trocada por um interferidor ou pelos canhões de defesa que ela substituiu. Um lançador de minas só pode voltar a ser canhão.
+- **Arma especial:** pode ser trocada por um interferidor, por um canhão de bobinas ou pelos canhões de defesa que ela substituiu. Um lançador de minas só pode voltar a ser canhão.
 - **Casco**
 
 | Casco | Espessura | Peso | Contra o quê |
@@ -302,6 +302,15 @@ Setenta e cinco classes trocam um a quatro canhões de defesa por uma arma espec
 | Granizo 122 mm, Enxame 90 mm, Chuvisco 140 mm | uma por nação | Foguetes sem guiagem. O casulo esvazia uma salva inteira de 6, 8 ou 10. |
 | Ouriço, Caravela, Abrolho | uma por nação | Minas. Ficam paradas por até 4 minutos e perseguem o primeiro inimigo que se aproximar. |
 | Estática, Véu, Chiado | uma por nação | Interferidor. Um clique liga, outro desliga. Corta os sensores de quem está em um cone de 34° na direção do alvo, tanto mais quanto mais perto. Esquenta a nave e a denuncia para todos. Várias naves espalhadas ainda enxergam umas pelas outras. |
+| Balestra 240 mm, Virote 180 mm, Aríete 320 mm | uma por nação | Canhão de bobinas, só pela Oficina. Dispara um projétil guiado, detalhado abaixo. |
+
+O projétil do canhão de bobinas voa a cerca de um quinto da velocidade do da railgun e corrige o rumo com jatos de gás. A cada passo ele calcula por quanto passaria longe do alvo e empurra para o lado, com no máximo 130 m/s², até gastar a reserva da tabela (`guide`, em `src/sim/special.rs`). Uma queima longa em linha reta não basta para escapar, mas trocar de direção várias vezes esgota o gás. Um interferidor apontado para a nave que atirou enfraquece as correções. Blindagem espaçada resiste 40% mais a ele.
+
+| Canhão | Velocidade | Penetração | Dano | Recarga | Correção | Munição |
+| --- | --- | --- | --- | --- | --- | --- |
+| Balestra 240 mm | 3,0 km/s | 700 mm | 24 | 9 s | 420 m/s | 20 |
+| Virote 180 mm | 3,8 km/s | 560 mm | 18 | 7 s | 520 m/s | 26 |
+| Aríete 320 mm | 2,4 km/s | 980 mm | 36 | 12 s | 330 m/s | 14 |
 
 Com a arma especial na mão, um círculo mostra onde ela precisa apontar para acertar o alvo e quantos segundos o tiro leva. O círculo fica amarelo quando o alvo está longe demais, e cinza quando nenhuma peça consegue apontar para lá. Basta olhar perto do alvo ou do círculo para a direção de tiro acertar a mira. A railgun tem um círculo igual.
 

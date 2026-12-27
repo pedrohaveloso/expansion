@@ -16,6 +16,8 @@ const RIPPLE: f64 = 0.09;
 const PULSE: f64 = 0.2;
 /// Seconds a mine waits before it gives up.
 pub const VIGIL: f64 = 240.0;
+/// Push of the jets of a guided slug, m/s².
+const JETS: f64 = 130.0;
 /// Heat at which lasers shut down by themselves.
 const TOO_HOT: f64 = 0.92;
 
@@ -54,7 +56,7 @@ impl Battle {
         let (dir, flight) = match weapon.method {
             Method::Mines(_) => return None,
             Method::Laser | Method::Jammer => (offset.try_normalize()?, 0.0),
-            Method::Howitzer | Method::Rockets => {
+            Method::Howitzer | Method::Rockets | Method::Coilgun => {
                 lead_direction(offset, prey.vel - ship.vel, prey.acc, weapon.speed)?
             }
         };
@@ -97,7 +99,8 @@ impl Battle {
             }
             match weapon.method {
                 Method::Laser => self.shine(index, gun, weapon, output),
-                Method::Howitzer => self.shell(index, gun, weapon, output),
+                Method::Howitzer => self.shell(index, gun, weapon, output, Weapon::Shell),
+                Method::Coilgun => self.shell(index, gun, weapon, output, Weapon::Coil),
                 Method::Rockets => self.ripple(index, gun, weapon, output),
                 Method::Mines(kind) => self.lay(index, gun, weapon, kind),
                 Method::Jammer => self.jam(index, gun, weapon, output),
@@ -282,7 +285,7 @@ impl Battle {
         }
     }
 
-    fn shell(&mut self, index: usize, gun: usize, weapon: &SpecialSpec, output: f64) {
+    fn shell(&mut self, index: usize, gun: usize, weapon: &SpecialSpec, output: f64, kind: Weapon) {
         let ship = &self.ships[index];
         let wanted = ship.controls.fire_special;
         let goal = match ship.controls.special_aim {
@@ -296,7 +299,7 @@ impl Battle {
         let ready = state.cooldown <= 0.0 && state.rounds > 0 && self.ships[index].safety <= 0.0;
         if wanted && steady && ready {
             self.ships[index].gadgets[gun].cooldown = weapon.reload / output;
-            self.throw(index, gun, weapon, Weapon::Shell);
+            self.throw(index, gun, weapon, kind);
         }
     }
 
@@ -351,6 +354,8 @@ impl Battle {
             vel: ship.vel + dir * weapon.speed,
             age: 0.0,
             life: weapon.range * 1.4 / weapon.speed,
+            seek: ship.controls.target.filter(|_| weapon.steer > 0.0),
+            steer: weapon.steer,
         };
         self.rounds.push(round);
         self.events.push(Event::SpecialFired {
@@ -401,6 +406,32 @@ impl Battle {
         });
     }
 
+    /// Gas jets nudge a guided slug towards where its target is going to be. It spends little, so
+    /// whoever keeps changing course outruns it.
+    pub(super) fn guide(&self, round: &mut Round) {
+        let Some(prey) = round.seek.and_then(|id| self.ships.get(id.0)) else {
+            return;
+        };
+        if round.steer <= 0.0 || prey.destroyed || !prey.is_present() {
+            return;
+        }
+        let owner = &self.ships[round.owner.0];
+        let part = prey.part_position(owner.controls.aim_part);
+        let (offset, closing) = (part - round.pos, prey.vel - round.vel);
+        let left = -offset.dot(closing) / closing.length_squared().max(1.0);
+        if left <= DT {
+            return;
+        }
+        // How far off it would pass if nobody did anything else.
+        let miss = offset + closing * left;
+        let push = (miss * 3.0 / (left * left)).clamp_length_max(JETS * self.clarity(owner));
+        let spent = push.length() * DT;
+        if spent > 0.0 {
+            round.vel += push * DT * (round.steer / spent).min(1.0);
+            round.steer -= spent;
+        }
+    }
+
     /// Shells burst beside what they were fired at; anything small nearby goes with it.
     pub(super) fn shell_bursts(&mut self, round: &Round, weapon: &SpecialSpec) -> bool {
         let copy = self.replica.is_some();
@@ -437,6 +468,7 @@ impl Battle {
 
 #[cfg(test)]
 mod tests {
+    use super::super::arms::{Slug, Special};
     use super::super::math::look_rotation;
     use super::super::navigation::bank;
     use super::super::spec::ShipClass;
@@ -493,6 +525,73 @@ mod tests {
         run(&mut battle, 4.0);
         assert!(battle.tallies[me.0].torpedoes_stopped >= 2);
         assert!(battle.ships[me.0].heat > cold + 0.03);
+    }
+
+    /// Hits of a coilgun on somebody who burns sideways, changing sides every `beat` seconds.
+    fn coil_hits(beat: f64, guided: bool) -> usize {
+        let (mut battle, me, foe) = armed(ShipClass::Tasman, ShipClass::Gibraltar, 9_000.0);
+        let mut spec = (*battle.ships[me.0].spec).clone();
+        spec.arms.special = Some(Special::Balestra);
+        battle.ships[me.0].spec = spec.into();
+        for gadget in &mut battle.ships[me.0].gadgets {
+            (gadget.rounds, gadget.cooldown) = (20, 0.0);
+        }
+        battle.ships[me.0].controls.fire_special = true;
+        let mut hits = 0;
+        for step in 0..(60.0 / DT) as usize {
+            let side = if ((step as f64 * DT / beat) as usize).is_multiple_of(2) {
+                1.0
+            } else {
+                -1.0
+            };
+            battle.ships[foe.0].vel += DVec3::X * side * 30.0 * DT;
+            battle.ships[me.0].heat = 0.0;
+            battle.step();
+            if !guided {
+                for round in &mut battle.rounds {
+                    round.steer = 0.0;
+                }
+            }
+            let struck = |event: &&Event| matches!(event, Event::Impact { impact, .. } if impact.weapon == Weapon::Coil);
+            hits += battle.events.iter().filter(struck).count();
+            battle.events.clear();
+        }
+        hits
+    }
+
+    #[test]
+    fn a_guided_slug_follows_a_turn_that_a_blind_one_misses() {
+        let (guided, blind) = (coil_hits(4.0, true), coil_hits(4.0, false));
+        assert!(
+            guided >= 4 && guided > blind * 2,
+            "{guided} against {blind}"
+        );
+    }
+
+    #[test]
+    fn a_guided_slug_runs_out_of_gas() {
+        let (mut battle, me, foe) = armed(ShipClass::Tasman, ShipClass::Gibraltar, 9_000.0);
+        let mut round = Round {
+            id: 1,
+            weapon: Weapon::Coil,
+            slug: Slug::Dart,
+            owner: me,
+            team: 0,
+            pos: DVec3::ZERO,
+            prev_pos: DVec3::ZERO,
+            vel: DVec3::NEG_Z * 3_000.0,
+            age: 0.0,
+            life: 9.0,
+            seek: Some(foe),
+            steer: 100.0,
+        };
+        battle.ships[foe.0].pos = DVec3::new(4_000.0, 0.0, -9_000.0);
+        for _ in 0..180 {
+            battle.guide(&mut round);
+        }
+        let turned = (round.vel - DVec3::NEG_Z * 3_000.0).length();
+        assert!((95.0..101.0).contains(&turned), "{turned}");
+        assert!(round.steer <= 0.0);
     }
 
     #[test]

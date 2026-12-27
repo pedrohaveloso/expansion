@@ -534,6 +534,9 @@ impl Battle {
 
     fn step_rounds(&mut self) {
         let mut rounds = std::mem::take(&mut self.rounds);
+        for round in rounds.iter_mut().filter(|round| round.seek.is_some()) {
+            self.guide(round);
+        }
         let ships = self.ships.iter();
         let ships = Lane::new(ships.map(|ship| (ship.prev_pos, ship.pos, ship.spec.radius)));
         let missiles = self.torpedoes.iter();
@@ -628,7 +631,7 @@ impl Battle {
             }
             if closest_approach(from, to).1 < reach_out {
                 torpedo.integrity -= match round.weapon {
-                    Weapon::Slug | Weapon::Rocket => f64::INFINITY,
+                    Weapon::Slug | Weapon::Rocket | Weapon::Coil => f64::INFINITY,
                     Weapon::Shell => 7.0,
                     Weapon::Pdc | Weapon::Torpedo | Weapon::Fragment | Weapon::Laser => {
                         cannon.stopping_power()
@@ -677,7 +680,7 @@ impl Battle {
                     let rail = arms.rail.spec();
                     (rail.speed, rail.penetrator(round.slug, origin, dir))
                 }
-                (Weapon::Shell | Weapon::Rocket, Some(weapon)) => {
+                (Weapon::Shell | Weapon::Rocket | Weapon::Coil, Some(weapon)) => {
                     (weapon.speed, weapon.penetrator(origin, dir))
                 }
                 _ => (cannon.speed, cannon.penetrator(belt, origin, dir)),
@@ -1054,6 +1057,8 @@ mod tests {
             vel: DVec3::NEG_X * 14_000.0,
             age: 0.0,
             life: 5.0,
+            seek: None,
+            steer: 0.0,
         });
         for _ in 0..30 {
             battle.step();

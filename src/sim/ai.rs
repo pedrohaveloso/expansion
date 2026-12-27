@@ -478,7 +478,7 @@ impl Pilot {
                 me.heat < if me.is_jamming() { 0.75 } else { 0.45 } && distance < weapon.range
             }
             Method::Laser => danger > 12.0 && me.heat < 0.45 && distance < weapon.range * 0.7,
-            Method::Howitzer => distance < weapon.range * 0.85,
+            Method::Howitzer | Method::Coilgun => distance < weapon.range * 0.85,
             Method::Rockets => distance < weapon.range * (0.55 + 0.25 * self.skill),
             Method::Mines(_) => {
                 // In front of somebody who is coming this way.

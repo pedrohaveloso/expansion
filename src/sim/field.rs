@@ -421,6 +421,8 @@ mod tests {
             vel: DVec3::NEG_X * 14_000.0,
             age: 0.0,
             life: 5.0,
+            seek: None,
+            steer: 0.0,
         });
         for _ in 0..60 {
             battle.step();

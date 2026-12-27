@@ -197,7 +197,7 @@ fn armament(f: &Style, ship: &ShipSpec, shares: &[f32; 6]) -> Vec<Armament> {
                 facts[0].1 = format!("{} km", figure(mine.spec().ambush / 1000.0, 1));
                 facts.push((Glyph::Frangible, mine.spec().fragments.to_string()));
             }
-            Method::Howitzer | Method::Rockets => {
+            Method::Howitzer | Method::Rockets | Method::Coilgun => {
                 facts.push((
                     Glyph::Pierce,
                     format!("{} mm", figure(weapon.penetration, 0)),

@@ -284,6 +284,22 @@ def engines() -> None:
     save("thruster", finish(looped(jet, 0.5), 1.2, 0))
 
 
+def coilgun() -> None:
+    """One knock for each magnet the slug passes, each sooner than the last, and no blast."""
+    for take, magnets in enumerate((5, 6)):
+        out = np.zeros(int(1.9 * RATE))
+        at = 0.02
+        for magnet in range(magnets):
+            knock = shove(0.4, 300 + 70 * magnet, 70 + 12 * magnet, 40, 13)
+            start = int(at * RATE)
+            out[start : start + len(knock)] += knock * (0.45 + 0.55 * magnet / magnets)
+            at += 0.055 * 0.78**magnet
+        hum = ring(1.9, [(100, 0.5, 3.0), (200, 0.3, 3.6), (302 + take * 7, 0.15, 4.5)])
+        frame = ring(1.9, [(58, 0.6, 2.4), (133, 0.3, 3.4), (221, 0.12, 5.0)])
+        out = mix(1.9, (0.0, 1.0, out), (0.0, 0.35, hum), (at, 0.8, frame), (at, 1.0, shove(1.7, 150, 34, 14, 3.4)))
+        save(f"coil{take}", finish(room(low(out, 3_800), 0.9, 0.28), 1.9))
+
+
 def controls() -> None:
     save("click", finish(low(load("sfx/switch_01", 1.0)[: int(0.16 * RATE)], 7_000), 1.0, 0.04))
 
@@ -293,5 +309,5 @@ if __name__ == "__main__":
         sys.exit(__doc__)
     SOURCE = Path(sys.argv[1])
     OUTPUT = Path(sys.argv[2] if len(sys.argv) > 2 else "assets/sounds")
-    for part in (cannons, railgun, launches, hits, explosions, special_weapons, hangar, engines, controls):
+    for part in (cannons, railgun, launches, hits, explosions, special_weapons, hangar, engines, controls, coilgun):
         part()

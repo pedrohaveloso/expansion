@@ -281,7 +281,10 @@ fn spawn_guns(page: &mut ChildSpawnerCommands, f: &Style, stand: &Stand, nation:
         });
     let heavy = Special::ALL
         .into_iter()
-        .filter(|s| s.spec().faction == nation && s.spec().method == Method::Howitzer)
+        .filter(|s| {
+            let meant_for_hulls = matches!(s.spec().method, Method::Howitzer | Method::Coilgun);
+            s.spec().faction == nation && meant_for_hulls
+        })
         .map(|special| {
             let threat = Threat::Special(special);
             (
@@ -290,7 +293,7 @@ fn spawn_guns(page: &mut ChildSpawnerCommands, f: &Style, stand: &Stand, nation:
                 special.spec().penetration,
             )
         });
-    shelf("Canhões e obuseiro", cannons.chain(heavy).collect());
+    shelf("Canhões e armas especiais", cannons.chain(heavy).collect());
 }
 
 /// The same gun, whatever it is loaded with.

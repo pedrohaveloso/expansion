@@ -312,7 +312,7 @@ fn weapon_glyph(weapon: Weapon) -> Glyph {
         Weapon::Slug => Glyph::Railgun,
         Weapon::Torpedo | Weapon::Fragment => Glyph::Missiles,
         Weapon::Pdc => Glyph::Turret,
-        Weapon::Shell | Weapon::Rocket | Weapon::Laser => Glyph::Special,
+        Weapon::Shell | Weapon::Rocket | Weapon::Laser | Weapon::Coil => Glyph::Special,
     }
 }
 

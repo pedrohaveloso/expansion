@@ -32,7 +32,7 @@ São 132 naves, 44 por nação, cada uma com modelo próprio. Cada nação tem u
 
 ![Árvore de tecnologia do Diretório de Vênus](docs/images/tree.jpg)
 
-A menor nave tem 28 m e a maior, 218 m. Clicar em uma a abre em 3D, com a ficha ao lado. Cada nação tem seus próprios mísseis, railguns, canhões, lasers, obuseiros, foguetes e minas, e nenhum é igual ao de outra.
+A menor nave tem 28 m e a maior, 218 m. Clicar em uma a abre em 3D, com a ficha ao lado. Cada nação tem seus próprios mísseis, railguns, canhões, lasers, obuseiros, foguetes, minas e canhões de bobinas, e nenhum é igual ao de outra.
 
 Na **Oficina** você troca railgun, canhões, casco, radiadores e o que vai na baia de serviço. As peças vêm com a nave, mudam a aparência e os números dela, e o botão **Testar** abre um campo de tiro. Na aba **Munição** ficam os mísseis e projéteis que ela leva e, nos porta-naves, o tipo de caça de cada esquadrilha.
 
@@ -68,7 +68,7 @@ A conexão é direta entre os computadores sempre que os roteadores permitem. Qu
 | `Y` | igualar a velocidade com a do alvo |
 | `F` | manter o nariz na solução de tiro |
 | `1` `2` `3` e clique | railgun, canhões de defesa no manual, mísseis; `1` ou `3` de novo troca a munição |
-| `4` e clique | arma especial: laser, obuseiro, foguetes, minas ou interferidor |
+| `4` e clique | arma especial: laser, obuseiro, foguetes, minas, interferidor ou canhão de bobinas |
 | `5` e clique | mandar uma esquadrilha atacar ou proteger quem está na mira; `5` de novo troca de esquadrilha |
 | `6` e clique | o mesmo, com um caça de cada vez |
 | `U` | recolher a esquadrilha, ou só o caça escolhido com `6` |

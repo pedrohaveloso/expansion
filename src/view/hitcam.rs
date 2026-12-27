@@ -295,7 +295,7 @@ pub fn weight(subject: ShipId, ship: ShipId, by: ShipId, impact: &Impact) -> f32
     }
     let mut weight = match impact.weapon {
         Weapon::Torpedo => 4.0,
-        Weapon::Slug => 3.0,
+        Weapon::Slug | Weapon::Coil => 3.0,
         Weapon::Shell => 2.0,
         Weapon::Pdc | Weapon::Fragment | Weapon::Rocket | Weapon::Laser => 0.0,
     };

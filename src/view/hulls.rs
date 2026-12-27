@@ -2493,7 +2493,9 @@ mod tests {
             if let Some(special) = ship.arms.special
                 && matches!(
                     special.spec().method,
-                    crate::sim::arms::Method::Howitzer | crate::sim::arms::Method::Rockets
+                    crate::sim::arms::Method::Howitzer
+                        | crate::sim::arms::Method::Rockets
+                        | crate::sim::arms::Method::Coilgun
                 )
             {
                 let ahead = bevy::math::DVec3::NEG_Z;

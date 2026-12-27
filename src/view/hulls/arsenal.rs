@@ -1013,6 +1013,7 @@ pub fn special(model: Special) -> Section {
         Special::Granizo | Special::Enxame | Special::Chuvisco => pod(&mut s, model, &paint),
         Special::Ourico | Special::Caravela | Special::Abrolho => rack(&mut s, model, &paint),
         Special::Estatica | Special::Veu | Special::Chiado => antenna(&mut s, model, &paint),
+        Special::Balestra | Special::Virote | Special::Ariete => coils(&mut s, model, &paint),
     }
     bake(&mut s);
     s
@@ -1102,6 +1103,99 @@ fn laser(s: &mut Section, model: Special, paint: &Colors) {
             for x in [0.5f32, -0.5] {
                 s.machinery
                     .pipe(v(x, 0.2, 0.9), v(x * 0.7, 1.1, -1.4), 0.11, 8, paint.accent);
+            }
+        }
+    }
+}
+
+/// Copper windings of a coilgun, bright enough to be told from any other barrel.
+const COPPER: Paint = [0.95, 0.46, 0.20];
+
+/// A coilgun is a row of magnets on a rail, with nothing between them but the tube.
+fn coils(s: &mut Section, model: Special, paint: &Colors) {
+    let (bore, reach, rings) = match model {
+        Special::Balestra => (0.34, 4.9, 5),
+        Special::Virote => (0.24, 5.5, 8),
+        _ => (0.50, 4.2, 3),
+    };
+    let axis = 1.0;
+    s.machinery.at(Transform::from_xyz(0.0, axis, 0.0), |b| {
+        b.lathe(
+            &[
+                (0.9, 0.0),
+                (0.9, bore * 1.2),
+                (-reach, bore * 1.2),
+                (-reach, bore * 0.8),
+                (-reach + 0.6, bore * 0.7),
+                (-reach + 0.6, 0.0),
+            ],
+            20,
+            |segment| if segment > 2 { [0.03; 3] } else { paint.metal },
+        );
+    });
+    let gap = (reach - 0.7) / rings as f32;
+    for ring in 0..rings {
+        let at = -0.75 - ring as f32 * gap;
+        let long = gap * 0.27;
+        s.machinery.at(Transform::from_xyz(0.0, axis, at), |b| {
+            b.lathe(
+                &[
+                    (long, bore * 1.2),
+                    (long, bore * 2.1),
+                    (long * 0.7, bore * 2.2),
+                    (-long * 0.7, bore * 2.2),
+                    (-long, bore * 2.1),
+                    (-long, bore * 1.2),
+                ],
+                20,
+                |segment| if segment == 2 { COPPER } else { paint.dark },
+            );
+        });
+    }
+    match model {
+        // Two limbs brace the magnets, like the bow it is named after.
+        Special::Balestra => {
+            for side in [-1.0f32, 1.0] {
+                let root = v(side * 0.95, 0.75, 0.4);
+                let tip = v(side * bore * 2.3, axis, -reach + 1.0);
+                s.machinery.pipe(root, tip, 0.12, 10, paint.metal);
+                s.hull.block(
+                    v(side * 0.95, 0.8, 0.5),
+                    v(0.28, 0.55, 0.9),
+                    0.12,
+                    paint.main,
+                );
+            }
+            s.hull
+                .block(v(0.0, 0.75, 1.1), v(0.8, 0.6, 0.45), 0.14, paint.second);
+        }
+        // One slim spine above the tube and a cell on each side.
+        Special::Virote => {
+            s.machinery.pipe(
+                v(0.0, axis + bore * 2.6, 0.6),
+                v(0.0, axis + bore * 2.6, -reach + 0.8),
+                0.09,
+                10,
+                paint.accent,
+            );
+            for side in [-0.75f32, 0.75] {
+                s.hull.pipe(
+                    v(side, 0.75, -0.7),
+                    v(side, 0.75, 1.2),
+                    0.32,
+                    16,
+                    paint.main,
+                );
+            }
+        }
+        // A slab of capacitors as heavy as what it throws.
+        _ => {
+            s.hull
+                .block(v(0.0, 0.75, 0.75), v(1.35, 0.75, 0.95), 0.2, paint.main);
+            for column in 0..4 {
+                let x = column as f32 * 0.62 - 0.93;
+                s.machinery
+                    .pipe(v(x, 1.4, 0.8), v(x, 2.0, 0.8), 0.24, 12, paint.accent);
             }
         }
     }

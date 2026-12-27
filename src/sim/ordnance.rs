@@ -36,6 +36,9 @@ pub struct Round {
     /// Seconds in flight.
     pub age: f64,
     pub life: f64,
+    /// Ship a guided slug corrects its course towards, and the speed it can still spend on it.
+    pub seek: Option<ShipId>,
+    pub steer: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -376,6 +379,8 @@ impl Battle {
                     vel: ship.vel + dir * cannon.speed,
                     age: 0.0,
                     life: PDC_LIFE.max(cannon.range * 1.4 / cannon.speed),
+                    seek: None,
+                    steer: 0.0,
                 });
             }
         }
@@ -508,6 +513,8 @@ impl Battle {
                     vel: ship.vel + dir * rail.speed,
                     age: 0.0,
                     life: 6.0,
+                    seek: None,
+                    steer: 0.0,
                 });
             }
             if self.replica.is_some() {

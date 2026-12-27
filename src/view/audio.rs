@@ -49,6 +49,7 @@ effects! {
     slam: ["slam0", "slam1", "slam2"],
     boom: ["boom0", "boom1"],
     howitzer: ["howitzer0", "howitzer1"],
+    coil: ["coil0", "coil1"],
     rocket: ["rocket0", "rocket1", "rocket2"],
     mine: ["mine"],
     laser: ["laser"],
@@ -457,6 +458,7 @@ fn play_events(
                 let special = game.battle.ship(*ship).spec.arms.special;
                 match special.map(|special| special.spec().method) {
                     Some(Method::Howitzer) => play(&effects.howitzer, 0.7),
+                    Some(Method::Coilgun) => play(&effects.coil, 0.75),
                     Some(Method::Rockets) => play(&effects.rocket, 0.45),
                     Some(Method::Mines(_)) => play(&effects.mine, 0.6),
                     // Heard for as long as it shines, in `mix_loops`.
@@ -466,7 +468,7 @@ fn play_events(
             Event::CraftLaunched { .. } => play(&effects.catapult, 0.55),
             Event::CraftLanded { .. } => play(&effects.clamps, 0.5),
             Event::Impact { impact, .. } => match impact.weapon {
-                Weapon::Slug => blow = blow.max(0.85),
+                Weapon::Slug | Weapon::Coil => blow = blow.max(0.85),
                 Weapon::Torpedo => blow = blow.max(1.0),
                 Weapon::Shell => blow = blow.max(0.55),
                 Weapon::Laser => {}
@@ -627,6 +629,7 @@ mod tests {
             ("slam", &effects.slam),
             ("boom", &effects.boom),
             ("howitzer", &effects.howitzer),
+            ("coil", &effects.coil),
             ("rocket", &effects.rocket),
             ("mine", &effects.mine),
             ("catapult", &effects.catapult),

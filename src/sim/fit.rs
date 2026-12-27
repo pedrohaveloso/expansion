@@ -96,7 +96,7 @@ pub(super) fn resistance(plating: Plating, weapon: Weapon) -> f64 {
         // What arrives as a point leaves the first sheet as a cloud.
         (Plating::Spaced, Weapon::Slug) => 1.9,
         (Plating::Spaced, Weapon::Torpedo) => 1.75,
-        (Plating::Spaced, Weapon::Rocket) => 1.4,
+        (Plating::Spaced, Weapon::Rocket | Weapon::Coil) => 1.4,
         _ => 1.0,
     }
 }
@@ -249,13 +249,14 @@ pub fn choices(class: ShipClass) -> Choices {
     }));
     let mut specials = vec![arms.special];
     if let Some(special) = arms.special {
-        // Mines leave through a rack, where no antenna can turn.
+        // Mines leave through a rack, where nothing can turn.
         if !matches!(special.spec().method, Method::Mines(_) | Method::Jammer) {
-            specials.push(Some(match nation {
-                Faction::Earth => Special::Estatica,
-                Faction::Venus => Special::Veu,
-                Faction::Saturn => Special::Chiado,
-            }));
+            let [coilgun, jammer] = match nation {
+                Faction::Earth => [Special::Balestra, Special::Estatica],
+                Faction::Venus => [Special::Virote, Special::Veu],
+                Faction::Saturn => [Special::Ariete, Special::Chiado],
+            };
+            specials.extend([Some(jammer), Some(coilgun)]);
         }
         specials.push(None);
     }

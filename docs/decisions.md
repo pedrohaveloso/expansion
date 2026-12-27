@@ -423,3 +423,7 @@ O nome da nave é pintado em uma textura pequena e assentado sobre as chapas, co
 ## 2026-12-27: sem sombras de contato
 
 O Bevy 0.20 traz sombras de contato calculadas na tela. Testadas na qualidade alta, elas cobriram rochas e cascos com um pontilhado, porque o cálculo conta com um filtro temporal para juntar os quadros, e o jogo usa MSAA para manter nítidos os traçantes e os textos do casco. Ficaram de fora.
+
+## 2026-12-27: canhão de bobinas entre o obuseiro e a railgun
+
+Faltava uma arma de longo alcance que punisse quem voa sempre na mesma direção sem depender de mísseis, que os canhões de defesa derrubam. O projétil é lento o bastante para dar tempo de reagir e corrige o rumo com uma reserva limitada, para que a resposta seja manobrar em vez de só acelerar. Nenhuma nave sai do estaleiro com ele: é uma troca feita na Oficina, no lugar da arma especial.

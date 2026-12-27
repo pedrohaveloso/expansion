@@ -33,7 +33,7 @@ src/
     train.rs     naves de apoio, petroleiros e a ogiva dirigida
     trial.rs     tiros de ensaio contra uma nave fora de batalha
     hangar.rs    esquadrilhas: ordens, lançamento, pouso e recarga
-    special.rs   lasers, obuseiros, foguetes e minas
+    special.rs   lasers, obuseiros, foguetes, minas, interferidores e canhões de bobinas
     damage.rs    trajeto de um projétil dentro da nave
     ordnance.rs  disparo e voo de tiros, mísseis e iscas
     ai.rs        comandante automático e ordens

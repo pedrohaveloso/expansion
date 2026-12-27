@@ -19,13 +19,15 @@ pub enum Weapon {
     Shell,
     Rocket,
     Laser,
+    /// The heavy guided slug of a coilgun.
+    Coil,
 }
 
 impl Weapon {
     /// Enough energy to break whatever it meets, and not just to damage it.
     pub fn is_heavy(self) -> bool {
         match self {
-            Self::Slug | Self::Torpedo => true,
+            Self::Slug | Self::Torpedo | Self::Coil => true,
             Self::Pdc | Self::Fragment | Self::Shell | Self::Rocket | Self::Laser => false,
         }
     }
@@ -39,6 +41,7 @@ impl Weapon {
             Self::Shell => "Granada",
             Self::Rocket => "Foguete",
             Self::Laser => "Laser",
+            Self::Coil => "Projétil guiado",
         }
     }
 }
@@ -258,6 +261,7 @@ pub fn strike(
 fn scar(ship: &mut Ship, at: DVec3, shot: &Penetrator, through: f64) {
     let (radius, depth) = match shot.weapon {
         Weapon::Slug => (2.6, 0.85),
+        Weapon::Coil => (2.8, 0.70),
         Weapon::Torpedo => (3.0, 0.80),
         Weapon::Rocket => (1.8, 0.45),
         Weapon::Shell => (1.6, 0.30),
@@ -332,7 +336,7 @@ fn pierce(
 fn splinters(shot: &Penetrator, share: f64) -> usize {
     let whole = match shot.weapon {
         Weapon::Pdc => 3,
-        Weapon::Slug => 16,
+        Weapon::Slug | Weapon::Coil => 16,
         Weapon::Torpedo => 14,
         Weapon::Shell => 9,
         Weapon::Rocket => 7,

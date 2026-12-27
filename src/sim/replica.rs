@@ -954,6 +954,8 @@ impl Battle {
             vel,
             age: 0.0,
             life: 6.0,
+            seek: None,
+            steer: 0.0,
         });
         self.next_round
     }

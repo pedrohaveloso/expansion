@@ -541,7 +541,7 @@ mod tests {
     #[ignore = "draws pictures instead of checking anything"]
     fn kit_sheet() {
         use crate::view::{glyphs, vistas};
-        const SHEET: UVec2 = UVec2::new(1960, 1890);
+        const SHEET: UVec2 = UVec2::new(1960, 2090);
         let mut sheet = [19u8, 41, 79, 255].repeat((SHEET.x * SHEET.y) as usize);
         let mut place = |picture: Image, x: usize, y: usize, size: UVec2| {
             // Only the first level: the smaller copies follow it.
@@ -576,11 +576,11 @@ mod tests {
             }
         }
         for (index, glyph) in glyphs::Glyph::ALL.iter().enumerate() {
-            let (x, y) = (index % 22 * 88 + 10, 1090 + index / 22 * 88);
+            let (x, y) = (index % 22 * 88 + 10, 1290 + index / 22 * 88);
             place(glyphs::draw(*glyph), x, y, UVec2::splat(64));
         }
         for (index, view) in vistas::views().into_iter().enumerate() {
-            let (x, y) = (index % 5 * 390, 1470 + index / 5 * 200);
+            let (x, y) = (index % 5 * 390, 1670 + index / 5 * 200);
             place(view, x, y, UVec2::new(380, 190));
         }
         std::fs::create_dir_all("target/gallery").expect("folder");

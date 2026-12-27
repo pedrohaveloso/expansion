@@ -1318,7 +1318,7 @@ const EVERY_KEY: [(&str, &[(&str, &str)]); 4] = [
         "Atirar",
         &[
             ("1 2 3", "railgun, canhões, mísseis"),
-            ("4", "laser, obus, foguetes, minas ou interferidor"),
+            ("4", "arma especial da nave"),
             ("1 1", "trocar a munição; 3 3 troca o míssil"),
             ("Clique", "atirar"),
             ("G", "lançar mísseis direto"),

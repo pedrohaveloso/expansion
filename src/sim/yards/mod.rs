@@ -222,7 +222,10 @@ impl ShipSpec {
         let laid = matches!(weapon.spec().method, Method::Mines(_));
         let scale = (self.length / 90.0).clamp(0.8, 1.7);
         // What is meant for ships has to turn to the bow, whatever way the ring leaned.
-        let hunts = matches!(weapon.spec().method, Method::Howitzer | Method::Rockets);
+        let hunts = matches!(
+            weapon.spec().method,
+            Method::Howitzer | Method::Rockets | Method::Coilgun
+        );
         for &place in places {
             let mut mount = self.pdcs[place];
             if hunts {
