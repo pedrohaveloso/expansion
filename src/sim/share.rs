@@ -2,6 +2,7 @@
 //! changing it goes through here, and answers come back in order, so a battle is the same on
 //! any computer.
 
+use bevy::tasks::{ComputeTaskPool, TaskPool};
 use std::sync::OnceLock;
 
 /// Applies `work` to every item and collects the answers in the order of the items. `least` is
@@ -13,7 +14,7 @@ pub(super) fn among_cores<T, R>(
 ) -> Vec<R>
 where
     T: Send,
-    R: Send,
+    R: Send + 'static,
 {
     /// The rest are left for drawing and for the system.
     const MOST: usize = 6;
@@ -35,21 +36,19 @@ where
         return run(0, items);
     }
     let size = items.len().div_ceil(crews);
-    let mut parts = items.chunks_mut(size).enumerate();
-    std::thread::scope(|scope| {
-        let mine = parts.next();
-        let others: Vec<_> = parts
-            .map(|(turn, part)| scope.spawn(move || run(turn * size, part)))
-            .collect();
-        let mut answers = mine.map_or_else(Vec::new, |(_, part)| run(0, part));
-        for other in others {
-            match other.join() {
-                Ok(more) => answers.extend(more),
-                Err(panic) => std::panic::resume_unwind(panic),
-            }
+    // Threads that already exist: starting new ones took longer than some of the questions.
+    let pool = ComputeTaskPool::get_or_init(TaskPool::default);
+    let parts = pool.scope(|scope| {
+        for (turn, part) in items.chunks_mut(size).enumerate() {
+            let run = &run;
+            scope.spawn(async move { run(turn * size, part) });
         }
-        answers
-    })
+    });
+    let mut answers = Vec::with_capacity(items.len());
+    for part in parts {
+        answers.extend(part);
+    }
+    answers
 }
 
 #[cfg(test)]

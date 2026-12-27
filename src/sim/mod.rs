@@ -197,38 +197,71 @@ pub struct Battle {
     guns_ahead: u64,
 }
 
+/// Something a round can hit, as it is during one step.
+struct Obstacle {
+    /// Place along the axis the lane is sorted by.
+    along: f64,
+    from: DVec3,
+    /// How far it gets from there, its own size included.
+    reach: f64,
+    /// Place in the original list.
+    index: usize,
+}
+
 /// Things that rounds can hit, in the order they lie along one axis. Thousands of rounds are in
 /// the air in a large battle, and almost everything is far from almost all of them.
 struct Lane {
-    /// Where each one starts the step, and its place in the original list.
-    line: Vec<(f64, usize)>,
-    /// The farthest any of them gets from there, its own size included.
+    line: Vec<Obstacle>,
+    axis: usize,
+    /// The largest reach of all.
     margin: f64,
 }
 
 impl Lane {
     fn new(things: impl Iterator<Item = (DVec3, DVec3, f64)>) -> Self {
-        let mut margin = 0.0f64;
         let mut line = Vec::new();
+        let (mut margin, mut low, mut high) = (0.0f64, DVec3::INFINITY, DVec3::NEG_INFINITY);
         for (index, (from, to, radius)) in things.enumerate() {
-            margin = margin.max(from.distance(to) + radius);
-            line.push((from.x, index));
+            let reach = from.distance(to) + radius;
+            margin = margin.max(reach);
+            (low, high) = (low.min(from), high.max(from));
+            line.push(Obstacle {
+                along: 0.0,
+                from,
+                reach,
+                index,
+            });
         }
-        line.sort_by(|a, b| a.0.total_cmp(&b.0));
-        Self { line, margin }
+        // The more spread out they are, the fewer lie beside any one round.
+        let axis = (high - low).max_position();
+        for thing in &mut line {
+            thing.along = thing.from[axis];
+        }
+        line.sort_by(|a, b| a.along.total_cmp(&b.along));
+        Self { line, axis, margin }
     }
 
-    /// Fills `near` with whatever a path could touch, in the original order.
+    /// Whatever a path could touch, in no particular order.
+    fn passing(&self, from: DVec3, to: DVec3) -> impl Iterator<Item = usize> {
+        let path = from.distance(to);
+        let (along, reach) = (from[self.axis], path + self.margin);
+        let first = self
+            .line
+            .partition_point(|thing| thing.along < along - reach);
+        self.line[first..]
+            .iter()
+            .take_while(move |thing| thing.along <= along + reach)
+            .filter(move |thing| {
+                let reach = path + thing.reach;
+                from.distance_squared(thing.from) <= reach * reach
+            })
+            .map(|thing| thing.index)
+    }
+
+    /// The same, written over `near` in the original order.
     fn beside(&self, from: DVec3, to: DVec3, near: &mut Vec<usize>) {
         near.clear();
-        let reach = from.distance(to) + self.margin;
-        let first = self.line.partition_point(|(x, _)| *x < from.x - reach);
-        for (x, index) in &self.line[first..] {
-            if *x > from.x + reach {
-                break;
-            }
-            near.push(*index);
-        }
+        near.extend(self.passing(from, to));
         near.sort_unstable();
     }
 }
@@ -465,6 +498,8 @@ impl Battle {
         let ships = Lane::new(ships.map(|ship| (ship.prev_pos, ship.pos, ship.spec.radius)));
         let missiles = self.torpedoes.iter();
         let missiles = Lane::new(missiles.map(|torpedo| (torpedo.prev_pos, torpedo.pos, 12.0)));
+        let rocks = self.rocks.iter();
+        let rocks = Lane::new(rocks.map(|rock| (rock.center, rock.center, rock.radius)));
         let lanes = [&ships, &missiles];
         // Nearly all of them touch nothing, which can be told without changing anything.
         let alone = among_cores(&mut rounds, 700, |_, round| {
@@ -472,7 +507,7 @@ impl Battle {
             round.pos += round.vel * DT;
             round.age += DT;
             round.life -= DT;
-            round.life > 0.0 && self.is_alone(round, lanes)
+            round.life > 0.0 && self.is_alone(round, &rocks, lanes)
         });
         let mut near = Vec::new();
         let mut alone = alone.into_iter();
@@ -486,30 +521,31 @@ impl Battle {
     }
 
     /// Whether a round surely meets nothing during the current step.
-    fn is_alone(&self, round: &Round, [ships, missiles]: [&Lane; 2]) -> bool {
+    fn is_alone(&self, round: &Round, rocks: &Lane, [ships, missiles]: [&Lane; 2]) -> bool {
         // Shells burst beside things, by rules of their own.
-        if round.weapon == Weapon::Shell || self.blocked_by(round.prev_pos, round.pos).is_some() {
+        if round.weapon == Weapon::Shell {
             return false;
         }
-        let mut near = Vec::new();
-        missiles.beside(round.prev_pos, round.pos, &mut near);
-        for &index in &near {
+        let (start, end) = (round.prev_pos, round.pos);
+        let struck = |index: usize| self.rocks[index].crossing(start, end).is_some();
+        if rocks.passing(start, end).any(struck) {
+            return false;
+        }
+        let near_missile = |index: usize| {
             let torpedo = &self.torpedoes[index];
-            let from = round.prev_pos - torpedo.prev_pos;
-            let reach = (round.pos - torpedo.pos - from).length() + 12.0;
-            if torpedo.team != round.team && from.length_squared() <= reach * reach {
-                return false;
-            }
+            let from = start - torpedo.prev_pos;
+            let reach = (end - torpedo.pos - from).length() + 12.0;
+            torpedo.team != round.team && from.length_squared() <= reach * reach
+        };
+        if missiles.passing(start, end).any(near_missile) {
+            return false;
         }
-        ships.beside(round.prev_pos, round.pos, &mut near);
-        for &index in &near {
+        let near_ship = |index: usize| {
             let ship = &self.ships[index];
-            let (from, to) = (round.prev_pos - ship.prev_pos, round.pos - ship.pos);
-            if ship.team != round.team && closest_approach(from, to).1 <= ship.spec.radius {
-                return false;
-            }
-        }
-        true
+            let (from, to) = (start - ship.prev_pos, end - ship.pos);
+            ship.team != round.team && closest_approach(from, to).1 <= ship.spec.radius
+        };
+        !ships.passing(start, end).any(near_ship)
     }
 
     /// Resolves collisions of one round during the current step.
