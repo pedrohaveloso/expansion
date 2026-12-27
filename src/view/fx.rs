@@ -68,11 +68,30 @@ struct Particle {
 /// Fading line left by a railgun slug, from the muzzle to wherever the slug got to.
 struct Trail {
     round: u64,
-    from: DVec3,
+    ship: ShipId,
+    /// Where the muzzle was, from the middle of the ship.
+    muzzle: DVec3,
     head: DVec3,
-    /// Velocity of the ship that fired; the line drifts along with it.
+    /// Velocity of the ship when it fired, to go on with once the slug is gone.
     vel: DVec3,
     age: f32,
+}
+
+/// Seconds a railgun shot leaves a line behind it.
+const TRAIL: f32 = 1.1;
+
+impl Trail {
+    /// Where the line starts now. It leaves with the gun, however hard the ship is
+    /// accelerating, and then chases the slug.
+    fn base(&self, ship: DVec3) -> DVec3 {
+        let gone = f64::from(self.age / TRAIL).clamp(0.0, 1.0);
+        (ship + self.muzzle).lerp(self.head, gone * gone)
+    }
+
+    /// How bright the end of it is.
+    fn light(&self) -> f32 {
+        (1.0 - self.age / TRAIL).clamp(0.0, 1.0).powi(2)
+    }
 }
 
 /// Gas leaking from a hole in a hull.
@@ -416,7 +435,8 @@ fn react(
                 let muzzle = game.on_screen(shooter.to_world(mount.muzzle(aim)), shooter.vel);
                 fx.trails.push(Trail {
                     round: *round,
-                    from: muzzle,
+                    ship: *ship,
+                    muzzle: muzzle - game.position(shooter),
                     head: muzzle,
                     vel: shooter.vel,
                     age: 0.0,
@@ -755,9 +775,8 @@ fn simulate(game: Res<Game>, mut fx: ResMut<Fx>) {
     });
     fx.trails.retain_mut(|t| {
         t.age += dt;
-        t.from += t.vel * step;
         t.head += t.vel * step;
-        t.age < 1.1
+        t.age < TRAIL
     });
     fx.flashes.retain_mut(|f| {
         f.age += dt;
@@ -838,7 +857,6 @@ fn simulate(game: Res<Game>, mut fx: ResMut<Fx>) {
     for trail in &mut fx.trails {
         if let Some(slug) = slugs.get(&trail.round) {
             trail.head = game.blend(slug.prev_pos, slug.pos);
-            trail.age = trail.age.min(0.15);
         }
     }
     for round in &game.battle.rounds {
@@ -966,7 +984,7 @@ fn draw(
     if let Some(game) = game.filter(|_| *screen.get() == Screen::Battle) {
         let ahead = view.forward();
         let mark = game.target.map(|id| game.place(game.battle.ship(id).pos));
-        let mut line = |a: Vec3, b: Vec3, width: f32, color: Vec3| {
+        let mut line = |a: Vec3, b: Vec3, width: f32, color: Vec3, start: f32| {
             if ahead.dot(a - eye) < 0.0 && ahead.dot(b - eye) < 0.0 {
                 return;
             }
@@ -974,10 +992,11 @@ fn draw(
             // Thinner than a pixel, only its beacon is seen, except through the telescope.
             let seen = least[0].min(least[1]) < width;
             if seen || mark.is_some_and(|mark| mark.distance_squared(b) < 4.0e6) {
-                add.line([a, b], [width; 2], color);
+                add.line([a, b], [width; 2], color, start);
             }
             if least[0].max(least[1]) > width {
-                beacon.line([a, b], least.map(|least| least.max(width)), color);
+                let wide = least.map(|least| least.max(width));
+                beacon.line([a, b], wide, color, start);
             }
         };
         let my_velocity = game.watched().vel;
@@ -992,25 +1011,26 @@ fn draw(
                     head - motion * flown.min(0.012),
                     head,
                     0.5,
-                    Vec3::new(0.7, 0.88, 1.0) * 22.0,
+                    Vec3::new(0.7, 0.88, 1.0) * 30.0,
+                    0.0,
                 ),
                 Weapon::Shell => {
-                    let tint = Vec3::new(1.0, 0.58, 0.22) * 14.0;
-                    line(head - motion * flown.min(0.010), head, 0.42, tint);
+                    let tint = Vec3::new(1.0, 0.58, 0.22) * 20.0;
+                    line(head - motion * flown.min(0.010), head, 0.42, tint, 0.0);
                 }
                 Weapon::Coil => {
                     let tint = Vec3::new(0.55, 0.95, 1.0) * 16.0;
-                    line(head - motion * flown.min(0.016), head, 0.55, tint);
+                    line(head - motion * flown.min(0.016), head, 0.55, tint, 0.0);
                 }
                 Weapon::Rocket => {
                     let glow = if round.age < 1.0 { 12.0 } else { 2.5 };
                     let tint = Vec3::new(1.0, 0.70, 0.40) * glow;
-                    line(head - motion * flown.min(0.008), head, 0.24, tint);
+                    line(head - motion * flown.min(0.008), head, 0.24, tint, 0.0);
                 }
                 Weapon::Pdc | Weapon::Torpedo | Weapon::Fragment | Weapon::Laser => {
                     let fade = (round.life as f32 * 1.6).min(1.0);
-                    let tint = tracer_color(owner.spec.faction) * 6.5 * fade;
-                    line(head - motion * flown.min(0.013), head, 0.13, tint);
+                    let tint = tracer_color(owner.spec.faction) * 12.0 * fade;
+                    line(head - motion * flown.min(0.018), head, 0.13, tint, 0.0);
                 }
             }
         }
@@ -1021,14 +1041,21 @@ fn draw(
             let to = game.place(game.on_screen(beam.to, beam.drift[1]));
             let tint = laser_color(game.battle.ship(beam.ship).spec.faction);
             let near = from + (to - from).normalize_or_zero() * from.distance(to).min(260.0);
-            line(from, near, 0.16, tint * 2.6);
-            line(near, to, 0.05, tint * 0.8);
-            line(to - Vec3::Y * 0.01, to + Vec3::Y * 0.01, 1.8, tint * 22.0);
+            line(from, near, 0.16, tint * 2.6, 1.0);
+            line(near, to, 0.05, tint * 0.8, 1.0);
+            line(
+                to - Vec3::Y * 0.01,
+                to + Vec3::Y * 0.01,
+                1.8,
+                tint * 22.0,
+                1.0,
+            );
         }
         for trail in &fx.trails {
-            let fade = (1.0 - trail.age / 1.1).powi(3);
-            let tint = Vec3::new(0.30, 0.52, 1.0) * 1.5 * fade;
-            let (from, head) = (game.place(trail.from), game.place(trail.head));
+            let tint = Vec3::new(0.30, 0.52, 1.0) * 2.6 * trail.light();
+            let ship = game.position(game.battle.ship(trail.ship));
+            let (from, head) = (game.place(trail.base(ship)), game.place(trail.head));
+            let length = from.distance(head).max(1.0);
             // Pieces are finer near the camera, where a long quad would warp.
             let nearest = closest_on_segment(from, head, eye);
             let width = 0.25 + trail.age * 0.7;
@@ -1038,7 +1065,17 @@ fn draw(
                 while reach > 1.0 && at.distance(nearest) < reach - 0.5 {
                     let next = nearest
                         + (end - nearest) / reach * (at.distance(nearest) + step).min(reach);
-                    line(at, next, width, tint);
+                    // Dark at the base, full at the slug, whichever way this piece was walked.
+                    let mut ends = [at, next].map(|end| (end, end.distance(from) / length));
+                    ends.sort_by(|a, b| a.1.total_cmp(&b.1));
+                    let [(dim, low), (bright, high)] = ends;
+                    line(
+                        dim,
+                        bright,
+                        width,
+                        tint * high * high,
+                        low / high.max(1.0e-3),
+                    );
                     at = next;
                     step *= 2.2;
                 }
@@ -1052,7 +1089,7 @@ fn draw(
             let mut streak = |stretch: f32, color: Vec3| {
                 // Not longer than what it has flown.
                 let motion = (particle.vel - my_velocity).as_vec3() * stretch.min(particle.age);
-                line(at - motion, at, size, color);
+                line(at - motion, at, size, color, 1.0);
             };
             match particle.look {
                 Look::Streak(stretch) => streak(stretch, particle.color * fade),
@@ -1221,7 +1258,7 @@ fn dust(game: &Game, view: &Transform, add: &mut Sheet) {
         let far = local.length() as f32 / (CELL as f32 * 0.5);
         let light = (1.0 - far).max(0.0) * 0.10 * (speed / 200.0).min(1.0);
         let reach = along * (speed * 0.006).clamp(0.1, 14.0);
-        add.line([at - reach, at + reach], [0.05; 2], Vec3::splat(light));
+        add.line([at - reach, at + reach], [0.05; 2], Vec3::splat(light), 1.0);
     }
 }
 
@@ -1230,6 +1267,29 @@ mod tests {
     use super::*;
     use crate::sim::spec::{ShipClass, spec};
     use std::sync::Arc;
+
+    #[test]
+    fn the_line_of_a_shot_leaves_with_the_gun_and_is_soon_gone() {
+        let mut trail = Trail {
+            round: 1,
+            ship: ShipId(0),
+            muzzle: DVec3::Y * 5.0,
+            head: DVec3::X * 14_000.0,
+            vel: DVec3::ZERO,
+            age: 0.0,
+        };
+        // Wherever the ship went since, the line still starts at the gun.
+        let ship = DVec3::NEG_Z * 90.0;
+        assert_eq!(trail.base(ship), ship + DVec3::Y * 5.0);
+        let mut last = (0.0, 1.1);
+        for step in 1..=11 {
+            trail.age = TRAIL * step as f32 / 11.0;
+            let now = (trail.base(ship).x, trail.light());
+            assert!(now.0 > last.0 && now.1 < last.1, "{now:?} after {last:?}");
+            last = now;
+        }
+        assert!((last.0 - 14_000.0).abs() < 1.0 && last.1 < 1e-6);
+    }
 
     fn ship(class: ShipClass) -> Ship {
         Ship::new(

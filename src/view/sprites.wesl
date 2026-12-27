@@ -85,12 +85,14 @@ fn vertex(
             at = sprite.to_.xyz;
             width = sprite.to_.w;
         }
+        // How much darker its beginning is than its end.
+        out.traits = vec3<f32>(1.0 - sprite.color.a, 0.0, 0.0);
         // Each end faces the camera on its own: long trails pass close by one of them.
         at += unit(cross(along, eye - at), vec3<f32>(0.0)) * width * y;
     }
     out.clip = view.clip_from_world * vec4<f32>(at, 1.0);
     out.uv = tile + vec2<f32>(x, y) * (0.25 - INSET) + 0.25;
-    out.color = sprite.color;
+    out.color = select(vec4<f32>(sprite.color.rgb, 1.0), sprite.color, sprite.to_.w < 0.0);
     out.place = vec2<f32>(x, y);
     return out;
 }
@@ -207,7 +209,10 @@ fn fragment(in: Corner) -> @location(0) vec4<f32> {
         }
         default: {
             let color = in.color * texel;
-            light = color.rgb * color.a;
+            // The age of a glow is always zero, so only lines fade along the way.
+            // Squared, or the brightest ones would look solid from end to end.
+            let along = 1.0 - age * (0.5 - 0.5 * in.place.x);
+            light = color.rgb * color.a * along * along;
         }
     }
     @if(TONEMAP_IN_SHADER) {

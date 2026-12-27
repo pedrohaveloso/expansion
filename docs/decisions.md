@@ -427,3 +427,7 @@ O Bevy 0.20 traz sombras de contato calculadas na tela. Testadas na qualidade al
 ## 2026-12-27: canhão de bobinas entre o obuseiro e a railgun
 
 Faltava uma arma de longo alcance que punisse quem voa sempre na mesma direção sem depender de mísseis, que os canhões de defesa derrubam. O projétil é lento o bastante para dar tempo de reagir e corrige o rumo com uma reserva limitada, para que a resposta seja manobrar em vez de só acelerar. Nenhuma nave sai do estaleiro com ele: é uma troca feita na Oficina, no lugar da arma especial.
+
+## 2026-12-27: a linha da railgun acompanha a nave
+
+A linha começava em um ponto solto no espaço, com a velocidade que a nave tinha ao atirar, e só apagava depois que o projétil sumia. Com o motor ligado, ela ficava centenas de metros para trás. Agora começa no canhão e corre atrás do projétil enquanto apaga. A trajetória dos tiros não mudou: um projétil não ganha a aceleração que a nave teve depois de disparar.

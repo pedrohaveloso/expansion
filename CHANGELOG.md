@@ -23,6 +23,7 @@ O que muda para quem joga, da versão mais nova para a mais antiga.
 - "Rever", no relatório, mostra a batalha inteira de novo, com a câmera em qualquer nave ou livre e o tempo mais lento ou mais rápido.
 - Todas as teclas da batalha podem ser trocadas em Configurações, "Teclas". As dicas e as lições mostram a tecla escolhida.
 - Um controle conectado voa a nave: alavanca esquerda para mover, direita para olhar, gatilhos para atirar e aproximar.
+- Os traços dos tiros apagam da base para a ponta. A linha da railgun sai junto com a nave e some em um segundo, em vez de ficar parada atrás de quem acelera.
 - Um tiro que fura o casco abre um buraco de verdade, com a borda em brasa e a estrutura da nave atrás.
 - Os cascos ficaram mais limpos, com escorridos saindo de ventilações e escotilhas, e não cintilam mais de longe. Os radiadores vão de um vermelho escuro a um laranja forte.
 - Configurações separadas para sombras, serrilhado e efeitos, e um limite de quadros por segundo.

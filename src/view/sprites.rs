@@ -76,10 +76,11 @@ impl Sheet {
         self.write(at.extend(size), traits, color);
     }
 
-    /// Streak between two points with its own half width at each end.
-    pub fn line(&mut self, ends: [Vec3; 2], widths: [f32; 2], color: Vec3) {
+    /// Streak between two points with its own half width at each end. `start` is how bright the
+    /// first of them is, from 0 to 1, next to the last.
+    pub fn line(&mut self, ends: [Vec3; 2], widths: [f32; 2], color: Vec3, start: f32) {
         let [from, to] = [0, 1].map(|end| ends[end].extend(widths[end].max(0.0)));
-        self.write(from, to, color.extend(1.0));
+        self.write(from, to, color.extend(start.clamp(0.0, 1.0)));
     }
 
     fn write(&mut self, from: Vec4, to: Vec4, color: Vec4) {
@@ -307,7 +308,7 @@ mod tests {
     fn records_say_how_many_there_are_and_keep_their_place() {
         let mut sheet = Sheet::default();
         sheet.glow(Vec3::X, 2.0, Vec3::ONE);
-        sheet.line([Vec3::Y, Vec3::Z], [0.5, 0.25], Vec3::splat(3.0));
+        sheet.line([Vec3::Y, Vec3::Z], [0.5, 0.25], Vec3::splat(3.0), 1.0);
         sheet.spot(Spot::Fire, Vec3::ZERO, 1.0, Vec4::splat(0.5), 0.25, 0.75);
         assert_eq!(sheet.len(), 3);
         let buffer = sheet.into_buffer();
