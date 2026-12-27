@@ -5,7 +5,7 @@ Escolta     4.4  1.0  0.1  0.9  0.0  0.0  0.0  0.0
 Artilharia  4.7  4.0  3.2  4.8  2.4  2.4  1.0  0.2
 Mísseis     5.6  4.7  3.5  4.0  0.0  0.9  0.2  0.0
 Linha       3.8  3.3  2.3  1.6  1.8  1.4  0.4  0.8
-Assalto     5.6  4.7  4.1  1.5  2.1  1.0  2.8  1.3
+Assalto     5.6  4.7  4.1  2.2  2.1  1.0  2.8  1.3
 Porta-naves    -    -    -    -    -    -  0.0  0.0
 Guerra eletrônica    -    -    -    -  0.0    -    -    -
 Apoio         -    -    -  0.1    -    -    -    -
@@ -13,37 +13,37 @@ Apoio         -    -    -  0.1    -    -    -    -
 == Duelos
 
 Coalizão Terrestre: 47%
-  Escolta     52%  Bering 39, Dover 46, Escagerraque 54, Cook 44, Ormuz 52, Málaca 58, Sunda 59, Tasmânia 59
-  Artilharia  48%  Bass 41, Torres 48, Bósforo 27, Drake 51, Mármara 54, Cáspio 46, Índico 55, Austral 58
-  Mísseis     37%  Palk 41, Corinto 27, Magalhães 31, Bahama 39, Andamão 38, Coral 15, Sargaço 47, Pacífico 49
-  Linha       49%  Gibraltar 54, Báltico 54, Egeu 29, Jônico 50, Adriático 46, Caribe 56, Ártico 49, Atlântico 50
-  Assalto     61%  Kiel 52, Dardanelos 57, Suez 52, Panamá 83, Bengala 68, Weddell 57, Ross 55, Barents 60
+  Escolta     52%  Bering 39, Dover 48, Escagerraque 56, Cook 44, Ormuz 52, Málaca 58, Sunda 59, Tasmânia 59
+  Artilharia  48%  Bass 41, Torres 43, Bósforo 29, Drake 51, Mármara 57, Cáspio 46, Índico 55, Austral 58
+  Mísseis     37%  Palk 41, Corinto 27, Magalhães 31, Bahama 38, Andamão 39, Coral 15, Sargaço 47, Pacífico 49
+  Linha       49%  Gibraltar 54, Báltico 54, Egeu 29, Jônico 51, Adriático 49, Caribe 56, Ártico 49, Atlântico 50
+  Assalto     59%  Kiel 52, Dardanelos 59, Suez 52, Panamá 68, Bengala 68, Weddell 57, Ross 55, Barents 60
   Porta-naves  26%  Labrador 21, Mediterrâneo 32
   Guerra eletrônica  31%  Tirreno 31
   Apoio       13%  Hudson 13
 Diretório de Vênus: 54%
-  Escolta     58%  Sif 45, Akna 54, Dali 45, Leda 53, Ushas 69, Aino 61, Níobe 66, Atalanta 69
-  Artilharia  47%  Rusalka 53, Nokomis 61, Freyja 40, Têmis 68, Diana 72, Latona 28, Sekhmet 39, Afrodite 18
-  Mísseis     54%  Kali 62, Innini 41, Hécate 54, Lavínia 52, Sedna 62, Fortuna 54, Tellus 54, Lada 50
-  Linha       47%  Ártemis 46, Eistla 64, Tétis 45, Guinevere 57, Danu 38, Lakshmi 63, Ishtar 38, Ovda 31
-  Assalto     73%  Gula 75, Maat 84, Anat 84, Hathor 76, Ozza 73, Teia 71, Nike 58, Atla 65
+  Escolta     59%  Sif 45, Akna 53, Dali 46, Leda 53, Ushas 71, Aino 61, Níobe 66, Atalanta 69
+  Artilharia  48%  Rusalka 53, Nokomis 62, Freyja 40, Têmis 68, Diana 72, Latona 28, Sekhmet 39, Afrodite 18
+  Mísseis     53%  Kali 62, Innini 41, Hécate 54, Lavínia 51, Sedna 60, Fortuna 54, Tellus 54, Lada 50
+  Linha       47%  Ártemis 46, Eistla 66, Tétis 46, Guinevere 55, Danu 38, Lakshmi 63, Ishtar 38, Ovda 31
+  Assalto     71%  Gula 75, Maat 77, Anat 77, Hathor 79, Ozza 66, Teia 71, Nike 58, Atla 65
   Porta-naves  37%  Juno 19, Vesta 54
-  Guerra eletrônica  43%  Métis 43
+  Guerra eletrônica  45%  Métis 45
   Apoio       44%  Héstia 44
 Frente Livre de Saturno: 49%
-  Escolta     54%  Pan 40, Atlas 41, Telesto 46, Helena 49, Pólux 54, Calipso 65, Jano 68, Epimeteu 68
-  Artilharia  51%  Metone 65, Ante 68, Palene 58, Narvi 65, Kiviuq 21, Encélado 49, Skathi 63, Fornjot 26
-  Mísseis     40%  Dafne 40, Prometeu 24, Paaliaq 61, Hipérion 22, Tarvos 45, Jápeto 43, Ymir 49, Fenrir 40
-  Linha       53%  Pandora 54, Albiorix 39, Siarnaq 54, Erríapo 52, Dione 43, Ijiraq 52, Titã 63, Surtur 63
-  Assalto     58%  Loge 44, Hati 41, Mimas 71, Skoll 66, Bestla 63, Bergelmir 30, Thrymr 71, Aegir 68
+  Escolta     55%  Pan 40, Atlas 41, Telesto 44, Helena 51, Pólux 54, Calipso 65, Jano 68, Epimeteu 68
+  Artilharia  52%  Metone 65, Ante 71, Palene 58, Narvi 67, Kiviuq 21, Encélado 49, Skathi 63, Fornjot 26
+  Mísseis     41%  Dafne 40, Prometeu 26, Paaliaq 59, Hipérion 25, Tarvos 45, Jápeto 43, Ymir 49, Fenrir 40
+  Linha       53%  Pandora 54, Albiorix 39, Siarnaq 56, Erríapo 55, Dione 43, Ijiraq 52, Titã 63, Surtur 63
+  Assalto     59%  Loge 44, Hati 43, Mimas 72, Skoll 70, Bestla 63, Bergelmir 30, Thrymr 71, Aegir 68
   Porta-naves  33%  Farbauti 26, Hyrrokkin 41
-  Guerra eletrônica  27%  Tarqeq 27
+  Guerra eletrônica  26%  Tarqeq 26
   Apoio       15%  Suttung 15
 Escolta    55%
 Artilharia 49%
 Mísseis    44%
-Linha      49%
-Assalto    64%
+Linha      50%
+Assalto    63%
 Porta-naves 32%
 Guerra eletrônica 34%
 Apoio      24%
@@ -105,30 +105,30 @@ Uma só ogiva       Prometheus: 0/10 75s
 Earth 0: Lost sector 1 after 5 battles, 2 won, 0 ships, 19 supplies
 Earth 1: Lost sector 3 after 8 battles, 7 won, 0 ships, 86 supplies
 Earth 2: Lost sector 3 after 8 battles, 6 won, 0 ships, 52 supplies
-Earth 3: Lost sector 4 after 12 battles, 11 won, 0 ships, 74 supplies
+Earth 3: Lost sector 4 after 13 battles, 11 won, 0 ships, 74 supplies
 Earth 4: Map sector 2 after 40 battles, 4 won, 1 ships, 2 supplies
 Earth 5: Map sector 1 after 40 battles, 1 won, 1 ships, 17 supplies
 Earth 6: Lost sector 3 after 7 battles, 5 won, 0 ships, 51 supplies
 Earth 7: Map sector 2 after 40 battles, 4 won, 2 ships, 38 supplies
-Earth 8: Map sector 3 after 40 battles, 6 won, 1 ships, 9 supplies
+Earth 8: Lost sector 3 after 12 battles, 9 won, 0 ships, 27 supplies
 Earth 9: Lost sector 1 after 2 battles, 1 won, 0 ships, 83 supplies
-Saturn 0: Map sector 2 after 40 battles, 3 won, 2 ships, 3 supplies
-Saturn 1: Lost sector 2 after 6 battles, 4 won, 0 ships, 91 supplies
+Saturn 0: Map sector 2 after 40 battles, 3 won, 1 ships, 6 supplies
+Saturn 1: Map sector 1 after 40 battles, 1 won, 1 ships, 9 supplies
 Saturn 2: Lost sector 3 after 9 battles, 5 won, 0 ships, 1 supplies
-Saturn 3: Lost sector 2 after 8 battles, 6 won, 0 ships, 25 supplies
-Saturn 4: Map sector 2 after 40 battles, 4 won, 1 ships, 10 supplies
-Saturn 5: Map sector 1 after 40 battles, 2 won, 1 ships, 2 supplies
-Saturn 6: Map sector 2 after 40 battles, 4 won, 1 ships, 12 supplies
+Saturn 3: Lost sector 2 after 7 battles, 5 won, 0 ships, 5 supplies
+Saturn 4: Lost sector 3 after 7 battles, 6 won, 0 ships, 57 supplies
+Saturn 5: Map sector 1 after 40 battles, 2 won, 2 ships, 4 supplies
+Saturn 6: Lost sector 2 after 8 battles, 5 won, 0 ships, 16 supplies
 Saturn 7: Lost sector 2 after 5 battles, 3 won, 0 ships, 1 supplies
-Saturn 8: Lost sector 2 after 6 battles, 5 won, 0 ships, 4 supplies
-Saturn 9: Lost sector 2 after 6 battles, 3 won, 0 ships, 46 supplies
+Saturn 8: Lost sector 1 after 3 battles, 1 won, 0 ships, 6 supplies
+Saturn 9: Lost sector 2 after 7 battles, 4 won, 0 ships, 29 supplies
 Venus 0: Lost sector 2 after 5 battles, 4 won, 0 ships, 80 supplies
 Venus 1: Map sector 1 after 40 battles, 2 won, 1 ships, 52 supplies
 Venus 2: Map sector 2 after 40 battles, 3 won, 1 ships, 21 supplies
 Venus 3: Map sector 2 after 40 battles, 5 won, 2 ships, 1 supplies
 Venus 4: Map sector 1 after 40 battles, 1 won, 1 ships, 10 supplies
 Venus 5: Lost sector 1 after 4 battles, 1 won, 0 ships, 17 supplies
-Venus 6: Map sector 2 after 40 battles, 7 won, 1 ships, 51 supplies
+Venus 6: Lost sector 2 after 7 battles, 6 won, 0 ships, 102 supplies
 Venus 7: Map sector 1 after 40 battles, 1 won, 1 ships, 15 supplies
-Venus 8: Map sector 2 after 40 battles, 4 won, 1 ships, 24 supplies
+Venus 8: Lost sector 2 after 6 battles, 3 won, 0 ships, 0 supplies
 Venus 9: Lost sector 2 after 4 battles, 4 won, 0 ships, 110 supplies

@@ -469,17 +469,17 @@ Duelos vencidos contra todas as outras naves do mesmo posto, a 14 km:
 
 | Linha | Coalizão | Diretório | Frente | Todas |
 | --- | --- | --- | --- | --- |
-| Escolta | 52% | 58% | 54% | 55% |
-| Mísseis | 37% | 54% | 40% | 44% |
-| Linha | 49% | 47% | 53% | 49% |
-| Artilharia | 48% | 47% | 51% | 49% |
-| Assalto | 61% | 73% | 58% | 64% |
+| Escolta | 52% | 59% | 55% | 55% |
+| Mísseis | 37% | 53% | 41% | 44% |
+| Linha | 49% | 47% | 53% | 50% |
+| Artilharia | 48% | 48% | 52% | 49% |
+| Assalto | 59% | 71% | 59% | 63% |
 | Porta-naves | 26% | 37% | 33% | 32% |
-| Guerra eletrônica | 31% | 43% | 27% | 34% |
+| Guerra eletrônica | 31% | 45% | 26% | 34% |
 | Apoio | 13% | 44% | 15% | 24% |
 | Todas | 47% | 54% | 49% | |
 
-Um duelo dura em média 96 s, e 0,38 nave explode em cada um. Das 132 classes, 106 vencem entre 30% e 70%. Maat e Anat (84%) e Panamá (83%) são as que mais passam dessa faixa, e Hudson (13%), Coral e Suttung (15%) ficam mais abaixo. Artilharia, mísseis pesados, porta-naves e as naves que acompanham a esquadra dependem de distância e de companhia, que o duelo não dá a eles. O Diretório ganhou três pontos desde a 0.4.0.
+Um duelo dura em média 96 s, e 0,38 nave explode em cada um. Das 132 classes, 106 vencem entre 30% e 70%. Hathor (79%), Anat e Maat (77%) são as que mais passam dessa faixa, e Hudson (13%), Coral e Suttung (15%) ficam mais abaixo. Artilharia, mísseis pesados, porta-naves e as naves que acompanham a esquadra dependem de distância e de companhia, que o duelo não dá a eles. O Diretório ganhou três pontos desde a 0.4.0.
 
 `docs/balance` tem o relatório completo de cada versão. Para medir de novo, depois de mudar um número:
 

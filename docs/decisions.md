@@ -431,3 +431,7 @@ Faltava uma arma de longo alcance que punisse quem voa sempre na mesma direção
 ## 2026-12-27: a linha da railgun acompanha a nave
 
 A linha começava em um ponto solto no espaço, com a velocidade que a nave tinha ao atirar, e só apagava depois que o projétil sumia. Com o motor ligado, ela ficava centenas de metros para trás. Agora começa no canhão e corre atrás do projétil enquanto apaga. A trajetória dos tiros não mudou: um projétil não ganha a aceleração que a nave teve depois de disparar.
+
+## 2026-12-27: menos força para quatro naves de assalto
+
+Maat, Anat, Ozza e Panamá venciam mais de 70% dos duelos do posto, e algumas passavam de 80%. Afinar a chapa quase não mudou nada, porque elas também ficaram mais leves. Em Maat, Anat e Ozza o que pesava era a cadência da railgun. Na Panamá era o canhão de 76 mm com fita de tungstênio, que passou a ser uma escolha da Oficina.

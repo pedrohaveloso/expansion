@@ -1869,15 +1869,15 @@ pub(super) fn maat() -> ShipSpec {
         56.0,
         arms(Missile::Naja, Rail::Florete, Cannon::Vespa),
     )
-    .guns(5.5, 40)
+    .guns(8.8, 40)
     .missiles(5.0, 10)
 }
 
 /// Mantis: two forward claws, each a gun wrapped in plate.
 pub(super) fn anat() -> ShipSpec {
     let mut l = Layout::new();
-    l.hull([7.4, 0.0, -18.0], [2.3, 3.6, 17.0], 107.0);
-    l.hull([-7.4, 0.0, -18.0], [2.3, 3.6, 17.0], 107.0);
+    l.hull([7.4, 0.0, -18.0], [2.3, 3.6, 17.0], 93.0);
+    l.hull([-7.4, 0.0, -18.0], [2.3, 3.6, 17.0], 93.0);
     l.hull([0.0, 0.0, 2.0], [9.6, 3.6, 8.0], 74.0);
     l.hull([0.0, 0.0, 19.0], [6.0, 4.4, 9.4], 52.0);
     l.rooms(
@@ -1914,7 +1914,7 @@ pub(super) fn anat() -> ShipSpec {
         76.0,
         arms(Missile::Urutu, Rail::Florete, Cannon::Vespao),
     )
-    .guns(8.0, 70)
+    .guns(9.3, 70)
     .missiles(6.0, 12)
     .engines(0.85, 0.85)
 }
@@ -2012,7 +2012,7 @@ pub(super) fn ozza() -> ShipSpec {
         120.0,
         arms(Missile::Aspide, Rail::Estoque, Cannon::Vespao),
     )
-    .guns(9.1, 90)
+    .guns(13.6, 90)
     .missiles(8.0, 18)
 }
 

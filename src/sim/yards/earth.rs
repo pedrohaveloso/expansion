@@ -1989,7 +1989,7 @@ pub(super) fn panama() -> ShipSpec {
         ShipClass::Panama,
         "Monitor de assalto",
         104.0,
-        arms(Missile::Siroco, Rail::Bastiao, Cannon::Baluarte),
+        arms(Missile::Siroco, Rail::Bastiao, Cannon::Guarda),
     )
     .guns(12.8, 60)
     .missiles(9.0, 14)

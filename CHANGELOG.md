@@ -7,6 +7,7 @@ O que muda para quem joga, da versão mais nova para a mais antiga.
 - Oficina, no lugar de "Munição": troque a railgun, os canhões de defesa, a arma especial, o casco, os radiadores e a baia de serviço de qualquer nave. As peças já vêm com ela. Passe o cursor sobre uma peça para ver a nave mudar e o que ela ganha ou perde.
 - Seis canhões novos, cada um exclusivo de algumas naves. As torres também têm um desenho por linha de nave.
 - Na Oficina, com o cursor em uma arma, dois anéis em volta da nave mostram para onde ela atira. Quanto mais larga a faixa verde, mais peças alcançam aquele lado.
+- Maat, Anat e Ozza demoram mais para recarregar a railgun, e a Panamá sai de fábrica com canhões de 40 mm. O Baluarte de 76 mm continua na Oficina.
 - "Testar", na Oficina, abre um campo de tiro com três alvos que não atiram de volta.
 - A blindagem lembra onde foi atingida: insistir no mesmo ponto abre caminho.
 - `I` escolhe o que o reator alimenta primeiro: motor, armas ou defesa.
