@@ -677,6 +677,10 @@ fn flip_switches(keys: &ButtonInput<KeyCode>, controls: &mut Controls) {
     if keys.just_pressed(KeyCode::KeyK) {
         controls.vented = !controls.vented;
     }
+    if keys.just_pressed(KeyCode::KeyI) {
+        controls.power = controls.power.next();
+    }
+    controls.use_bay = keys.pressed(KeyCode::Digit7);
 }
 
 fn point_at(dir: DVec3) -> Maneuver {
@@ -1045,7 +1049,10 @@ pub fn concerns(ours: Option<ShipId>, place: DVec3, event: &Event) -> bool {
 mod tests {
     use super::*;
     use crate::sim::DT;
+    use crate::sim::fit::{Bay, Fit};
+    use crate::sim::ship::Power;
     use crate::sim::spec::ShipClass;
+    use crate::sim::stores::Loadout;
     use crate::view::game::{Mode, Setup};
     use bevy::ecs::system::RunSystemOnce;
     use std::time::Duration;
@@ -1353,6 +1360,36 @@ mod tests {
         assert!((throttle(&session) - 2.0).abs() < 1e-9);
         session.hold(&[KeyCode::KeyZ], 9.0);
         assert!(throttle(&session) < 0.1);
+    }
+
+    #[test]
+    fn the_reactor_feeds_what_the_key_asks_for() {
+        let mut session = Session::new(ShipClass::Gibraltar);
+        for wanted in [Power::Drive, Power::Guns, Power::Defence, Power::Even] {
+            session.hold(&[KeyCode::KeyI], 0.1);
+            assert_eq!(session.me().controls.power, wanted);
+        }
+    }
+
+    #[test]
+    fn a_heat_sink_works_while_its_key_is_held() {
+        let mut session = Session::new(ShipClass::Gibraltar);
+        let mut loadout = Loadout::standard(ShipClass::Gibraltar);
+        loadout.set_fit(
+            ShipClass::Gibraltar,
+            Fit {
+                bay: Bay::Sink,
+                ..Fit::default()
+            },
+        );
+        let battle = &mut session.0.resource_mut::<Game>().battle;
+        battle.equip(ShipId(0), &loadout);
+        battle.ships[0].heat = 0.8;
+        session.hold(&[KeyCode::Digit7], 3.0);
+        assert!(session.me().heat < 0.65, "{}", session.me().heat);
+        assert!(session.me().sunk > 0.1);
+        session.hold(&[], 0.1);
+        assert!(!session.me().controls.use_bay);
     }
 
     #[test]

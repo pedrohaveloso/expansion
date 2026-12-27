@@ -119,7 +119,7 @@ fn cover_launch(
         .spawn((plate(f), DespawnOnExit(Screen::Menu)))
         .with_children(|plate| {
             plate.spawn(f.title("EXPANSION", 128.0, f.livery.pale));
-            plate.spawn((Pending(stage.0), close_up(f, stage.0, 420.0)));
+            plate.spawn((Pending(stage.class), close_up(f, stage.class, 420.0)));
             spawn_bar(plate, f, 420.0);
         });
 }
@@ -203,7 +203,7 @@ fn uncover(
     let mut battle = game.as_mut().filter(|_| *screen.get() == Screen::Battle);
     let wanted = battle
         .as_ref()
-        .map_or_else(|| vec![stage.0], |game| classes(game));
+        .map_or_else(|| vec![stage.class], |game| classes(game));
     let ready = |class: &ShipClass| yard.classes.contains_key(class);
     let done = wanted.iter().filter(|class| ready(class)).count();
     for (pending, mut image) in &mut pictures {

@@ -341,6 +341,7 @@ pub fn spawn_results(root: &mut ChildSpawnerCommands, f: &Style, class: ShipClas
             ] {
                 line.spawn(Node {
                     width: px(cell),
+                    align_self: AlignSelf::FlexStart,
                     ..column(5.0)
                 })
                 .with_children(|block| {

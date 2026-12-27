@@ -1,6 +1,7 @@
 //! What ships load: magazines that hold several munitions, and what each class accepts.
 
 use super::arms::{Belt, Missile, Slug};
+use super::fit::Fit;
 use super::spec::{ShipClass, spec};
 use serde::{Deserialize, Serialize};
 
@@ -80,6 +81,9 @@ pub struct Loadout {
     /// Craft each flight of a carrier is made of.
     #[serde(default)]
     pub flights: Option<[ShipClass; 2]>,
+    /// Parts swapped in the workshop.
+    #[serde(default)]
+    pub fit: Fit,
 }
 
 /// What a class can be given.
@@ -124,6 +128,7 @@ impl Loadout {
             slugs: Store { lots: slugs },
             belt: options.belt,
             flights: Self::usual_flights(class),
+            fit: Fit::default(),
         }
     }
 
@@ -139,6 +144,21 @@ impl Loadout {
         f64::from(ship.torpedoes) * ship.arms.missile.spec().bulk
     }
 
+    /// Slugs that fit, which depends on the gun they are for.
+    pub fn slug_room(&self, class: ShipClass) -> u32 {
+        self.fit.build(class).rail_slugs
+    }
+
+    /// Swaps parts, and keeps the magazines as full as they were.
+    pub fn set_fit(&mut self, class: ShipClass, fit: Fit) {
+        let before = self.slug_room(class).max(1);
+        self.fit = fit;
+        let share = f64::from(self.slugs.total()) / f64::from(before);
+        let room = self.slug_room(class);
+        self.slugs
+            .set_total(((f64::from(room) * share).round() as u32).min(room));
+    }
+
     pub fn bulk(&self) -> f64 {
         let lots = self.missiles.lots.iter();
         lots.map(|(kind, count)| kind.spec().bulk * f64::from(*count))
@@ -147,6 +167,9 @@ impl Loadout {
 
     /// Whether a class can carry it: only its own munitions, and no more than fit.
     pub fn fits(&self, class: ShipClass) -> bool {
+        if !self.fit.suits(class) {
+            return false;
+        }
         let (options, ship) = (options(class), spec(class));
         let known = |lots: usize, most: usize| lots <= most;
         known(self.missiles.lots.len(), options.missiles.len())
@@ -162,7 +185,7 @@ impl Loadout {
                 .iter()
                 .all(|(kind, count)| options.slugs.contains(kind) && *count <= 10_000)
             && self.bulk() <= Self::room(class) + 1e-6
-            && self.slugs.total() <= ship.rail_slugs
+            && self.slugs.total() <= self.slug_room(class)
             && self.flights.is_none_or(|flights| {
                 let hangar = ShipClass::craft(class.faction());
                 ship.wing > 0 && flights.iter().all(|craft| hangar.contains(craft))
@@ -190,7 +213,7 @@ impl Loadout {
     }
 
     pub fn change_slug(&mut self, class: ShipClass, slot: usize, change: i32) {
-        let spare = spec(class).rail_slugs.saturating_sub(self.slugs.total());
+        let spare = self.slug_room(class).saturating_sub(self.slugs.total());
         if let Some((_, count)) = self.slugs.lots.get_mut(slot) {
             let most = *count + spare;
             *count = count.saturating_add_signed(change).min(most);

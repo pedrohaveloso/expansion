@@ -461,6 +461,8 @@ mod tests {
     #[test]
     fn a_silent_guest_coasts_and_a_missing_one_gets_a_captain() {
         let mut table = Table::new([&[ShipClass::Gibraltar], &[ShipClass::Akna]], 1, 0);
+        // A lucky hit would leave no ship to hand over.
+        table.original.lock_weapons(60.0);
         table.run(4.0, burn_sideways);
         for _ in 0..90 {
             table.host.before_step(&mut table.original);

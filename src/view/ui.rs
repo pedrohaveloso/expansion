@@ -7,6 +7,7 @@ use super::splash::Drafts;
 use super::world::{Palette, faction_index};
 use crate::sim::arms::{Belt, Cannon, Missile, Rail, Slug, Special};
 use crate::sim::field::Place;
+use crate::sim::fit::{Bay, Cooling, Plating};
 use crate::sim::spec::{Faction, ShipClass, spec};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
@@ -86,6 +87,9 @@ pub struct Style {
     specials: Vec<Handle<Image>>,
     slugs: Vec<Handle<Image>>,
     belts: Vec<Handle<Image>>,
+    platings: Vec<Handle<Image>>,
+    coolings: Vec<Handle<Image>>,
+    bays: Vec<Handle<Image>>,
     pub livery: Livery,
 }
 
@@ -130,6 +134,9 @@ pub fn load_style(
         specials: hang(gear.specials),
         slugs: hang(gear.slugs),
         belts: hang(gear.belts),
+        platings: hang(gear.platings),
+        coolings: hang(gear.coolings),
+        bays: hang(gear.bays),
         livery: Livery::of(spec(setup.player).faction),
     });
 }
@@ -221,6 +228,18 @@ impl Style {
 
     pub fn belt(&self, kind: Belt, width: f32) -> (ImageNode, Node) {
         photo(self.belts[kind as usize].clone(), width, width * 0.3)
+    }
+
+    pub fn plating(&self, kind: Plating, width: f32) -> (ImageNode, Node) {
+        photo(self.platings[kind as usize].clone(), width, width * 0.3)
+    }
+
+    pub fn cooling(&self, kind: Cooling, width: f32) -> (ImageNode, Node) {
+        photo(self.coolings[kind as usize].clone(), width, width * 0.3)
+    }
+
+    pub fn bay(&self, kind: Bay, width: f32) -> (ImageNode, Node) {
+        photo(self.bays[kind as usize].clone(), width, width * 0.3)
     }
 
     /// Text colour that reads on a button of this tone.

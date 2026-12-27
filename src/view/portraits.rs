@@ -3,13 +3,14 @@
 //! they are drawn ahead of time and shipped in `assets/portraits.png`; a test tells when a
 //! model changed and its picture did not.
 
-use super::hulls::{Section, Skin, arsenal};
+use super::hulls::{Section, Skin, arsenal, trim};
 #[cfg(test)]
 use super::hulls::{ShipModel, assemble, radiator};
 use super::meshes::Builder;
 use super::textures::unpack;
 use super::ui::Style;
 use crate::sim::arms::{Belt, Cannon, Missile, Rail, Slug, Special};
+use crate::sim::fit::{Bay, Cooling, Plating};
 use crate::sim::spec::ShipClass;
 #[cfg(test)]
 use crate::sim::spec::spec;
@@ -235,7 +236,7 @@ fn portrait(class: ShipClass, model: &ShipModel, eye: Vec3, size: UVec2, scale: 
         canvas.draw(&panel, place, &lens, false, 0.3);
     }
     let (cannon, gun) = (
-        arsenal::cannon(ship.arms.cannon),
+        arsenal::ship_cannon(ship.arms.cannon, ship.class),
         arsenal::rail(ship.arms.rail),
     );
     for mount in &ship.pdcs {
@@ -310,6 +311,9 @@ pub struct Armory {
     pub specials: Vec<Image>,
     pub slugs: Vec<Image>,
     pub belts: Vec<Image>,
+    pub platings: Vec<Image>,
+    pub coolings: Vec<Image>,
+    pub bays: Vec<Image>,
 }
 
 pub fn armory() -> Armory {
@@ -331,6 +335,11 @@ pub fn armory() -> Armory {
             .map(|kind| scope.spawn(move || gear(&arsenal::slug(kind), Scale::Metres(metre))));
         let belts =
             Belt::ALL.map(|kind| scope.spawn(move || gear(&arsenal::belt(kind), Scale::Fit)));
+        let platings =
+            Plating::ALL.map(|kind| scope.spawn(move || gear(&trim::plating(kind), Scale::Fit)));
+        let coolings =
+            Cooling::ALL.map(|kind| scope.spawn(move || gear(&trim::cooling(kind), Scale::Fit)));
+        let bays = Bay::ALL.map(|kind| scope.spawn(move || gear(&trim::bay(kind), Scale::Fit)));
         Armory {
             missiles: missiles.map(|job| job.join().unwrap_or_default()).into(),
             rails: rails.map(|job| job.join().unwrap_or_default()).into(),
@@ -338,6 +347,9 @@ pub fn armory() -> Armory {
             specials: specials.map(|job| job.join().unwrap_or_default()).into(),
             slugs: slugs.map(|job| job.join().unwrap_or_default()).into(),
             belts: belts.map(|job| job.join().unwrap_or_default()).into(),
+            platings: platings.map(|job| job.join().unwrap_or_default()).into(),
+            coolings: coolings.map(|job| job.join().unwrap_or_default()).into(),
+            bays: bays.map(|job| job.join().unwrap_or_default()).into(),
         }
     })
 }

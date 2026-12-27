@@ -732,7 +732,7 @@ impl Visit {
             Mode::Custom | Mode::Career | Mode::Survival => true,
             Mode::Operation(index) => index < OPERATIONS.len(),
             Mode::Campaign => start.campaign.as_ref().is_some_and(Campaign::is_usable),
-            Mode::Lesson(_) => false,
+            Mode::Lesson(_) | Mode::Range => false,
         };
         let setup = &start.setup;
         let sane = setup.total() <= MAX_SHIPS + MAX_PLAYERS
@@ -1502,7 +1502,9 @@ fn spawn_exit(page: &mut ChildSpawnerCommands, f: &Style, label: &str) {
 /// What the host is looking at: pictogram, name and what it asks for.
 fn plans(lobby: &Lobby) -> (Glyph, &'static str, &'static str) {
     match lobby.mode {
-        None | Some(Mode::Lesson(_)) => (Glyph::Clock, "O anfitrião está escolhendo", ""),
+        None | Some(Mode::Lesson(_) | Mode::Range) => {
+            (Glyph::Clock, "O anfitrião está escolhendo", "")
+        }
         Some(Mode::Custom) => (Glyph::Custom, "Batalha personalizada", ""),
         Some(Mode::Operation(index)) => {
             OPERATIONS

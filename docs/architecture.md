@@ -20,6 +20,7 @@ src/
     field.rs     lugares, obstáculos, linha de visão e colisões entre naves
     spec.rs      nações, árvores de classes e tipos que descrevem uma nave
     arms.rs      mísseis, railguns, canhões, armas especiais e tipos de projétil
+    fit.rs       peças da oficina: o que cada classe pode trocar e a nave que resulta
     stores.rs    paióis e o que cada classe pode levar
     yards/       desenho de cada classe: módulos, blindagem, armas, um arquivo por nação
     ship.rs      voo, energia, calor, tripulação
@@ -54,7 +55,8 @@ src/
     analysis.rs  análise de proteção
     chronicle.rs acertos guardados para o relatório
     tree.rs      árvore de tecnologia, carreira e nave em exibição
-    munitions.rs página de munição
+    munitions.rs aba de munição da oficina
+    workshop.rs  aba de peças da oficina, com a nave ao lado provando cada uma
     portraits.rs imagens das naves, embutidas, e das armas, desenhadas na abertura
     campaign.rs  mapa, porto e sinais
     lessons.rs   lições e o instrutor
@@ -80,6 +82,7 @@ src/
     hulls/kit.rs    ferramentas de modelagem com o estilo de cada nação
     hulls/arsenal.rs  um modelo para cada arma e projétil
     hulls/decks.rs  porta-naves e caças
+    hulls/trim.rs   placas, radiadores e baia que a oficina prende em qualquer casco
     hulls/mooring.rs  suportes que prendem peças soltas ao casco
     hulls/earth.rs, venus.rs, saturn.rs  um modelo por classe
     hulls/yards.rs  cascos próprios das primeiras classes
@@ -245,13 +248,14 @@ cargo run -- --demo --mode 2 --rate 4 --shot /caminho/b.png 8 --burst 6
 | Opção | Efeito |
 | --- | --- |
 | `--demo` | o computador pilota todas as naves |
-| `--mode` | 0 personalizada, 1 a 8 operações, 20 sobrevivência, 21 carreira, 30 a 34 lições |
+| `--mode` | 0 personalizada, 1 a 8 operações, 20 sobrevivência, 21 carreira, 22 campo de tiro, 30 a 34 lições |
 | `--place` | posição em `Place::ALL` |
 | `--ship` | posição em `ShipClass::ALL` |
+| `--fit` | peças da nave de `--ship`, um dígito por linha da oficina: railgun, canhão, arma especial, casco, radiador e baia. `000111` são placas extras, painéis blindados e tanque de calor |
 | `--preset` | na personalizada: 0 duelo, 1 esquadras, 2 três nações, 3 e 4 frotas de 16 e de 32 |
 | `--distance` | metros entre os lados |
 | `--rate` | velocidade do tempo |
-| `--page` | página do menu, de 0 (início) a 11 (análise de proteção); 7 é jogar com amigos, 8, carreira, 9, a árvore e 10, munição |
+| `--page` | página do menu, de 0 (início) a 11 (análise de proteção); 7 é jogar com amigos, 8, carreira, 9, a árvore e 10, oficina |
 | `--shot` | arquivo e segundos de espera |
 | `--album` | pasta onde salvar uma captura de cada página do menu, numa só abertura |
 | `--burst` | número de capturas, com 2 s de intervalo |

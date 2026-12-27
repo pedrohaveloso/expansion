@@ -3,6 +3,7 @@
 use super::ai::{Order, Pilot};
 use super::field::Place;
 use super::mission::{Objective, Reinforcement};
+use super::ship::PdcMode;
 use super::spec::{Faction, ShipClass, spec};
 use super::{Battle, ShipId, WEAPONS_LOCK};
 use ShipClass as C;
@@ -90,6 +91,34 @@ impl Operation {
         battle.lock_weapons(WEAPONS_LOCK);
         battle
     }
+}
+
+/// A firing range: three ships of another nation, ever farther and larger, that never shoot.
+pub fn range(player: ShipClass, place: Place, seed: u64) -> Battle {
+    let mut battle = Battle::new(seed);
+    battle.place = place;
+    battle.objective = Objective::Practice;
+    let mut setting = Setting {
+        battle,
+        player,
+        skill: 0.0,
+    };
+    setting.flagship(DVec3::ZERO, DVec3::NEG_Z);
+    let rivals = ShipClass::core(setting.rival());
+    let mut battle = setting.battle;
+    for (class, x, z) in [
+        (rivals[0], -400.0, -3_000.0),
+        (rivals[1], 700.0, -6_000.0),
+        (rivals[2], -300.0, -10_000.0),
+    ] {
+        let name = spec(class).names()[0].into();
+        let target = battle.add_ship(class, name, 1, DVec3::new(x, 150.0, z), None);
+        let ship = &mut battle.ships[target.0];
+        ship.face(DVec3::X);
+        ship.controls.pdc_mode = PdcMode::Hold;
+    }
+    battle.man_hangars();
+    battle
 }
 
 /// Waves without end, alone among the rocks.
@@ -417,6 +446,20 @@ fn giant(s: &mut Setting) {
 mod tests {
     use super::super::{DT, Verdict};
     use super::*;
+
+    #[test]
+    fn targets_on_the_range_never_shoot() {
+        for player in [C::Gibraltar, C::Ishtar] {
+            let mut battle = range(player, Place::ALL[0], 3);
+            assert!(battle.ships.iter().skip(1).all(|ship| ship.team == 1));
+            for _ in 0..60 * 30 {
+                battle.step();
+            }
+            for tally in &battle.tallies[1..] {
+                assert_eq!((tally.slugs_fired, tally.torpedoes_fired), (0, 0));
+            }
+        }
+    }
 
     #[test]
     fn every_operation_starts_undecided_with_the_player_in_front() {

@@ -9,7 +9,9 @@ use super::arms::{Missile, Slug};
 use super::hangar::{Berth, MOST_CRAFT, Sortie};
 use super::ordnance::{Decoy, Round, Seek, Torpedo};
 use super::packing::{Hundredths, Pose, Roll, RoughWay, Steps, Way, short};
-use super::ship::{Controls, Core, Health, ModuleState, PdcMode, RepairFocus, Ship};
+use super::ship::{
+    Controls, Core, Health, ModuleState, PdcMode, Power, RepairFocus, SINK_ROOM, Ship,
+};
 use super::spec::{ModuleKind, Role, ShipClass};
 use super::{Battle, DT, Event, Loss, ShipId, damage::Weapon, mission::Tally};
 use bevy::math::{DQuat, DVec3};
@@ -49,8 +51,9 @@ pub struct Console {
     flights: [Sortie; 2],
     /// Craft with orders of their own, by place aboard. Hardly any ship has them.
     solo: Vec<(u8, Sortie)>,
+    power: Power,
     /// One bit per switch, in the order of `switches`.
-    switches: u8,
+    switches: u16,
 }
 
 impl From<&Controls> for Console {
@@ -64,6 +67,7 @@ impl From<&Controls> for Console {
             controls.eject_core,
             controls.retreat,
             controls.fire_special,
+            controls.use_bay,
         ];
         Self {
             heading: Way::new(controls.heading),
@@ -90,25 +94,27 @@ impl From<&Controls> for Console {
             switches: switches
                 .iter()
                 .enumerate()
-                .fold(0, |bits, (slot, on)| bits | u8::from(*on) << slot),
+                .fold(0, |bits, (slot, on)| bits | u16::from(*on) << slot),
+            power: controls.power,
         }
     }
 }
 
 impl Console {
-    const FIRE_RAIL: u8 = 1;
-    const FIRE_TORPEDO: u8 = 1 << 1;
-    const DROP_DECOY: u8 = 1 << 2;
-    const RADIATORS_OUT: u8 = 1 << 3;
-    const VENTED: u8 = 1 << 4;
-    const EJECT_CORE: u8 = 1 << 5;
-    const RETREAT: u8 = 1 << 6;
-    const FIRE_SPECIAL: u8 = 1 << 7;
+    const FIRE_RAIL: u16 = 1;
+    const FIRE_TORPEDO: u16 = 1 << 1;
+    const DROP_DECOY: u16 = 1 << 2;
+    const RADIATORS_OUT: u16 = 1 << 3;
+    const VENTED: u16 = 1 << 4;
+    const EJECT_CORE: u16 = 1 << 5;
+    const RETREAT: u16 = 1 << 6;
+    const FIRE_SPECIAL: u16 = 1 << 7;
+    const USE_BAY: u16 = 1 << 8;
 
     /// Nothing that comes over the wire is trusted: amounts are clamped and ships that do not
     /// exist are dropped. Directions can only be told as such.
     pub fn controls(&self, ships: usize) -> Controls {
-        let has = |switch: u8| self.switches & switch != 0;
+        let has = |switch: u16| self.switches & switch != 0;
         let mut solo = [None; MOST_CRAFT];
         for (place, order) in &self.solo {
             if let Some(slot) = solo.get_mut(usize::from(*place)) {
@@ -137,6 +143,8 @@ impl Console {
             slug: self.slug,
             missile: self.missile,
             fire_special: has(Self::FIRE_SPECIAL),
+            power: self.power,
+            use_bay: has(Self::USE_BAY),
             special_aim: self.special_aim.map(Way::open),
             flights: self.flights.map(|sortie| sortie.checked(ships)),
             solo,
@@ -326,6 +334,8 @@ pub struct Condition {
     gadgets: Vec<(u32, Hundredths)>,
     berth: Option<Berth>,
     decoys: u32,
+    phantoms: u32,
+    sunk: Hundredths,
     delta_v: Hundredths,
     heat: Hundredths,
     atmosphere: Hundredths,
@@ -395,6 +405,8 @@ impl Condition {
                 .collect(),
             berth: ship.berth,
             decoys: ship.decoys,
+            phantoms: ship.phantoms,
+            sunk: Hundredths::new(ship.sunk),
             delta_v: Hundredths::new(ship.delta_v),
             heat: Hundredths::new(ship.heat),
             atmosphere: Hundredths::new(ship.atmosphere),
@@ -454,6 +466,8 @@ impl Condition {
             };
         }
         ship.decoys = self.decoys;
+        ship.phantoms = self.phantoms;
+        ship.sunk = self.sunk.open().clamp(0.0, SINK_ROOM);
         ship.delta_v = self.delta_v.open();
         ship.heat = self.heat.open();
         ship.atmosphere = self.atmosphere.open();

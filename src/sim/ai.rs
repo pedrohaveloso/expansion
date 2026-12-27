@@ -2,11 +2,12 @@
 
 use super::arms::{Envelope, Method, Slug};
 use super::damage::Weapon;
+use super::fit::Bay;
 use super::hangar::Sortie;
 use super::math::{G, Rng};
 use super::navigation;
 use super::ordnance::{missile_reach, rail_solution};
-use super::ship::{Controls, Core, PdcMode, Ship};
+use super::ship::{Controls, Core, PdcMode, Power, Ship};
 use super::spec::{Branch, ModuleKind};
 use super::{Battle, ShipId};
 use bevy::math::DVec3;
@@ -296,7 +297,24 @@ impl Pilot {
         }
         let exposed = danger < 6.0 || distance < 4000.0;
         controls.radiators_out = !exposed || me.heat > 0.75;
+        controls.power = self.feed(&controls, danger, distance > preferred * 1.6);
+        controls.use_bay = me.spec.fit.bay == Bay::Sink && me.heat > 0.55;
         controls
+    }
+
+    /// What the reactor should feed first. Green crews leave the switch alone.
+    fn feed(&self, controls: &Controls, danger: f64, far: bool) -> Power {
+        if self.skill < 0.35 {
+            Power::Even
+        } else if danger < 7.0 {
+            Power::Defence
+        } else if self.burning && (far || controls.throttle > 1.0) {
+            Power::Drive
+        } else if controls.fire_rail {
+            Power::Guns
+        } else {
+            Power::Even
+        }
     }
 
     /// Whether the special weapon is worth using now.
@@ -381,6 +399,11 @@ impl Pilot {
         let away = (me.pos - battle.ship(hunter).pos).normalize_or(DVec3::Y);
         controls.target = Some(hunter);
         controls.retreat = true;
+        controls.power = if self.skill < 0.35 {
+            Power::Even
+        } else {
+            Power::Drive
+        };
         controls.heading = steer_clear(battle, me, away);
         let aligned = me.forward().dot(controls.heading) > 0.9;
         controls.throttle = match (aligned, me.strain < 0.6) {
@@ -614,4 +637,27 @@ fn slug_incoming(battle: &Battle, me: &Ship) -> bool {
         let time = offset.dot(closing) / closing.length_squared().max(1.0);
         (0.0..2.5).contains(&time) && (offset - closing * time).length() < me.spec.radius * 1.5
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn captains_feed_what_the_moment_needs() {
+        let mut pilot = Pilot::new(0.8, 3);
+        pilot.burning = true;
+        let calm = Controls::default();
+        let shooting = Controls {
+            fire_rail: true,
+            ..Controls::default()
+        };
+        assert_eq!(pilot.feed(&shooting, 3.0, true), Power::Defence);
+        assert_eq!(pilot.feed(&shooting, 60.0, true), Power::Drive);
+        pilot.burning = false;
+        assert_eq!(pilot.feed(&shooting, 60.0, true), Power::Guns);
+        assert_eq!(pilot.feed(&calm, 60.0, false), Power::Even);
+        let green = Pilot::new(0.2, 3);
+        assert_eq!(green.feed(&shooting, 3.0, true), Power::Even);
+    }
 }

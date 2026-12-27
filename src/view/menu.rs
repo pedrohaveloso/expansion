@@ -19,6 +19,7 @@ use super::vistas::SIZE as VIEW;
 use super::world::Palette;
 use crate::campaign::{Phase, SECTORS};
 use crate::sim::field::Place;
+use crate::sim::fit::Fit;
 use crate::sim::scenario::OPERATIONS;
 use crate::sim::spec::{Faction, ShipClass, spec};
 use bevy::prelude::*;
@@ -135,6 +136,7 @@ impl Plugin for MenuPlugin {
             .init_resource::<Rolled>()
             .init_resource::<Page>()
             .init_resource::<Typing>()
+            .init_resource::<super::workshop::Shelf>()
             .add_systems(
                 Update,
                 (
@@ -143,6 +145,8 @@ impl Plugin for MenuPlugin {
                     orbit,
                     (start_keys, quantity::type_digits, quantity::show_digits).chain(),
                     munitions::fill_magazines,
+                    super::workshop::try_on,
+                    super::workshop::refresh_sheet.after(show_page),
                     (muster::roll, muster::show_thumbs).chain(),
                 )
                     .run_if(in_state(Screen::Menu)),
@@ -373,9 +377,12 @@ fn may_start(mode: Mode, setup: &Setup, progress: &Progress) -> Result<(), Strin
                 spec(setup.player).name
             ))
         }
-        Mode::Career | Mode::Operation(_) | Mode::Survival | Mode::Campaign | Mode::Lesson(_) => {
-            Ok(())
-        }
+        Mode::Career
+        | Mode::Operation(_)
+        | Mode::Survival
+        | Mode::Campaign
+        | Mode::Lesson(_)
+        | Mode::Range => Ok(()),
     }
 }
 
@@ -879,14 +886,14 @@ fn spawn_custom(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, rolle
 fn spawn_ship_sheet(
     root: &mut ChildSpawnerCommands,
     f: &Style,
-    class: ShipClass,
+    (class, fit): (ShipClass, Fit),
     errand: Errand,
     full: bool,
 ) {
     root.spawn(sheet_node()).with_children(|sheet| {
         sheet::spawn_name(sheet, f, class);
         if full {
-            sheet::spawn_details(sheet, f, class);
+            sheet::spawn_details(sheet, f, &fit.build(class), spec(class));
         } else {
             sheet::spawn_arms(sheet, f, class);
         }
@@ -950,7 +957,7 @@ pub fn show_page(
     depth: Res<Depth>,
     opening: Res<super::campaign::Opening>,
     rolled: Res<Rolled>,
-    stand: Res<super::analysis::Stand>,
+    (stand, shelf): (Res<super::analysis::Stand>, Res<super::workshop::Shelf>),
     roots: Query<Entity, With<MenuRoot>>,
 ) {
     if !page.is_changed() && !roots.is_empty() {
@@ -965,6 +972,7 @@ pub fn show_page(
     }
     let f = &*style;
     let wide = is_crowded(*page, &journey);
+    let ours = (setup.player, progress.0.loadout(setup.player).fit);
     commands
         .spawn((
             MenuRoot,
@@ -1007,7 +1015,7 @@ pub fn show_page(
                 Page::Munitions(bench) => {
                     let class = bench.class(&setup, &browsing, &journey);
                     let loadout = bench.loadout(class, &progress, &journey);
-                    munitions::spawn_page(plate, f, bench, class, &loadout);
+                    munitions::spawn_page(plate, f, bench, class, &loadout, *shelf);
                 }
                 Page::Analysis(errand) => {
                     super::analysis::spawn_page(plate, f, &stand, errand);
@@ -1016,15 +1024,11 @@ pub fn show_page(
             if matches!(*page, Page::Analysis(_)) {
                 super::analysis::spawn_results(root, f, browsing.0);
             }
-            if let Page::Munitions(bench) = *page {
-                let class = bench.class(&setup, &browsing, &journey);
-                root.spawn(sheet_node()).with_children(|notes| {
-                    sheet::spawn_name(notes, f, class);
-                    sheet::spawn_details(notes, f, class);
-                });
+            if let Page::Munitions(_) = *page {
+                super::workshop::spawn_sheet(root);
             }
             if let Some(errand) = ship_errand(*page) {
-                spawn_ship_sheet(root, f, setup.player, errand, *page != Page::Home);
+                spawn_ship_sheet(root, f, ours, errand, *page != Page::Home);
             }
             match *page {
                 Page::Tree(errand) => super::tree::spawn_notes(
@@ -1037,7 +1041,7 @@ pub fn show_page(
                     online.is_open_choice(),
                 ),
                 Page::Online if online.wants_own_ship() => {
-                    spawn_ship_sheet(root, f, setup.player, Errand::Online, true);
+                    spawn_ship_sheet(root, f, ours, Errand::Online, true);
                 }
                 _ => {}
             }
@@ -1159,21 +1163,21 @@ fn show_ship(
     yard: Res<Shipyard>,
     palette: Res<Palette>,
     displays: Query<Entity, With<Display>>,
-    mut shown: Local<Option<ShipClass>>,
+    mut shown: Local<Option<OnStage>>,
 ) {
-    let class = stage.0;
-    if *shown == Some(class) && !displays.is_empty() {
+    if *shown == Some(*stage) && !displays.is_empty() {
         return;
     }
-    if !yard.classes.contains_key(&class) {
+    let ship = stage.spec();
+    if !yard.is_ready(&ship) {
         // Still being modelled; `await_ship` stands in for it.
         return;
     }
-    *shown = Some(class);
+    *shown = Some(*stage);
     for display in &displays {
         commands.entity(display).despawn();
     }
-    let root = spawn_display(&mut commands, &yard, &palette, class);
+    let root = spawn_display(&mut commands, &yard, &palette, &ship);
     commands
         .entity(root)
         .insert((Display, DespawnOnExit(Screen::Menu)));
@@ -1202,7 +1206,7 @@ fn await_ship(
     mut pictures: Query<&mut ImageNode, With<Awaited>>,
     mut runners: Query<&mut Node, With<Runner>>,
 ) {
-    let class = stage.0;
+    let class = stage.class;
     let waiting = !yard.classes.contains_key(&class) && !is_crowded(*page, &journey);
     let mut shown = false;
     for (entity, picture) in &awaited {
@@ -1300,7 +1304,7 @@ fn clear_stage(
     mut displays: Query<&mut Visibility, With<Display>>,
 ) {
     // The camera already looks for the next ship: the previous one would be out of scale.
-    let stale = !yard.classes.contains_key(&stage.0);
+    let stale = !yard.classes.contains_key(&stage.class);
     for mut visibility in &mut displays {
         let hidden = stale || is_crowded(*page, &journey) || super::analysis::is_open(*page);
         visibility.set_if_neq(if hidden {
@@ -1326,7 +1330,7 @@ fn orbit(
         return;
     };
     lens.fov = FOV;
-    let length = spec(stage.0).length as f32;
+    let length = spec(stage.class).length as f32;
     let taken = (plate_width(*page) * scale.0 / window.width().max(1.0)).clamp(0.0, 0.72);
     // Half of the view, at a distance of one, that is left for the ship.
     let half = (FOV / 2.0).tan();

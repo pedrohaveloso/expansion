@@ -171,6 +171,15 @@ impl Battle {
 
     /// Loads a ship the way its captain wants, craft in the hangars included.
     pub fn equip(&mut self, id: ShipId, loadout: &Loadout) {
+        let ship = &self.ships[id.0];
+        if ship.spec.fit != loadout.fit {
+            let spec = Arc::new(loadout.fit.build(ship.spec.class));
+            let mut fresh = Ship::new(id, spec, ship.name.clone(), ship.team, ship.pos);
+            (fresh.vel, fresh.rot, fresh.prev_rot) = (ship.vel, ship.rot, ship.prev_rot);
+            fresh.controls = ship.controls.clone();
+            (fresh.safety, fresh.berth) = (ship.safety, ship.berth);
+            self.ships[id.0] = fresh;
+        }
         self.ships[id.0].load(loadout);
         let Some(flights) = loadout.flights else {
             return;

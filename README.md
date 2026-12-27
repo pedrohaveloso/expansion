@@ -34,7 +34,7 @@ São 126 naves, 42 por nação, cada uma com modelo próprio. Cada nação tem u
 
 A menor nave tem 28 m e a maior, 218 m. Clicar em uma a abre em 3D, com a ficha ao lado. Cada nação tem seus próprios mísseis, railguns, canhões, lasers, obuseiros, foguetes e minas, e nenhum é igual ao de outra.
 
-Em **Munição** você escolhe quais mísseis e projéteis cada nave leva para a batalha. Nos porta-naves, escolhe também o tipo de caça de cada esquadrilha.
+Na **Oficina** você troca railgun, canhões, casco, radiadores e o que vai na baia de serviço. As peças vêm com a nave, mudam a aparência e os números dela, e o botão **Testar** abre um campo de tiro. Na aba **Munição** ficam os mísseis e projéteis que ela leva e, nos porta-naves, o tipo de caça de cada esquadrilha.
 
 ## Jogar com amigos
 
@@ -82,6 +82,8 @@ A conexão é direta entre os computadores sempre que os roteadores permitem. Qu
 | `N` | quadro de avarias: clique no que deve ser consertado primeiro |
 | `L` `K` | radiadores, pressurizar a cabine |
 | `B` | ejetar o reator em falha |
+| `I` | energia do reator: igual, motor, armas, defesa |
+| `7` (segurar) | usar a baia de serviço, com tanque de calor ou iscas ativas |
 | `J` | recuar: a 22 km de todos os inimigos, a nave escapa |
 | `F5` a `F8` | esquadra: livre, atacar meu alvo, me cobrir, recuar |
 | `Q` ou `Enter` | pausa tática; dá para olhar e dar ordens |

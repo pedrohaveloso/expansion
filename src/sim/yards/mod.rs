@@ -6,6 +6,7 @@ mod saturn;
 mod venus;
 
 use super::arms::{Arsenal, Cannon, Method, Missile, Rail, Special};
+use super::fit::Fit;
 use super::math::Box3;
 use super::passages::Passages;
 use super::spec::{
@@ -22,6 +23,12 @@ const THRUSTERS: f64 = 2.4;
 const PROPELLANT: f64 = 1.25;
 
 pub(super) fn draw(class: ShipClass) -> ShipSpec {
+    draw_with(class, special(class).map(|(weapon, _)| weapon))
+}
+
+/// The drawing with another weapon where its special one goes, or with the cannons that stood
+/// there. Ships without such a place ignore it.
+pub(super) fn draw_with(class: ShipClass, wanted: Option<Special>) -> ShipSpec {
     let mut ship = drawing(class);
     // A depot only turns.
     if class != ShipClass::Depot {
@@ -34,9 +41,10 @@ pub(super) fn draw(class: ShipClass) -> ShipSpec {
         ship.tube_reload *= DRILL;
     }
     seat_guns(&mut ship);
-    match special(class) {
-        Some((weapon, places)) => ship.refit(weapon, places),
-        None => decks::pods(&mut ship),
+    match (special(class), wanted) {
+        (Some((_, places)), Some(weapon)) => ship.refit(weapon, places),
+        (Some(_), None) => {}
+        (None, _) => decks::pods(&mut ship),
     }
     // Big hulls are easier to see and need more to hide behind.
     ship.passages = Passages::of(&ship.hull);
@@ -47,6 +55,7 @@ pub(super) fn draw(class: ShipClass) -> ShipSpec {
         };
         ship.decoys = ((5.0 + ship.length / 8.0) * share).round() as u32;
     }
+    ship.mass = super::fit::laden(&ship);
     ship
 }
 
@@ -714,6 +723,9 @@ impl Layout {
             turn_acceleration: turn_acceleration(length, agility),
             turn_rate: turn_rate(length, agility),
             delta_v,
+            mass: 0.0,
+            fit: Fit::default(),
+            phantoms: 0,
             pdc_rounds: (1500.0 + length * 11.0) as u32,
             rail_reload: 5.0,
             rail_slugs: (18.0 + length * 0.5) as u32,

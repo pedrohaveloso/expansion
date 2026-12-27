@@ -8,6 +8,7 @@ use super::world::{Effect, GlowMaterial, Palette, SpriteBatch, faction_index};
 use super::wrecks::Broken;
 use crate::sim::ShipId;
 use crate::sim::arms::{Cannon, Method, Missile, Rail, Special};
+use crate::sim::fit::{Bay, Cooling, Plating};
 use crate::sim::ordnance::within_arc;
 use crate::sim::spec::{Faction, ModuleKind, Mount, ShipClass, ShipSpec, spec};
 use bevy::asset::RenderAssetUsages;
@@ -26,15 +27,81 @@ pub struct ClassMeshes {
     pub flags: Vec<(Transform, Vec2)>,
     pub nozzles: Vec<(Vec3, f32)>,
     pub surface: Arc<Bvh>,
-    radiators: Vec<(usize, Handle<Mesh>)>,
     middle: Parts,
     distant: Handle<Mesh>,
+}
+
+/// What makes one ship look unlike others of its class: the parts from the workshop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Look {
+    class: ShipClass,
+    cannon: Cannon,
+    plating: Plating,
+    cooling: Cooling,
+    bay: Bay,
+}
+
+impl Look {
+    pub fn of(ship: &ShipSpec) -> Self {
+        Self {
+            class: ship.class,
+            cannon: ship.arms.cannon,
+            plating: ship.fit.plating,
+            cooling: ship.fit.cooling,
+            bay: ship.fit.bay,
+        }
+    }
+
+    /// Whatever of it depends on the workshop alone.
+    fn spec(self) -> ShipSpec {
+        let mut ship = spec(self.class).clone();
+        (ship.fit.plating, ship.fit.cooling) = (self.plating, self.cooling);
+        ship.fit.bay = self.bay;
+        ship
+    }
+}
+
+/// Models of the parts of a look.
+struct Dressing {
+    cannon: [Option<Mesh>; 3],
+    /// Plates and pods over the hull.
+    trim: [Option<Mesh>; 3],
+    radiators: Vec<(usize, Mesh)>,
+}
+
+impl Dressing {
+    fn build(look: Look) -> Self {
+        let ship = look.spec();
+        let gun = arsenal::ship_cannon(look.cannon, look.class);
+        let bare = look.plating == Plating::Plain && look.bay == Bay::Empty;
+        let trim = if bare {
+            Section::default()
+        } else {
+            hulls::trim::trim(&ship, &hulls::assemble(look.class).surface)
+        };
+        let radiators = ship.modules_of(ModuleKind::Radiator).map(|index| {
+            let half = ship.modules[index].shape.half.as_vec3();
+            let mesh = hulls::trim::radiator(half, look.cooling);
+            (index, mesh.into_mesh())
+        });
+        Self {
+            radiators: radiators.collect(),
+            cannon: Skin::ALL.map(|skin| pack(gun.mesh(skin).clone())),
+            trim: Skin::ALL.map(|skin| pack(trim.mesh(skin).clone())),
+        }
+    }
+}
+
+/// The same on the graphics card.
+pub struct Dressed {
+    pub cannon: Parts,
+    pub trim: Parts,
+    pub radiators: Vec<(usize, Handle<Mesh>)>,
 }
 
 /// A finished model, packed the way the graphics card wants it.
 struct Hull {
     sections: [[Option<Mesh>; 3]; 3],
-    radiators: Vec<(usize, Mesh)>,
     /// Guns at rest and everything smaller than a pixel left out, for a ship that covers a
     /// small part of the screen.
     middle: [Option<Mesh>; 3],
@@ -48,12 +115,7 @@ struct Hull {
 impl Hull {
     fn build(class: ShipClass) -> Self {
         let (ship, model) = (spec(class), hulls::model(class));
-        let radiators = ship.modules_of(ModuleKind::Radiator).map(|index| {
-            let half = ship.modules[index].shape.half.as_vec3();
-            (index, hulls::radiator(half).into_mesh())
-        });
         Self {
-            radiators: radiators.collect(),
             middle: middle(ship, &model),
             distant: distant(ship, &model).into_mesh(),
             flags: model.flags.iter().map(|f| (f.transform, f.size)).collect(),
@@ -79,8 +141,9 @@ pub struct Shipyard {
     models: HashMap<ShipClass, Hull>,
     /// The ones on the graphics card, which could not hold them all.
     pub classes: HashMap<ShipClass, ClassMeshes>,
+    dressings: HashMap<Look, Dressing>,
+    pub looks: HashMap<Look, Dressed>,
     /// In the order of `ALL` of each kind; the mines come after the missiles.
-    cannons: Vec<Parts>,
     rails: Vec<Parts>,
     specials: Vec<Parts>,
     missiles: Vec<Parts>,
@@ -89,17 +152,24 @@ pub struct Shipyard {
 }
 
 impl Shipyard {
-    pub fn cannon(&self, model: Cannon) -> Parts {
-        self.cannons[model as usize].clone()
+    /// Cannon of a ship, as its class mounts it.
+    pub fn cannon(&self, ship: &ShipSpec) -> Parts {
+        let look = self.looks.get(&Look::of(ship));
+        look.map_or_default(|look| look.cannon.clone())
+    }
+
+    /// Whether everything a ship is made of can be drawn.
+    pub fn is_ready(&self, ship: &ShipSpec) -> bool {
+        self.classes.contains_key(&ship.class) && self.looks.contains_key(&Look::of(ship))
     }
 
     pub fn special(&self, model: Special) -> Parts {
         self.specials[model as usize].clone()
     }
 
-    /// Panel of one radiator of a class.
-    pub fn radiator(&self, class: ShipClass, module: usize) -> Option<Handle<Mesh>> {
-        let panels = &self.classes.get(&class)?.radiators;
+    /// Panel of one radiator of a ship.
+    pub fn radiator(&self, ship: &ShipSpec, module: usize) -> Option<Handle<Mesh>> {
+        let panels = &self.looks.get(&Look::of(ship))?.radiators;
         let panel = panels.iter().find(|(index, _)| *index == module);
         panel.map(|(_, mesh)| mesh.clone())
     }
@@ -295,18 +365,30 @@ fn upload(meshes: &mut Assets<Mesh>, section: &hulls::Section) -> [Option<Handle
 /// Finished models kept in main memory for ships that are not on screen.
 const KEPT: usize = 14;
 
+/// Work for the slipway.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Order {
+    Hull(ShipClass),
+    Dressing(Look),
+}
+
+enum Finished {
+    Hull(ShipClass, Box<Hull>),
+    Dressing(Look, Box<Dressing>),
+}
+
 /// Hulls being modelled on other threads. Nothing is built before somebody needs it: there
 /// are far too many classes to make them all.
 #[derive(Resource)]
 struct Slipway {
-    orders: Sender<ShipClass>,
-    finished: Mutex<Receiver<(ShipClass, Hull)>>,
-    ordered: HashSet<ShipClass>,
+    orders: Sender<Order>,
+    finished: Mutex<Receiver<Finished>>,
+    ordered: HashSet<Order>,
 }
 
 impl Slipway {
     fn open() -> Self {
-        let (orders, queue) = channel::<ShipClass>();
+        let (orders, queue) = channel::<Order>();
         let queue = Arc::new(Mutex::new(queue));
         let (sender, finished) = channel();
         // Leaves cores for the game itself.
@@ -316,11 +398,17 @@ impl Slipway {
             std::thread::spawn(move || {
                 loop {
                     let order = queue.lock().ok().and_then(|queue| queue.recv().ok());
-                    let Some(class) = order else {
+                    let done = match order {
                         // The game was closed.
-                        return;
+                        None => return,
+                        Some(Order::Hull(class)) => {
+                            Finished::Hull(class, Box::new(Hull::build(class)))
+                        }
+                        Some(Order::Dressing(look)) => {
+                            Finished::Dressing(look, Box::new(Dressing::build(look)))
+                        }
                     };
-                    if sender.send((class, Hull::build(class))).is_err() {
+                    if sender.send(done).is_err() {
                         return;
                     }
                 }
@@ -333,22 +421,20 @@ impl Slipway {
         }
     }
 
-    fn order(&mut self, class: ShipClass) {
-        if self.ordered.insert(class) {
+    fn order(&mut self, order: Order) {
+        if self.ordered.insert(order) {
             // Fails only while the game is closing.
-            self.orders.send(class).ok();
+            self.orders.send(order).ok();
         }
     }
 }
 
 fn build_shipyard(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, setup: Res<Setup>) {
     // Occlusion takes a moment, and every model is independent.
-    let (cannons, rails, specials) = std::thread::scope(|scope| {
-        let cannons = Cannon::ALL.map(|model| scope.spawn(move || arsenal::cannon(model)));
+    let (rails, specials) = std::thread::scope(|scope| {
         let rails = Rail::ALL.map(|model| scope.spawn(move || arsenal::rail(model)));
         let specials = Special::ALL.map(|model| scope.spawn(move || arsenal::special(model)));
         (
-            cannons.map(|job| job.join().unwrap_or_default()),
             rails.map(|job| job.join().unwrap_or_default()),
             specials.map(|job| job.join().unwrap_or_default()),
         )
@@ -356,7 +442,7 @@ fn build_shipyard(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, setu
     let mut stock = |models: &[Section]| -> Vec<Parts> {
         models.iter().map(|m| upload(&mut meshes, m)).collect()
     };
-    let (cannons, rails, specials) = (stock(&cannons), stock(&rails), stock(&specials));
+    let (rails, specials) = (stock(&rails), stock(&specials));
     let mines = Special::ALL
         .into_iter()
         .filter_map(|special| match special.spec().method {
@@ -372,7 +458,8 @@ fn build_shipyard(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, setu
     commands.insert_resource(Shipyard {
         models: HashMap::default(),
         classes: HashMap::default(),
-        cannons,
+        dressings: HashMap::default(),
+        looks: HashMap::default(),
         rails,
         specials,
         missiles,
@@ -381,7 +468,7 @@ fn build_shipyard(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, setu
     });
 
     let mut slipway = Slipway::open();
-    slipway.order(setup.player);
+    slipway.order(Order::Hull(setup.player));
     commands.insert_resource(slipway);
 }
 
@@ -397,25 +484,52 @@ fn launch_hulls(
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
     let Shipyard {
-        models, classes, ..
+        models,
+        classes,
+        dressings,
+        looks,
+        ..
     } = &mut *yard;
     let arrived: Vec<_> = slipway
         .finished
         .lock()
         .map_or_default(|queue| queue.try_iter().collect());
-    for (class, _) in &arrived {
-        slipway.ordered.remove(class);
-    }
-    models.extend(arrived);
-    let wanted: HashSet<ShipClass> = match game {
-        Some(game) if *screen.get() == Screen::Battle => {
-            game.battle.ships.iter().map(|s| s.spec.class).collect()
+    for done in arrived {
+        match done {
+            Finished::Hull(class, hull) => {
+                slipway.ordered.remove(&Order::Hull(class));
+                models.insert(class, *hull);
+            }
+            Finished::Dressing(look, dressing) => {
+                slipway.ordered.remove(&Order::Dressing(look));
+                dressings.insert(look, *dressing);
+            }
         }
-        _ => std::iter::once(stage.0).collect(),
+    }
+    let dressed: HashSet<Look> = match game {
+        Some(game) if *screen.get() == Screen::Battle => {
+            let ships = game.battle.ships.iter();
+            ships.map(|ship| Look::of(&ship.spec)).collect()
+        }
+        _ => std::iter::once(Look::of(&stage.spec())).collect(),
     };
+    let wanted: HashSet<ShipClass> = dressed.iter().map(|look| look.class).collect();
     for class in wanted.iter().chain(&next.0) {
         if !models.contains_key(class) {
-            slipway.order(*class);
+            slipway.order(Order::Hull(*class));
+        }
+    }
+    for look in &dressed {
+        if !dressings.contains_key(look) && !looks.contains_key(look) {
+            slipway.order(Order::Dressing(*look));
+        }
+    }
+    looks.retain(|look, _| dressed.contains(look));
+    // They are light: all that are ready go at once, and none is kept in main memory.
+    let ready: Vec<Look> = dressings.keys().copied().collect();
+    for look in ready {
+        if let Some(dressing) = dressings.remove(&look).filter(|_| dressed.contains(&look)) {
+            looks.insert(look, dress(&mut meshes, dressing));
         }
     }
     let spare: Vec<ShipClass> = models
@@ -435,6 +549,23 @@ fn launch_hulls(
         .find_map(|class| Some((class, models.get(&class)?)));
     if let Some((class, model)) = next {
         classes.insert(class, load(&mut meshes, model));
+    }
+}
+
+fn dress(meshes: &mut Assets<Mesh>, dressing: Dressing) -> Dressed {
+    let Dressing {
+        cannon,
+        trim,
+        radiators,
+    } = dressing;
+    let mut add = |mesh: Mesh| meshes.add(mesh);
+    Dressed {
+        cannon: cannon.map(|mesh| mesh.map(&mut add)),
+        trim: trim.map(|mesh| mesh.map(&mut add)),
+        radiators: radiators
+            .into_iter()
+            .map(|(index, mesh)| (index, add(mesh)))
+            .collect(),
     }
 }
 
@@ -458,7 +589,7 @@ fn distant(ship: &ShipSpec, model: &ShipModel) -> Builder {
 fn guns_at_rest(ship: &ShipSpec) -> Vec<(Transform, Arc<Section>)> {
     let mut guns = Vec::new();
     // One model serves every mount: its shading takes a moment to work out.
-    let cannon = Arc::new(arsenal::cannon(ship.arms.cannon));
+    let cannon = Arc::new(arsenal::ship_cannon(ship.arms.cannon, ship.class));
     for mount in &ship.pdcs {
         let (seat, axis) = (mount.position.as_vec3(), mount.axis.as_vec3());
         guns.push((turret_transform(seat, axis, axis), cannon.clone()));
@@ -506,11 +637,6 @@ fn load(meshes: &mut Assets<Mesh>, hull: &Hull) -> ClassMeshes {
         flags: hull.flags.clone(),
         nozzles: hull.nozzles.clone(),
         surface: hull.surface.clone(),
-        radiators: hull
-            .radiators
-            .iter()
-            .map(|(index, mesh)| (*index, add(mesh)))
-            .collect(),
         middle: hull
             .middle
             .each_ref()
@@ -564,19 +690,21 @@ pub fn spawn_display(
     commands: &mut Commands,
     yard: &Shipyard,
     palette: &Palette,
-    class: ShipClass,
+    ship: &ShipSpec,
 ) -> Entity {
-    let ship = spec(class);
     let index = faction_index(ship.faction);
     let materials = skins(palette, ship.faction);
     let root = commands
         .spawn((Transform::default(), Visibility::default()))
         .id();
-    let Some(entry) = yard.classes.get(&class) else {
+    let (Some(entry), Some(look)) = (
+        yard.classes.get(&ship.class),
+        yard.looks.get(&Look::of(ship)),
+    ) else {
         return root;
     };
     commands.entity(root).with_children(|root| {
-        for section in &entry.sections {
+        for section in entry.sections.iter().chain([&look.trim]) {
             spawn_parts(root, section, &materials);
         }
         for (transform, size) in &entry.flags {
@@ -587,7 +715,7 @@ pub fn spawn_display(
                 NotShadowCaster,
             ));
         }
-        for (module, mesh) in &entry.radiators {
+        for (module, mesh) in &look.radiators {
             let center = ship.modules[*module].shape.center.as_vec3();
             root.spawn((
                 Mesh3d(mesh.clone()),
@@ -601,7 +729,7 @@ pub fn spawn_display(
                 Visibility::default(),
             ))
             .with_children(|head| {
-                spawn_parts(head, &yard.cannons[ship.arms.cannon as usize], &materials);
+                spawn_parts(head, &look.cannon, &materials);
             });
         }
         if let Some(special) = ship.arms.special {
@@ -672,7 +800,7 @@ pub fn wait_for_hulls(yard: Res<Shipyard>, mut game: ResMut<Game>) {
         .battle
         .ships
         .iter()
-        .any(|ship| !yard.classes.contains_key(&ship.spec.class));
+        .any(|ship| !yard.is_ready(&ship.spec));
     if game.hold.loading != loading {
         game.hold.loading = loading;
     }
@@ -695,7 +823,10 @@ fn spawn_ships(
         if views.iter().any(|view| view.0 == ship.id) {
             continue;
         }
-        let Some(entry) = yard.classes.get(&ship.spec.class) else {
+        let (Some(entry), Some(look)) = (
+            yard.classes.get(&ship.spec.class),
+            yard.looks.get(&Look::of(&ship.spec)),
+        ) else {
             continue;
         };
         let id = ship.id;
@@ -730,7 +861,7 @@ fn spawn_ships(
         commands
             .spawn((ShipView(id), body(Role::Whole)))
             .with_children(|root| {
-                for section in &entry.sections {
+                for section in entry.sections.iter().chain([&look.trim]) {
                     root.spawn((Whole(id), Transform::default(), Visibility::default()))
                         .with_children(|parent| {
                             let [shell, machinery, lamps] = section;
@@ -751,7 +882,7 @@ fn spawn_ships(
                         Visibility::default(),
                     ))
                     .with_children(|head| {
-                        spawn_parts(head, &yard.cannons[ship.spec.arms.cannon as usize], &skins);
+                        spawn_parts(head, &look.cannon, &skins);
                     });
                 }
                 if let Some(special) = ship.spec.arms.special {
@@ -790,7 +921,7 @@ fn spawn_ships(
                     NotShadowCaster,
                 ));
             }
-            for (module, mesh) in &entry.radiators {
+            for (module, mesh) in &look.radiators {
                 let cold = materials.get(&palette.radiator).cloned();
                 let material = materials.add(cold.unwrap_or_default());
                 root.spawn((

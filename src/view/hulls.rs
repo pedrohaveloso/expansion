@@ -7,6 +7,7 @@ mod earth;
 mod kit;
 mod mooring;
 mod saturn;
+pub mod trim;
 mod venus;
 mod yards;
 

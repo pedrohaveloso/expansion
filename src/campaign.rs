@@ -161,7 +161,7 @@ impl ShipRecord {
     }
 
     pub fn spec(&self) -> ShipSpec {
-        let mut ship = spec(self.class).clone();
+        let mut ship = self.loadout().fit.build(self.class);
         for refit in &self.refits {
             refit.apply(&mut ship);
         }
@@ -229,7 +229,7 @@ impl ShipRecord {
         }
         ship.drill = self.drill();
         if self.refits.contains(&Refit::Workshop) {
-            ship.workshop = 1.5;
+            ship.workshop *= 1.5;
         }
     }
 

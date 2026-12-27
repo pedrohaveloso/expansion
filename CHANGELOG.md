@@ -4,6 +4,12 @@ O que muda para quem joga, da versão mais nova para a mais antiga.
 
 ## Não publicado
 
+- Oficina, no lugar de "Munição": troque a railgun, os canhões de defesa, a arma especial, o casco, os radiadores e a baia de serviço de qualquer nave. As peças já vêm com ela. Passe o cursor sobre uma peça para ver a nave mudar e o que ela ganha ou perde.
+- Seis canhões novos, cada um exclusivo de algumas naves. As torres também têm um desenho por linha de nave.
+- "Testar", na Oficina, abre um campo de tiro com três alvos que não atiram de volta.
+- A blindagem lembra onde foi atingida: insistir no mesmo ponto abre caminho.
+- `I` escolhe o que o reator alimenta primeiro: motor, armas ou defesa.
+- A nave ganha velocidade mais rápido conforme gasta propelente.
 - Análise de proteção, no botão "Proteção" da árvore: escolha a arma, a munição e a distância, aponte para qualquer nave e veja em raio-X o que o tiro atravessa e com que frequência ele a destrói.
 - O relatório de fim de batalha repete em raio-X o tiro que decidiu, lista os acertos graves e diz o que eles tiveram em comum.
 - Nenhum texto tem menos de 18 pixels em uma tela de 1080 linhas.

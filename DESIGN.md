@@ -119,6 +119,7 @@ Cantos retos e áreas cheias. Contorno só em três casos: nave que já pode ser
 - **Quantidade** (`src/view/quantity.rs`): um número entre − e +, com um traço embaixo que mostra que dá para digitar. Enter, Tab ou um clique fora confirmam, e Esc desiste. Quem recebe o número arredonda e aplica o limite, sem mensagem de erro.
 - **Esquadrilhas** (`src/view/flights.rs`): só nos porta-naves, no canto inferior esquerdo. Cada linha mostra o modelo do caça, o estado de cada um e a ordem que seguem. O fundo claro marca quem recebe a próxima ordem, a esquadrilha ou um caça. A barra de armas mostra apenas a que está na mão.
 - **Quadro de avarias** (`src/view/damage.rs`): cobre a nave porque foi pedido, e a batalha continua por trás. Pictograma em toda peça, nome nas que têm espaço e uma lista do que está quebrado.
+- **Oficina** (`src/view/workshop.rs`): uma linha por peça, com cartões de imagem e nome. Ao lado do título fica o que faz a peça em uso ou a que está sob o cursor. Passar o cursor prova a peça na nave exibida e na ficha, em que um traço branco marca o valor anterior e a diferença aparece em verde ou vermelho.
 - **Análise de proteção** (`src/view/analysis.rs`): armas à esquerda, a nave em raio-X à direita. O tiro segue o cursor, e o resultado aparece embaixo da nave.
 - **Acertos no relatório** (`src/view/chronicle.rs`): o que decidiu aparece repetido em raio-X, com a lista dos outros embaixo.
 - **Ficha da nave** (`src/view/sheet.rs`): barras comparam, números detalham, na mesma linha.

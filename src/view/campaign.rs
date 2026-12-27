@@ -776,7 +776,7 @@ fn spawn_magazines(line: &mut ChildSpawnerCommands, f: &Style, index: usize) {
         ),
         children![
             f.glyph(Glyph::Ammo, 16.0, f.livery.pale),
-            f.bold("Munição", 18.0, f.livery.pale)
+            f.bold("Oficina", 18.0, f.livery.pale)
         ],
         observe(move |_: On<Activate>, mut page: ResMut<Page>| {
             *page = Page::Munitions(Bench::Squadron(index));

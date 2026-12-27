@@ -3,6 +3,7 @@
 
 use super::arms::{Belt, Method, Missile, Slug};
 use super::damage::Weapon;
+use super::fit::Bay;
 use super::hangar::{Berth, MOST_CRAFT, Sortie};
 use super::math::{G, Rng, look_rotation};
 use super::mission::Fate;
@@ -166,6 +167,81 @@ pub enum RepairFocus {
     Survival,
 }
 
+/// What the reactor feeds first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Power {
+    #[default]
+    Even,
+    Drive,
+    Guns,
+    Defence,
+}
+
+impl Power {
+    pub const ALL: [Self; 4] = [Self::Even, Self::Drive, Self::Guns, Self::Defence];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Even => "igual",
+            Self::Drive => "motor",
+            Self::Guns => "armas",
+            Self::Defence => "defesa",
+        }
+    }
+
+    #[must_use]
+    pub fn next(self) -> Self {
+        Self::ALL[(self as usize + 1) % Self::ALL.len()]
+    }
+
+    /// Thrust of the drives, relative to an even share.
+    pub fn drive(self) -> f64 {
+        match self {
+            Self::Even => 1.0,
+            Self::Drive => 1.18,
+            Self::Guns => 0.85,
+            Self::Defence => 0.92,
+        }
+    }
+
+    /// Rate at which railguns charge.
+    pub fn guns(self) -> f64 {
+        match self {
+            Self::Even => 1.0,
+            Self::Drive => 0.72,
+            Self::Guns => 1.30,
+            Self::Defence => 0.75,
+        }
+    }
+
+    /// Thrusters, lasers and jammers.
+    pub fn defence(self) -> f64 {
+        match self {
+            Self::Even => 1.0,
+            Self::Drive => 0.90,
+            Self::Guns => 0.85,
+            Self::Defence => 1.28,
+        }
+    }
+}
+
+/// Where the plating is no longer whole, in ship space.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Hole {
+    pub at: DVec3,
+    /// Reaches this far, less and less.
+    pub radius: f64,
+    /// Share of the plate gone in the middle.
+    pub depth: f64,
+}
+
+/// Holes remembered on each hull; the oldest ones are forgotten.
+const MOST_HOLES: usize = 72;
+/// Share of the mass of a laden ship that is propellant.
+const PROPELLANT: f64 = 0.24;
+/// Heat a sink takes in, in the scale of `Ship::heat`.
+pub const SINK_ROOM: f64 = 0.65;
+
 /// What the pilot, human or not, is asking for.
 #[derive(Debug, Clone)]
 #[expect(
@@ -205,6 +281,9 @@ pub struct Controls {
     pub slug: u8,
     pub missile: u8,
     pub fire_special: bool,
+    pub power: Power,
+    /// Opens the service bay: lets the heat into the sink, or a phantom out.
+    pub use_bay: bool,
     /// World direction for the special weapon; at the target when `None`.
     pub special_aim: Option<DVec3>,
     /// Orders for the two flights of a carrier.
@@ -237,6 +316,8 @@ impl Default for Controls {
             slug: 0,
             missile: 0,
             fire_special: false,
+            power: Power::Even,
+            use_bay: false,
             special_aim: None,
             flights: [Sortie::Hold; 2],
             solo: [None; MOST_CRAFT],
@@ -303,6 +384,11 @@ pub struct Ship {
     pub catapult: f64,
     pub decoys: u32,
     pub decoy_cooldown: f64,
+    /// Drones left in the service bay.
+    pub phantoms: u32,
+    /// Heat held by the sink, up to `SINK_ROOM`.
+    pub sunk: f64,
+    pub holes: Vec<Hole>,
     pub launch_delay: f64,
     /// Seconds until railguns and tubes may be used.
     pub safety: f64,
@@ -417,6 +503,9 @@ impl Ship {
             catapult: 0.0,
             decoys: spec.decoys,
             decoy_cooldown: 0.0,
+            phantoms: spec.phantoms,
+            sunk: 0.0,
+            holes: Vec::new(),
             launch_delay: 0.0,
             safety: 0.0,
             delta_v: spec.delta_v,
@@ -433,7 +522,11 @@ impl Ship {
             controls: Controls::default(),
             torque: DVec3::ZERO,
             drill: 1.0,
-            workshop: 1.0,
+            workshop: if spec.fit.bay == Bay::Workshop {
+                1.4
+            } else {
+                1.0
+            },
             lost_to: None,
             helm_vacant: 0.0,
             spec,
@@ -565,10 +658,42 @@ impl Ship {
 
     /// Share of the drives still pushing. A lost one takes its own part of the thrust away.
     pub fn thrust(&self) -> f64 {
-        self.spec
+        let working: f64 = self
+            .spec
             .modules_of(ModuleKind::Drive)
             .map(|index| self.spec.thrust_share(index) * self.modules[index].output())
-            .sum()
+            .sum();
+        working * self.controls.power.drive() / self.lightness()
+    }
+
+    /// Mass now over the mass with full tanks: the ship gets livelier as it burns.
+    pub fn lightness(&self) -> f64 {
+        let burnt = 1.0 - (self.delta_v / self.spec.delta_v.max(1.0)).clamp(0.0, 1.0);
+        1.0 - PROPELLANT * burnt
+    }
+
+    /// How whole the plating is at a point, from 0 to 1.
+    pub fn plating_at(&self, point: DVec3) -> f64 {
+        let worst = self
+            .holes
+            .iter()
+            .map(|hole| hole.depth * (1.0 - hole.at.distance(point) / hole.radius).max(0.0))
+            .fold(0.0, f64::max);
+        1.0 - worst
+    }
+
+    /// Leaves a mark in the plating. Marks close together become a single deeper one.
+    pub fn wear(&mut self, at: DVec3, radius: f64, depth: f64) {
+        let near = |hole: &&mut Hole| hole.at.distance(at) < hole.radius.max(radius) * 0.5;
+        if let Some(hole) = self.holes.iter_mut().find(near) {
+            hole.depth = (hole.depth + depth * (1.0 - hole.depth)).min(0.92);
+            hole.radius = hole.radius.max(radius);
+            return;
+        }
+        if self.holes.len() >= MOST_HOLES {
+            self.holes.remove(0);
+        }
+        self.holes.push(Hole { at, radius, depth });
     }
 
     /// Electrical power available to weapons and thrusters.
@@ -858,10 +983,13 @@ impl Ship {
         if self.strain > 1.15 {
             main = main.min(2.0 * G);
         }
-        self.burn = main / (self.spec.max_g * G);
+        self.burn = (main / (self.spec.max_g * G)).min(1.0);
         let strafe = if steer {
             self.controls.strafe.clamp(DVec3::NEG_ONE, DVec3::ONE)
-                * (self.spec.strafe_g * G * self.output(ModuleKind::Thrusters))
+                * (self.spec.strafe_g
+                    * G
+                    * self.output(ModuleKind::Thrusters)
+                    * self.controls.power.defence())
         } else {
             DVec3::ZERO
         };
@@ -887,7 +1015,11 @@ impl Ship {
         if self.core == Core::Online {
             self.heat += (0.004 + 0.022 * self.burn) * dt;
         }
-        let reject = 0.12 + 0.88 * self.radiators * self.output(ModuleKind::Radiator);
+        let panels = self.radiators * self.output(ModuleKind::Radiator);
+        let reject = 0.12 + 0.88 * panels * self.spec.fit.cooling.output();
+        if self.spec.fit.bay == Bay::Sink {
+            self.step_sink(dt, panels);
+        }
         self.heat = (self.heat - 0.05 * self.heat * reject * dt).clamp(0.0, 1.5);
         if self.heat > 1.0 {
             for module in &mut self.modules {
@@ -895,6 +1027,20 @@ impl Ship {
                     module.integrity -= (self.heat - 1.0) * 0.05 * dt;
                 }
             }
+        }
+    }
+
+    /// The sink fills quickly while asked to, and gives the heat back once the radiators can
+    /// take it.
+    fn step_sink(&mut self, dt: f64, panels: f64) {
+        if self.controls.use_bay {
+            let taken = (0.09 * dt).min(SINK_ROOM - self.sunk).min(self.heat);
+            self.heat -= taken;
+            self.sunk += taken;
+        } else if self.heat < 0.45 {
+            let given = (0.012 * panels * dt).min(self.sunk);
+            self.sunk -= given;
+            self.heat += given;
         }
     }
 
@@ -929,12 +1075,20 @@ impl Ship {
         rng: &mut Rng,
         events: &mut Vec<Event>,
     ) {
+        let cooling = self.spec.fit.cooling;
         let module = &mut self.modules[index];
         if module.integrity <= 0.0 || amount <= 0.0 {
             return;
         }
         let before = module.state();
-        module.integrity = (module.integrity - amount / module.kind.toughness()).max(0.0);
+        let mut harm = amount / module.kind.toughness();
+        if module.kind == ModuleKind::Radiator {
+            harm *= cooling.harm();
+            if cooling.frailty() > 0.0 && rng.chance(cooling.frailty() * amount.min(1.0)) {
+                harm = 1.0;
+            }
+        }
+        module.integrity = (module.integrity - harm).max(0.0);
         let after = module.state();
         let kind = module.kind;
         if before != after {
@@ -1048,7 +1202,12 @@ mod tests {
         ship.controls.throttle = 1.0;
         run(&mut ship, 10.0);
         let speed = ship.vel.length();
-        assert!((speed - ship.spec.cruise_g * G * 10.0).abs() < 1.0);
+        // A little more than cruise, for the propellant already gone.
+        let steady = ship.spec.cruise_g * G * 10.0;
+        assert!(
+            (1.0..1.02).contains(&(speed / steady)),
+            "{speed} of {steady}"
+        );
         ship.controls.throttle = 0.0;
         run(&mut ship, 10.0);
         assert!((ship.vel.length() - speed).abs() < 1e-6);

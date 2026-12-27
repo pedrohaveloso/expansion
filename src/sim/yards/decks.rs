@@ -2,6 +2,7 @@
 //! the doors where its own habits allow.
 
 use super::super::arms::{Cannon, Missile, Rail, Special};
+use super::super::fit::Fit;
 use super::super::passages::Passages;
 use super::super::spec::{Faction, ModuleKind as K, Role, ShipClass, ShipSpec};
 use super::{Layout, arms, turn_acceleration, turn_rate};
@@ -389,6 +390,9 @@ fn craft(l: Layout, class: ShipClass, role: &'static str, length: f64, cruise: f
         turn_acceleration: turn_acceleration(length, 1.2),
         turn_rate: turn_rate(length, 1.0),
         delta_v: 15_000.0,
+        mass: 0.0,
+        fit: Fit::default(),
+        phantoms: 0,
         pdc_rounds: 900,
         rail_reload: 5.0,
         rail_slugs: 0,

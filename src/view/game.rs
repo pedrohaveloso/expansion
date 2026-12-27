@@ -34,6 +34,8 @@ pub enum Mode {
     Campaign,
     /// Even teams at the player's rank, for research.
     Career,
+    /// Our ship against a target that does not shoot back, to try the guns.
+    Range,
 }
 
 /// The battle about to start or under way, kept so it can be replayed and shared.
@@ -105,6 +107,7 @@ impl Plan {
                 ),
                 Vec::new(),
             ),
+            (Mode::Range, _) => (scenario::range(setup.player, setup.place, seed), Vec::new()),
             (Mode::Survival, _) => (
                 scenario::endless(setup.player, setup.skill, setup.place, seed),
                 Vec::new(),

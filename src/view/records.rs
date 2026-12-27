@@ -45,8 +45,12 @@ impl Records {
                 *best = best.min(game.battle.time);
             }
             Mode::Survival => self.best_wave = self.best_wave.max(game.battle.director.wave),
-            Mode::Operation(_) | Mode::Custom | Mode::Career | Mode::Lesson(_) | Mode::Campaign => {
-            }
+            Mode::Operation(_)
+            | Mode::Custom
+            | Mode::Career
+            | Mode::Lesson(_)
+            | Mode::Campaign
+            | Mode::Range => {}
         }
     }
 }
@@ -79,6 +83,9 @@ fn book(
         return;
     }
     *booked = true;
+    if game.mode == Mode::Range {
+        return;
+    }
     records.note(&game, verdict);
     records.store();
     // Free battles and lessons teach nothing new to the engineers back home.

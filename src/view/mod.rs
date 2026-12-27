@@ -48,9 +48,11 @@ mod tree;
 mod ui;
 mod update;
 mod vistas;
+mod workshop;
 mod world;
 mod wrecks;
 
+use crate::sim::fit::Fit;
 use crate::sim::spec::{ShipClass, spec};
 use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::prelude::*;
@@ -113,6 +115,8 @@ pub struct Options {
     pub meter: bool,
     /// Save every frame of a stretch of the battle, then quit.
     pub film: Option<reel::Reel>,
+    /// Parts fitted to the ship of `--ship`, as in the workshop.
+    pub fit: Option<Fit>,
     /// Makes a battle happen the same way every time.
     pub seed: Option<u64>,
 }
@@ -129,6 +133,7 @@ impl Options {
             0 => game::Mode::Custom,
             20 => game::Mode::Survival,
             21 => game::Mode::Career,
+            22 => game::Mode::Range,
             lesson @ 30.. => game::Mode::Lesson((lesson - 30) % lessons::LESSONS.len()),
             number => game::Mode::Operation((number - 1) % crate::sim::scenario::OPERATIONS.len()),
         }
@@ -169,6 +174,7 @@ pub fn run(options: Options) -> AppExit {
     let places = crate::sim::field::Place::ALL;
     setup.place = places[options.place % places.len()];
     let faction = spec(setup.player).faction;
+    let (class, fit) = (setup.player, options.fit);
     let mut app = App::new();
     if options.film.is_some() {
         app.add_plugins(reel::ReelPlugin);
@@ -243,6 +249,13 @@ pub fn run(options: Options) -> AppExit {
         (audio::SoundPlugin, update::UpdatePlugin),
     ))
     .add_systems(Update, step_battle.run_if(in_state(Screen::Battle)))
+    .add_systems(Startup, move |mut progress: ResMut<tree::Progress>| {
+        if let Some(fit) = fit {
+            let mut loadout = progress.0.loadout(class);
+            loadout.set_fit(class, fit);
+            progress.0.set_loadout(class, loadout);
+        }
+    })
     .add_systems(
         Update,
         (

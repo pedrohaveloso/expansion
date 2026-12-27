@@ -4,6 +4,7 @@
 //! thrust gravity points to the stern.
 
 use super::arms::Arsenal;
+use super::fit::Fit;
 use super::math::Box3;
 use super::passages::Passages;
 use super::yards;
@@ -517,6 +518,12 @@ pub struct ShipSpec {
     pub turn_rate: f64,
     /// m/s
     pub delta_v: f64,
+    /// Tonnes with full tanks and magazines.
+    pub mass: f64,
+    /// What its captain swapped, compared with the drawing.
+    pub fit: Fit,
+    /// Drones that pass for the ship.
+    pub phantoms: u32,
     pub pdc_rounds: u32,
     pub rail_reload: f64,
     pub rail_slugs: u32,

@@ -385,3 +385,13 @@ A ficha mostra um só número de blindagem, o da chapa mais grossa, e não dizia
 ## 2026-12-27: o relatório mostra o tiro que decidiu
 
 O projeto prometia explicar toda derrota, e o relatório tinha uma frase. Os dados de cada impacto já existiam e eram descartados. Agora os 48 acertos mais graves ficam guardados com o estado da nave naquele instante. O que decidiu é o último antes de a nave sair de combate. A frase de conselho só aparece quando mais da metade dos ferimentos tem algo em comum.
+
+## 2026-12-27: peças que vêm com a nave
+
+A nave só podia trocar de munição. Agora troca seis peças, e nenhuma custa pesquisa: cobrar por elas faria de uma nave recém-pesquisada uma versão pior da mesma nave, e o jogo quer decisões, não esperas. O equilíbrio vem da contrapartida de cada peça. A lista é curta e fechada, porque fusíveis, válvulas e afins dariam trabalho sem mudar a batalha.
+
+Cada peça muda o modelo da nave. As placas são colocadas por código, seguindo a superfície de cada casco, para não exigir 126 modelos novos por tipo de blindagem.
+
+## 2026-12-27: blindagem com furos em vez de desgaste geral
+
+Uma barra de blindagem seria um ponto de vida com outro nome. O casco guarda o lugar de cada furo, então o que importa continua sendo onde se acerta, e dá para virar o lado inteiro para o inimigo.

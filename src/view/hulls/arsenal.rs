@@ -6,6 +6,7 @@
 
 use super::{Colors, Dice, Section, bake, colors, greebles, scaled, v};
 use crate::sim::arms::{Belt, Cannon, Missile, Rail, Slug, Special};
+use crate::sim::spec::{Branch, ShipClass};
 use crate::view::meshes::{Paint, regular};
 use bevy::prelude::*;
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
@@ -625,6 +626,115 @@ struct Barrels {
 
 /// Defence cannon on its ring; barrels point at -Z.
 pub fn cannon(model: Cannon) -> Section {
+    let mut s = bare_cannon(model);
+    bake(&mut s);
+    s
+}
+
+/// The same cannon as one class mounts it: every line of ships shields, feeds and aims its
+/// guns in its own way, and no two classes paint them alike.
+pub fn ship_cannon(model: Cannon, class: ShipClass) -> Section {
+    let mut s = bare_cannon(model);
+    dress(&mut s, class);
+    bake(&mut s);
+    s
+}
+
+fn dress(s: &mut Section, class: ShipClass) {
+    let paint = colors(class.faction());
+    let mut dice = Dice(class as u32 * 13 + 5, 0);
+    let tone = match (dice.roll() * 4.0) as u32 {
+        0 => paint.main,
+        1 => paint.second,
+        2 => paint.accent,
+        _ => scaled(paint.second, 1.5),
+    };
+    let size = dice.range(0.9, 1.12);
+    let stripes = 1 + (dice.roll() * 3.0) as usize;
+    match class.branch() {
+        // Escorts track on their own: a mast with a dish beside the gun.
+        Branch::Escort => {
+            let side = if dice.roll() < 0.5 { 1.0 } else { -1.0 };
+            let foot = v(side * 1.05, 0.5, 0.7);
+            let top = foot + v(0.0, 1.5 * size, 0.0);
+            s.machinery.pipe(foot, top, 0.07, 8, paint.metal);
+            s.machinery.at(Transform::from_translation(top), |b| {
+                b.lathe(
+                    &[(-0.30, 0.52 * size), (-0.05, 0.30), (0.0, 0.0)],
+                    16,
+                    |_| paint.metal,
+                );
+            });
+            s.hull.sphere(top + v(0.0, 0.0, -0.36), 0.10, 8, |_| tone);
+        }
+        // Gunners keep a low wedge in front, out of the way of their own turrets.
+        Branch::Gunnery => {
+            for side in [1.0f32, -1.0] {
+                let turn = Quat::from_rotation_y(side * 0.7);
+                let seat = Transform::from_xyz(side * 0.75 * size, 0.55, -0.75).with_rotation(turn);
+                s.hull.at(seat, |b| {
+                    b.block(Vec3::ZERO, v(0.62, 0.55, 0.09), 0.04, tone);
+                });
+            }
+        }
+        // Missile boats seal theirs under a dome.
+        Branch::Missiles => {
+            s.hull.at(
+                Transform::from_xyz(0.0, 0.62, 0.85).with_scale(v(1.0, 0.85, 0.8)),
+                |b| {
+                    b.sphere(Vec3::ZERO, 0.98 * size, 12, |row| {
+                        if row == 5 { tone } else { paint.main }
+                    });
+                },
+            );
+        }
+        // The line of battle boxes them in from both sides.
+        Branch::Line => {
+            for side in [1.0f32, -1.0] {
+                let x = side * (1.12 * size);
+                s.hull
+                    .block(v(x, 0.72, 0.1), v(0.10, 0.72, 1.05), 0.06, paint.main);
+                for stripe in 0..stripes {
+                    let z = -0.5 + stripe as f32 * 0.45;
+                    s.hull
+                        .block(v(x + side * 0.08, 0.72, z), v(0.04, 0.72, 0.10), 0.02, tone);
+                }
+            }
+        }
+        // Assault ships expect to be shot at: a thick slanted face with a slot for the barrel.
+        Branch::Assault => {
+            let slope = Quat::from_rotation_x(0.42);
+            for side in [1.0f32, -1.0] {
+                let seat = Transform::from_xyz(side * 0.72, 0.62, -0.95).with_rotation(slope);
+                s.hull.at(seat, |b| {
+                    b.block(Vec3::ZERO, v(0.40 * size, 0.95, 0.17), 0.06, paint.main);
+                    b.block(v(0.0, 0.45, -0.16), v(0.36, 0.10, 0.05), 0.02, tone);
+                });
+            }
+            s.hull.at(
+                Transform::from_xyz(0.0, 1.62, -0.55).with_rotation(slope),
+                |b| b.block(Vec3::ZERO, v(1.05 * size, 0.18, 0.16), 0.06, tone),
+            );
+        }
+        // Carriers feed them from drums and leave the rest open.
+        Branch::Carrier => {
+            for side in [1.0f32, -1.0] {
+                let from = v(side * 1.08, 0.42, 1.15);
+                s.machinery
+                    .pipe(from, from + v(0.0, 0.95 * size, 0.0), 0.40, 14, tone);
+                s.machinery.pipe(
+                    from + v(0.0, 0.6, 0.0),
+                    v(side * 0.5, 0.8, 0.2),
+                    0.12,
+                    8,
+                    paint.dark,
+                );
+            }
+        }
+    }
+}
+
+fn bare_cannon(model: Cannon) -> Section {
     let paint = colors(model.spec().faction);
     let mut s = Section::new();
     let barrels = |count, spread, bore, muzzle| Barrels {
@@ -644,6 +754,12 @@ pub fn cannon(model: Cannon) -> Section {
         Cannon::Prego => (0.66, 0.50, barrels(3, 0.17, 0.08, -2.5)),
         Cannon::Lixa => (0.72, 0.62, barrels(2, 0.30, 0.17, -2.0)),
         Cannon::Marrao => (0.92, 0.66, barrels(1, 0.0, 0.32, -2.3)),
+        Cannon::Vigia => (0.58, 0.66, barrels(2, 0.26, 0.075, -2.75)),
+        Cannon::Muralha => (0.95, 0.60, barrels(4, 0.36, 0.10, -2.85)),
+        Cannon::Mariposa => (0.34, 0.40, barrels(9, 0.16, 0.032, -2.6)),
+        Cannon::Ferrao => (0.48, 0.44, barrels(1, 0.0, 0.12, -2.95)),
+        Cannon::Ralador => (0.84, 0.70, barrels(5, 0.34, 0.12, -1.95)),
+        Cannon::Martelete => (1.02, 0.64, barrels(2, 0.40, 0.26, -2.35)),
     };
     s.hull
         .block(v(0.0, 0.75, 0.25), v(wide, tall, 0.85), 0.2, paint.main);
@@ -703,8 +819,44 @@ pub fn cannon(model: Cannon) -> Section {
                     .pipe(v(x, 0.75, 0.8), v(x, 0.75, -0.3), 0.46, 16, paint.accent);
             }
         }
+        // Two search dishes, one for each barrel.
+        Cannon::Vigia => {
+            for (x, z) in [(-0.42f32, 0.2), (0.42, 0.55)] {
+                s.hull.sphere(v(x, 1.60, z), 0.34, 10, |row| {
+                    if row > 5 { paint.dark } else { paint.accent }
+                });
+            }
+        }
+        // Wings that carry the heat of nine barrels away.
+        Cannon::Mariposa => {
+            for x in [-1.0f32, 1.0] {
+                for blade in 0..3 {
+                    let y = 0.55 + blade as f32 * 0.28;
+                    s.hull.block(
+                        v(x * 0.85, y, 0.25),
+                        v(0.42, 0.035, 0.6),
+                        0.02,
+                        paint.accent,
+                    );
+                }
+            }
+        }
+        // A sleeve along the whole barrel, as on the long guns.
+        Cannon::Ferrao => {
+            s.hull
+                .pipe(v(0.0, 0.8, -0.8), v(0.0, 0.8, -2.0), 0.22, 14, paint.second);
+            s.hull
+                .block(v(0.0, 1.28, -0.4), v(0.10, 0.10, 0.9), 0.03, paint.accent);
+        }
+        // Hopper of nails on top.
+        Cannon::Ralador => {
+            s.hull
+                .block(v(0.0, 1.75, 0.4), v(0.62, 0.34, 0.55), 0.12, paint.accent);
+            s.hull
+                .block(v(0.0, 1.35, 0.4), v(0.34, 0.16, 0.34), 0.05, paint.dark);
+        }
         // Recoil cylinder above the barrel.
-        Cannon::Marrao | Cannon::Baluarte => {
+        Cannon::Marrao | Cannon::Baluarte | Cannon::Martelete | Cannon::Muralha => {
             s.machinery.pipe(
                 v(0.0, 1.32, 0.6),
                 v(0.0, 1.32, -1.3),
@@ -720,7 +872,6 @@ pub fn cannon(model: Cannon) -> Section {
             paint.dark,
         ),
     }
-    bake(&mut s);
     s
 }
 

@@ -4,6 +4,7 @@ pub mod ai;
 pub mod arms;
 pub mod damage;
 pub mod field;
+pub mod fit;
 pub mod hangar;
 pub mod math;
 pub mod mission;

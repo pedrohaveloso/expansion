@@ -1,5 +1,6 @@
 //! What happens after something hits a hull: armour, over-penetration, spall and casualties.
 
+use super::fit::{Plating, resistance};
 use super::math::{Box3, Rng};
 use super::packing::short;
 use super::ship::{BREACH_SECONDS, Core, Health, ModuleState, Ship};
@@ -169,7 +170,11 @@ pub fn strike(
                     impact.outcome = Outcome::Ricochet;
                     return Some(impact);
                 }
-                penetration -= armor_mm / slope.max(0.1);
+                let sound = ship.plating_at(point);
+                let resistance = resistance(ship.spec.fit.plating, shot.weapon);
+                let met = armor_mm * sound * resistance / slope.max(0.1);
+                scar(ship, point, shot, (penetration / met.max(1.0)).min(1.0));
+                penetration -= met;
                 if penetration <= 0.0 {
                     impact.outcome = Outcome::Stopped;
                     return Some(impact);
@@ -246,6 +251,26 @@ pub fn strike(
         }
     }
     Some(impact)
+}
+
+/// What a shot leaves in the plating. `through` is how much of it the shot could cut.
+fn scar(ship: &mut Ship, at: DVec3, shot: &Penetrator, through: f64) {
+    let (radius, depth) = match shot.weapon {
+        Weapon::Slug => (2.6, 0.85),
+        Weapon::Torpedo => (3.0, 0.80),
+        Weapon::Rocket => (1.8, 0.45),
+        Weapon::Shell => (1.6, 0.30),
+        // One round is a dent; a long burst opens a way.
+        Weapon::Pdc => (1.4, 0.05),
+        Weapon::Fragment | Weapon::Laser => return,
+    };
+    // Sheets with a gap behind them tear instead of denting.
+    let tear = if ship.spec.fit.plating == Plating::Spaced {
+        1.7
+    } else {
+        1.0
+    };
+    ship.wear(at, radius * tear, (depth * through * tear).min(0.92));
 }
 
 /// How far from the middle of a part a shot passes: 0 is dead centre, 1 the edge.

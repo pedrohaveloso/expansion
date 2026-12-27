@@ -15,12 +15,13 @@ use super::ui::{
 };
 use crate::sim::ai::Order;
 use crate::sim::arms::{Method, Special};
+use crate::sim::fit::Bay;
 use crate::sim::hangar::{FLIGHTS, Sortie};
 use crate::sim::math::{G, lead_direction};
 use crate::sim::mission::{Fate, Objective};
 use crate::sim::navigation::{AT_REST, stopping_distance};
 use crate::sim::ordnance::rail_solution;
-use crate::sim::ship::{Core, Health, ModuleState, PdcMode, Ship};
+use crate::sim::ship::{Core, Health, ModuleState, PdcMode, Power, SINK_ROOM, Ship};
 use crate::sim::spec::{ModuleKind, ShipClass};
 use crate::sim::stores::Store;
 use crate::sim::{Battle, ESCAPE_RANGE, Event, Loss, ShipId, Verdict};
@@ -105,10 +106,12 @@ enum Item {
     Decoy,
     Radiator,
     Cabin,
+    Power,
+    Bay,
 }
 
 impl Item {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 10] = [
         Self::Railgun,
         Self::Pdc,
         Self::Torpedo,
@@ -117,6 +120,8 @@ impl Item {
         Self::Decoy,
         Self::Radiator,
         Self::Cabin,
+        Self::Power,
+        Self::Bay,
     ];
 
     /// What the key of the slot takes in hand.
@@ -127,7 +132,16 @@ impl Item {
             Self::Torpedo => Some(Trigger::Torpedo),
             Self::Special => Some(Trigger::Special),
             Self::Wing => Some(Trigger::Wing),
-            Self::Decoy | Self::Radiator | Self::Cabin => None,
+            Self::Decoy | Self::Radiator | Self::Cabin | Self::Power | Self::Bay => None,
+        }
+    }
+
+    /// Whether the ship has something to put in the slot.
+    fn is_aboard(self, me: &Ship) -> bool {
+        match (self, self.trigger()) {
+            (_, Some(trigger)) => has(me, trigger),
+            (Self::Bay, _) => matches!(me.spec.fit.bay, Bay::Sink | Bay::Phantoms),
+            _ => true,
         }
     }
 }
@@ -594,7 +608,7 @@ fn units(me: &Ship, item: Item) -> usize {
         Item::Pdc => me.pdcs.len(),
         Item::Torpedo => me.tubes.len(),
         Item::Special => me.gadgets.len(),
-        Item::Wing | Item::Decoy | Item::Radiator | Item::Cabin => 0,
+        Item::Wing | Item::Decoy | Item::Radiator | Item::Cabin | Item::Power | Item::Bay => 0,
     }
 }
 
@@ -608,6 +622,8 @@ fn slot_key(item: Item) -> &'static str {
         Item::Decoy => "V",
         Item::Radiator => "L",
         Item::Cabin => "K",
+        Item::Power => "I",
+        Item::Bay => "7",
     }
 }
 
@@ -639,7 +655,7 @@ fn spawn_weapons(root: &mut ChildSpawnerCommands, f: &Style, me: &Ship) {
                             ..default()
                         });
                     }
-                    if item.trigger().is_none_or(|trigger| has(me, trigger)) {
+                    if item.is_aboard(me) {
                         spawn_slot(bar, f, me, item);
                     }
                 }
@@ -733,6 +749,14 @@ fn spawn_slot(bar: &mut ChildSpawnerCommands, f: &Style, me: &Ship, item: Item) 
         Item::Decoy => (72.0, photo(f.glyph_image(Glyph::Decoy), 30.0, 30.0)),
         Item::Radiator => (72.0, photo(f.glyph_image(Glyph::Radiator), 30.0, 30.0)),
         Item::Cabin => (72.0, photo(f.glyph_image(Glyph::Cabin), 30.0, 30.0)),
+        Item::Power => (72.0, photo(f.glyph_image(Glyph::Power), 30.0, 30.0)),
+        Item::Bay => {
+            let glyph = match me.spec.fit.bay {
+                Bay::Phantoms => Glyph::Phantom,
+                Bay::Sink | Bay::Workshop | Bay::Flares | Bay::Empty => Glyph::Heat,
+            };
+            (72.0, photo(f.glyph_image(glyph), 30.0, 30.0))
+        }
     };
     let corner = |left: Val, right: Val, top: Val, bottom: Val| Node {
         position_type: PositionType::Absolute,
@@ -865,9 +889,14 @@ fn lots(me: &Ship, item: Item) -> Vec<u32> {
     match item {
         Item::Railgun => me.slugs.lots.iter().map(|lot| lot.1).collect(),
         Item::Torpedo => me.torpedoes.lots.iter().map(|lot| lot.1).collect(),
-        Item::Pdc | Item::Special | Item::Wing | Item::Decoy | Item::Radiator | Item::Cabin => {
-            Vec::new()
-        }
+        Item::Pdc
+        | Item::Special
+        | Item::Wing
+        | Item::Decoy
+        | Item::Radiator
+        | Item::Cabin
+        | Item::Power
+        | Item::Bay => Vec::new(),
     }
 }
 
@@ -885,7 +914,9 @@ fn unit_color(me: &Ship, item: Item, unit: usize) -> Color {
             let fed = gadget.rounds > 0 || is_laser(me);
             (me.spec.specials[unit].module, gadget.cooldown <= 0.0 && fed)
         }
-        Item::Wing | Item::Decoy | Item::Radiator | Item::Cabin => return DIM,
+        Item::Wing | Item::Decoy | Item::Radiator | Item::Cabin | Item::Power | Item::Bay => {
+            return DIM;
+        }
     };
     match me.modules[module].state() {
         ModuleState::Destroyed => BAD,
@@ -942,10 +973,12 @@ fn readiness(me: &Ship, item: Item) -> f64 {
                 1.0
             }
         }
-        Item::Wing => 1.0,
         Item::Decoy => 1.0 - me.decoy_cooldown / crate::sim::ordnance::DECOY_REST,
         Item::Radiator => me.radiators,
         Item::Cabin => me.atmosphere,
+        // The sink fills up like a tank.
+        Item::Bay if me.spec.fit.bay == Bay::Sink => me.sunk / SINK_ROOM,
+        Item::Wing | Item::Power | Item::Bay => 1.0,
         Item::Pdc => 0.0,
     }
 }
@@ -1011,6 +1044,17 @@ fn slot_reading(me: &Ship, item: Item) -> (String, &'static str, bool) {
             };
             (String::new(), state, true)
         }
+        Item::Power => (
+            String::new(),
+            me.controls.power.name(),
+            me.main_power() > 0.0,
+        ),
+        Item::Bay if me.spec.fit.bay == Bay::Sink => {
+            let full = me.sunk > SINK_ROOM * 0.98;
+            let state = if full { "cheio" } else { "calor" };
+            (String::new(), state, !full)
+        }
+        Item::Bay => (me.phantoms.to_string(), "", me.phantoms > 0),
     }
 }
 
@@ -1062,12 +1106,19 @@ fn update_slots(
         let next = match slot.0 {
             Item::Torpedo => Some(style.missile(me.missile(), 1.0).0),
             Item::Wing => Some(close_up(&style, wing_class(me, helm.flight), 1.0).0),
+            Item::Power => Some(ImageNode::new(style.glyph_image(match me.controls.power {
+                Power::Even => Glyph::Power,
+                Power::Drive => Glyph::Drive,
+                Power::Guns => Glyph::Railgun,
+                Power::Defence => Glyph::Escort,
+            }))),
             Item::Railgun
             | Item::Pdc
             | Item::Special
             | Item::Decoy
             | Item::Radiator
-            | Item::Cabin => None,
+            | Item::Cabin
+            | Item::Bay => None,
         };
         if let Some(next) = next
             && image.image != next.image
@@ -1211,6 +1262,8 @@ const EVERY_KEY: [(&str, &[(&str, &str)]); 4] = [
             ("L", "radiadores"),
             ("K", "ar da cabine"),
             ("B", "ejetar o reator em falha"),
+            ("I", "energia: igual, motor, armas ou defesa"),
+            ("7", "segure para usar a baia de serviço"),
         ],
     ),
     (

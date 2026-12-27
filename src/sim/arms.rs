@@ -675,6 +675,13 @@ pub enum Cannon {
     Prego,
     Lixa,
     Marrao,
+    // Made for a few ships each: `fit::signature` says which.
+    Vigia,
+    Muralha,
+    Mariposa,
+    Ferrao,
+    Ralador,
+    Martelete,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -714,7 +721,7 @@ const fn cannon(name: &'static str, faction: Faction, role: &'static str) -> Can
     }
 }
 
-static CANNONS: [CannonSpec; 9] = [
+static CANNONS: [CannonSpec; 15] = [
     cannon("Guarda 40 mm", Faction::Earth, "Uso geral"),
     CannonSpec {
         speed: 2600.0,
@@ -814,10 +821,93 @@ static CANNONS: [CannonSpec; 9] = [
             "Demole o que estiver perto",
         )
     },
+    CannonSpec {
+        speed: 2900.0,
+        interval: 1.0 / 30.0,
+        spread: 0.0040,
+        slew: 2.8,
+        penetration: 44.0,
+        damage: 1.15,
+        range: 4000.0,
+        burst: 3.0,
+        ..cannon(
+            "Vigia 35 mm",
+            Faction::Earth,
+            "Espoleta de perto, só defende",
+        )
+    },
+    CannonSpec {
+        speed: 2500.0,
+        interval: 1.0 / 13.0,
+        spread: 0.0052,
+        slew: 1.3,
+        penetration: 100.0,
+        damage: 2.3,
+        range: 5600.0,
+        ..cannon(
+            "Muralha 57 mm",
+            Faction::Earth,
+            "Quatro canos, um muro de aço",
+        )
+    },
+    CannonSpec {
+        speed: 3700.0,
+        interval: 1.0 / 46.0,
+        spread: 0.0042,
+        slew: 4.2,
+        penetration: 40.0,
+        damage: 0.85,
+        range: 4600.0,
+        ..cannon("Mariposa 22 mm", Faction::Venus, "Vira num piscar de olhos")
+    },
+    CannonSpec {
+        speed: 3600.0,
+        interval: 1.0 / 7.0,
+        spread: 0.0024,
+        slew: 1.2,
+        penetration: 145.0,
+        damage: 3.3,
+        range: 6800.0,
+        ..cannon(
+            "Ferrão 65 mm",
+            Faction::Venus,
+            "O cano mais longo da classe",
+        )
+    },
+    CannonSpec {
+        speed: 2000.0,
+        interval: 1.0 / 10.0,
+        spread: 0.0082,
+        slew: 2.0,
+        penetration: 46.0,
+        damage: 2.2,
+        range: 3500.0,
+        burst: 12.0,
+        ..cannon(
+            "Ralador 80 mm",
+            Faction::Saturn,
+            "Nuvem de pregos contra salvas",
+        )
+    },
+    CannonSpec {
+        speed: 1800.0,
+        interval: 1.0 / 4.2,
+        spread: 0.0050,
+        slew: 0.8,
+        penetration: 230.0,
+        damage: 8.2,
+        range: 5000.0,
+        burst: 2.0,
+        ..cannon(
+            "Martelete 130 mm",
+            Faction::Saturn,
+            "Dois canos que batem em sequência",
+        )
+    },
 ];
 
 impl Cannon {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 15] = [
         Self::Guarda,
         Self::Sentinela,
         Self::Baluarte,
@@ -827,7 +917,18 @@ impl Cannon {
         Self::Prego,
         Self::Lixa,
         Self::Marrao,
+        Self::Vigia,
+        Self::Muralha,
+        Self::Mariposa,
+        Self::Ferrao,
+        Self::Ralador,
+        Self::Martelete,
     ];
+
+    /// Only fits the few ships it was made for.
+    pub fn is_signature(self) -> bool {
+        self as usize >= 9
+    }
 
     pub fn spec(self) -> &'static CannonSpec {
         &CANNONS[self as usize]

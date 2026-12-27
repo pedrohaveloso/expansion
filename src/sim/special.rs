@@ -2,6 +2,7 @@
 
 use super::arms::{Method, Missile, SpecialSpec};
 use super::damage::{Weapon, strike};
+use super::fit::Plating;
 use super::math::{closest_approach, lead_direction, rotate_toward};
 use super::ordnance::{Round, Seek, Torpedo, within_arc};
 use super::ship::{PdcMode, Ship};
@@ -201,6 +202,7 @@ impl Battle {
         });
         // Light spreads: half as strong at the end of its reach.
         let strength = weapon.damage
+            * self.ships[index].controls.power.defence()
             * output
             * sight
             * (1.0 - 0.5 * (start.distance(point) / weapon.range).min(1.0));
@@ -240,6 +242,9 @@ impl Battle {
         };
         let mut shot = weapon.penetrator(origin, dir);
         shot.damage = strength * PULSE * 1.6;
+        if ship.spec.fit.plating == Plating::Carbon {
+            shot.damage *= 0.35;
+        }
         let hit = strike(
             &mut self.ships[prey],
             &shot,

@@ -2,7 +2,7 @@
 
 use super::glyphs::{Glyph, of_branch};
 use super::portraits::close_up;
-use super::ui::{DIM, Style, TEXT, TRACK, column, meter, row};
+use super::ui::{BAD, DIM, GOOD, Style, TEXT, TRACK, column, meter, row};
 use crate::sim::arms::Method;
 use crate::sim::spec::{ShipClass, ShipSpec, spec};
 use bevy::prelude::*;
@@ -15,6 +15,16 @@ pub const WIDTH: f32 = 704.0;
 /// Number with a decimal comma.
 fn figure(value: f64, decimals: usize) -> String {
     format!("{value:.decimals$}").replace('.', ",")
+}
+
+/// Whole number with a point between the thousands.
+fn thousands(value: f64) -> String {
+    let whole = value.round() as u64;
+    if whole >= 1_000 {
+        format!("{}.{:03}", whole / 1_000, whole % 1_000)
+    } else {
+        whole.to_string()
+    }
 }
 
 /// Six qualities of a class, each a share of the best there is: acceleration, turning,
@@ -210,7 +220,7 @@ fn armament(f: &Style, ship: &ShipSpec, shares: &[f32; 6]) -> Vec<Armament> {
         lines.push(Armament {
             picture: close_up(f, ShipClass::craft(ship.faction)[0], PICTURE),
             name: format!("{} caças", ship.wing),
-            role: "O tipo de cada esquadrilha se escolhe em Munição".into(),
+            role: "O tipo de cada esquadrilha se escolhe na Oficina".into(),
             share: None,
             facts: Vec::new(),
         });
@@ -245,32 +255,77 @@ fn spawn_armament(parent: &mut ChildSpawnerCommands, f: &Style, arm: Armament) {
     });
 }
 
-/// Hull and weapons in full.
-pub fn spawn_details(parent: &mut ChildSpawnerCommands, f: &Style, class: ShipClass) {
+/// Bar with a mark where the figure stood before, and by how much it changed.
+fn spawn_change(block: &mut ChildSpawnerCommands, f: &Style, width: f32, share: f32, was: f32) {
+    block
+        .spawn(Node {
+            width: px(width),
+            height: px(6),
+            ..default()
+        })
+        .with_children(|bar| {
+            bar.spawn(meter(width, 6.0, share, f.livery.stripe, TRACK));
+            if (share - was).abs() > 0.004 {
+                bar.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: px(was.clamp(0.0, 1.0) * width - 1.5),
+                        top: px(-4),
+                        width: px(3),
+                        height: px(14),
+                        ..default()
+                    },
+                    BackgroundColor(TEXT),
+                ));
+            }
+        });
+}
+
+/// How much a figure changed, in words and colour; nothing when it did not.
+fn difference(new: f64, old: f64, decimals: usize) -> Option<(String, Color)> {
+    let change = figure((new - old).abs(), decimals);
+    let zero = figure(0.0, decimals);
+    (change != zero).then(|| {
+        if new > old {
+            (format!("+{change}"), GOOD)
+        } else {
+            (format!("\u{2212}{change}"), BAD)
+        }
+    })
+}
+
+/// Hull and weapons in full, compared with the same ship as it was.
+pub fn spawn_details(
+    parent: &mut ChildSpawnerCommands,
+    f: &Style,
+    ship: &ShipSpec,
+    base: &ShipSpec,
+) {
     let width = WIDTH;
-    let ship = spec(class);
-    let shares = ratings(ship);
-    let bright = f.livery.stripe;
+    let (shares, was) = (ratings(ship), ratings(base));
     let hull = [
         (
             "Aceleração",
             format!("{} g", figure(ship.max_g, 1)),
-            shares[0],
+            0,
+            difference(ship.max_g, base.max_g, 1),
         ),
         (
             "Giro",
             format!("{}°/s", figure(ship.turn_rate.to_degrees(), 0)),
-            shares[1],
+            1,
+            difference(ship.turn_rate.to_degrees(), base.turn_rate.to_degrees(), 0),
         ),
         (
             "Blindagem",
             format!("{} mm", figure(thickest(ship), 0)),
-            shares[2],
+            2,
+            difference(thickest(ship), thickest(base), 0),
         ),
     ];
     let cell = (width - 2.0 * 24.0) / 3.0;
     parent.spawn(row(24.0)).with_children(|line| {
-        for (name, value, share) in hull {
+        for (name, value, at, change) in hull {
             line.spawn(column(5.0)).with_children(|block| {
                 block
                     .spawn(Node {
@@ -281,9 +336,14 @@ pub fn spawn_details(parent: &mut ChildSpawnerCommands, f: &Style, class: ShipCl
                     })
                     .with_children(|words| {
                         words.spawn(f.text(name, 18.0, DIM));
-                        words.spawn(f.bold(&value, 20.0, TEXT));
+                        words.spawn(row(8.0)).with_children(|figures| {
+                            if let Some((change, tint)) = change {
+                                figures.spawn(f.bold(&change, 18.0, tint));
+                            }
+                            figures.spawn(f.bold(&value, 20.0, TEXT));
+                        });
                     });
-                block.spawn(meter(cell, 6.0, share, bright, TRACK));
+                spawn_change(block, f, cell, shares[at], was[at]);
             });
         }
     });
@@ -293,6 +353,7 @@ pub fn spawn_details(parent: &mut ChildSpawnerCommands, f: &Style, class: ShipCl
     parent.spawn(row(8.0)).with_children(|line| {
         for (glyph, value) in [
             (Glyph::Length, format!("{} m", figure(ship.length, 0))),
+            (Glyph::Crate, format!("{} t", thousands(ship.mass))),
             (Glyph::Crew, format!("{} tripulantes", ship.crew.len())),
             (Glyph::Decoy, format!("{} iscas", ship.decoys)),
         ] {

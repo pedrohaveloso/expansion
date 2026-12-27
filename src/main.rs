@@ -1,5 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+use expansion::sim::fit::{Bay, Cooling, Fit, Plating};
 use expansion::view::reel::Reel;
 use expansion::view::{Options, run};
 use mimalloc::MiMalloc;
@@ -43,6 +44,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Options {
             "--meter" => options.meter = true,
             "--join" => options.join = args.next(),
             "--doom" => options.doom = Some(number() as f64),
+            "--fit" => options.fit = args.next().and_then(|parts| fit(&parts)),
             "--ship" => options.ship = Some(number()),
             "--preset" => options.preset = number(),
             "--page" => options.page = number(),
@@ -63,6 +65,26 @@ fn parse(mut args: impl Iterator<Item = String>) -> Options {
     options
 }
 
+/// Six digits, one for each line of the workshop: `000211` is spaced armour, armoured
+/// radiators and a heat sink.
+fn fit(parts: &str) -> Option<Fit> {
+    let digits: Vec<usize> = parts
+        .chars()
+        .map(|digit| digit.to_digit(10).map(|digit| digit as usize))
+        .collect::<Option<_>>()?;
+    let [rail, cannon, special, plating, cooling, bay] = digits[..] else {
+        return None;
+    };
+    Some(Fit {
+        rail: rail as u8,
+        cannon: cannon as u8,
+        special: special as u8,
+        plating: *Plating::ALL.get(plating)?,
+        cooling: *Cooling::ALL.get(cooling)?,
+        bay: *Bay::ALL.get(bay)?,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -76,6 +98,20 @@ mod tests {
         assert_eq!(options.preset, 2);
         assert!(options.demo && options.ship.is_none());
         assert_eq!(options.shot, Some(("a.png".into(), 7.5)));
+    }
+
+    #[test]
+    fn a_fit_takes_one_digit_for_each_line() {
+        let wanted = Fit {
+            cannon: 1,
+            plating: Plating::Carbon,
+            bay: Bay::Phantoms,
+            ..Fit::default()
+        };
+        assert_eq!(fit("010302"), Some(wanted));
+        for wrong in ["", "01030", "0103020", "01030x", "000900"] {
+            assert_eq!(fit(wrong), None, "{wrong}");
+        }
     }
 
     #[test]

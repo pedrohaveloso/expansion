@@ -190,10 +190,7 @@ fn break_part(yard: &Shipyard, shapes: &Shapes, ship: &Ship, module: usize) -> B
             let (at, axis) = (mount.position.as_vec3(), mount.axis.as_vec3());
             Break {
                 stays: Some((shapes.stump.clone(), stump_of(&mount, 1.25))),
-                leaves: Some((
-                    yard.cannon(spec.arms.cannon),
-                    turret_transform(at, axis, aim),
-                )),
+                leaves: Some((yard.cannon(spec), turret_transform(at, axis, aim))),
             }
         }),
         ModuleKind::Special => {
@@ -234,7 +231,7 @@ fn break_part(yard: &Shipyard, shapes: &Shapes, ship: &Ship, module: usize) -> B
                 )),
             }
         }
-        ModuleKind::Radiator => yard.radiator(spec.class, module).map_or(nothing, |mesh| {
+        ModuleKind::Radiator => yard.radiator(spec, module).map_or(nothing, |mesh| {
             let (at, half) = (shape.center.as_vec3(), shape.half.as_vec3());
             // A strip of the panel holds on to its boom; the rest is gone.
             let out = at.truncate().extend(0.0).normalize_or(Vec3::Y);

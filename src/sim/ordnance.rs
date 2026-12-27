@@ -392,7 +392,7 @@ impl Battle {
         // On a copy, only our own trigger answers at once; the others arrive as news.
         let ours = self.replica.is_none_or(|own| own.0 == index);
         let ship = &mut self.ships[index];
-        let power = ship.main_power();
+        let power = ship.main_power() * ship.controls.power.guns();
         let gunners = 0.4 + 0.6 * ship.role_strength(Role::Gunner);
         let rail = ship.spec.arms.rail.spec();
         let spread = rail.spread / ship.fire_control().max(0.2);

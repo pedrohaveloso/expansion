@@ -77,6 +77,10 @@ Não há pontos de vida do casco. Cada projétil é um raio (`src/sim/damage.rs`
 4. Tripulantes na trajetória principal morrem. Estilhaços ferem ou matam.
 5. Se sobrar penetração, o projétil sai pelo outro lado.
 
+### Furos
+
+A chapa lembra onde foi atingida (`Hole`, em `src/sim/ship.rs`). Um tiro de railgun ou um míssil tira até 85% da proteção no centro de um círculo de cerca de 3 m, e o efeito diminui até a borda. Um tiro de canhão tira 5%, então uma rajada longa no mesmo lugar abre caminho. Dois tiros próximos viram um furo só, mais fundo. Cada nave guarda os 72 furos mais recentes.
+
 ### Onde o tiro mata
 
 Não há limite de dano por tiro nem sorteio de morte súbita sem motivo. O que decide é por onde passa o projétil de railgun ou o jato de um míssil:
@@ -133,6 +137,51 @@ A cabine começa em vácuo, com a tripulação de traje: nada pega fogo. Pressur
 ## Calor
 
 Reator, motor e railgun geram calor, e só os radiadores o jogam fora. Abertos, eles podem ser atingidos. Recolhidos com `L`, ficam protegidos e a nave esquenta. Acima de 100%, o reator corta a potência pela metade e começa a se danificar.
+
+### Tanque de calor
+
+Quem leva o tanque na baia de serviço segura `7` para despejar nele o calor da nave, mesmo com os radiadores fechados. Ele guarda o equivalente a 65% e, depois de cheio, só esvazia aos poucos, quando a nave está abaixo de 45% e com os radiadores abertos.
+
+## Energia
+
+`I` muda o que o reator alimenta primeiro (`Power`, em `src/sim/ship.rs`):
+
+| Perfil | Empuxo | Recarga da railgun | Propulsores e laser |
+| --- | --- | --- | --- |
+| Igual | 100% | 100% | 100% |
+| Motor | 118% | 72% | 90% |
+| Armas | 85% | 130% | 85% |
+| Defesa | 92% | 75% | 128% |
+
+Os capitães automáticos usam a mesma chave: defesa com um míssil perto, motor para se aproximar ou fugir, armas quando têm um tiro. Os recrutas não mexem nela.
+
+## Oficina
+
+Cada nave pode trocar seis coisas, sem custo de pesquisa (`src/sim/fit.rs`). Toda escolha tem uma contrapartida, quase sempre o peso: a massa muda a aceleração, o giro e o Δv, e a nave também fica até 24% mais leve conforme gasta propelente.
+
+- **Railgun:** a de fábrica, a um tamanho acima e a um abaixo, da mesma nação. Uma arma maior demora mais para recarregar e leva menos projéteis.
+- **Canhões de defesa:** os da nação. Algumas classes têm também um canhão que só elas montam.
+- **Arma especial:** pode ser trocada pelos canhões de defesa que ela substituiu.
+- **Casco**
+
+| Casco | Espessura | Peso | Contra o quê |
+| --- | --- | --- | --- |
+| Chapa | 100% | 100% | de fábrica |
+| Placas extras | 135% | 135% | tudo |
+| Camadas com vão | 72% | 80% | resiste 90% mais a railgun, 75% mais a míssil e 40% mais a foguete; os furos são 70% maiores e mais fundos |
+| Carbono | 85% | 62% | laser causa 35% do dano |
+
+- **Radiadores**
+
+| Radiador | Esfria | Sente de um acerto | Observação |
+| --- | --- | --- | --- |
+| Painéis | 100% | 100% | de fábrica |
+| Painéis blindados | 78% | 40% | mais de três vezes mais pesados |
+| Radiador de gotas | 112% | 25% | 12% de chance de um acerto quebrar o emissor |
+
+- **Baia de serviço:** tanque de calor, iscas ativas, oficina a bordo (consertos 40% mais rápidos), mais iscas (60%) ou vazia, sem peso.
+
+As peças aparecem no modelo da nave (`src/view/hulls/trim.rs`), e a torre do canhão tem a forma da linha a que a nave pertence. O botão "Testar" abre um campo de tiro com três naves inimigas que não atiram.
 
 ## Armas
 
@@ -201,6 +250,14 @@ A faixa no painel do alvo mostra se o míssil chega: verde é a distância em qu
 | Prego 45 mm | Frente | 2,2 km/s | 22/s | 66 mm | 3,9 km | simples e robusto |
 | Lixa 60 mm | Frente | 2,1 km/s | 15/s | 40 mm | 3,6 km | granadas que explodem perto do míssil |
 | Marrão 105 mm | Frente | 1,9 km/s | 6/s | 190 mm | 5,2 km | curto, pesado, demolidor |
+| Vigia 35 mm | Coalizão | 2,9 km/s | 30/s | 44 mm | 4,0 km | explode perto do míssil; Sunda, Tasmânia, Ormuz e Sargaço |
+| Muralha 57 mm | Coalizão | 2,5 km/s | 13/s | 100 mm | 5,6 km | defesa e ataque; Atlântico, Barents, Ross e Mediterrâneo |
+| Mariposa 22 mm | Diretório | 3,7 km/s | 46/s | 40 mm | 4,6 km | a torre mais ágil; Aino, Atalanta, Fortuna e Juno |
+| Ferrão 65 mm | Diretório | 3,6 km/s | 7/s | 145 mm | 6,8 km | o de maior alcance; Ishtar, Ovda, Atla e Nike |
+| Ralador 80 mm | Frente | 2,0 km/s | 10/s | 46 mm | 3,5 km | nuvem larga contra salvas; Jano, Epimeteu, Fenrir e Hyrrokkin |
+| Martelete 130 mm | Frente | 1,8 km/s | 4/s | 230 mm | 5,0 km | o que mais perfura; Titã, Surtur, Thrymr e Aegir |
+
+Os seis últimos só entram pela Oficina, nas naves citadas.
 
 ### Armas especiais
 
@@ -219,7 +276,7 @@ Cada torre alcança cerca de 105° a partir do seu eixo, e o casco tapa parte di
 
 ### Munição
 
-Cada classe aceita uma lista curta de mísseis e projéteis, escolhida nave por nave em `options`, em `src/sim/stores.rs`. O paiol tem um volume fixo, então levar mais de um tipo significa levar menos do outro. A nave sai do estaleiro com uma mistura padrão, e a página "Munição" muda essa mistura.
+Cada classe aceita uma lista curta de mísseis e projéteis, escolhida nave por nave em `options`, em `src/sim/stores.rs`. O paiol tem um volume fixo, então levar mais de um tipo significa levar menos do outro. A nave sai do estaleiro com uma mistura padrão, e a aba "Munição" da Oficina muda essa mistura.
 
 | Projétil de railgun | Efeito |
 | --- | --- |
@@ -240,7 +297,7 @@ Cada um leva de 6 a 12 caças, divididos nas esquadrilhas Alfa e Bravo (`src/sim
 
 Com `6`, a ordem vale só para um caça, que passa a segui-la mesmo que a esquadrilha receba outra (`Battle::duty`). Uma ordem à esquadrilha inteira apaga as individuais. `U` recolhe a esquadrilha ou o caça escolhido, e `O` põe a câmera nele. Enquanto isso a nave segue o rumo em que estava e não atira.
 
-- Cada esquadrilha tem um tipo de caça, escolhido na página "Munição". A escolha padrão é Alfa de ataque e Bravo interceptadora. Só entram caças da nação do porta-naves (`Loadout::fits`).
+- Cada esquadrilha tem um tipo de caça, escolhido na aba "Munição" da Oficina. A escolha padrão é Alfa de ataque e Bravo interceptadora. Só entram caças da nação do porta-naves (`Loadout::fits`).
 - Os caças seguem as mesmas regras das outras naves: têm massa, propelente, munição e dois tripulantes.
 - Eles saem e voltam pelas portas do hangar. A até 60 m de uma porta aberta, um braço os puxa para dentro (`Ship::door_near`).
 - Sem munição, com pouco propelente ou avariados, voltam sozinhos. No hangar são rearmados e consertados em 14 s, ou mais se estiverem quebrados. Uma interceptadora continua lutando sem mísseis enquanto tiver munição de canhão.

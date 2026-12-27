@@ -14,7 +14,8 @@ use super::vistas::SIZE as VIEW;
 use crate::career::{Career, FILE, Gate};
 use crate::lineage::{self, COLUMNS, Era, Place, ROWS, parents};
 use crate::sim::field;
-use crate::sim::spec::{Faction, ShipClass, spec};
+use crate::sim::fit::Fit;
+use crate::sim::spec::{Faction, ShipClass, ShipSpec, spec};
 use crate::store;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::picking::hover::Hovered;
@@ -172,9 +173,22 @@ fn spin(
     }
 }
 
-/// Ship on display behind the menu.
-#[derive(Resource, PartialEq, Eq)]
-pub struct OnStage(pub ShipClass);
+/// Ship on display behind the menu, with the parts chosen for it.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OnStage {
+    pub class: ShipClass,
+    pub fit: Fit,
+}
+
+impl OnStage {
+    pub fn spec(self) -> ShipSpec {
+        self.fit.build(self.class)
+    }
+}
+
+/// Parts tried on by pointing at them, until the pointer leaves.
+#[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Tried(pub Option<Fit>);
 
 /// A ship on the tree.
 #[derive(Component)]
@@ -206,7 +220,11 @@ impl Plugin for TreePlugin {
             .map_or(ShipClass::Gibraltar, |setup| setup.player);
         app.insert_resource(Progress(store::load::<Career>(FILE).unwrap_or_default()))
             .insert_resource(Browsing(first))
-            .insert_resource(OnStage(first))
+            .insert_resource(OnStage {
+                class: first,
+                fit: Fit::default(),
+            })
+            .init_resource::<Tried>()
             .init_resource::<Depth>()
             .init_resource::<Anticipated>()
             .init_resource::<Turntable>()
@@ -252,13 +270,23 @@ fn set_stage(
     page: Res<Page>,
     setup: Res<Setup>,
     browsing: Res<Browsing>,
+    progress: Res<Progress>,
+    journey: Res<super::campaign::Journey>,
+    tried: Res<Tried>,
     mut stage: ResMut<OnStage>,
 ) {
     let class = match *page {
-        Page::Tree(_) | Page::Analysis(_) | Page::Munitions(Bench::Tree(_)) => browsing.0,
+        Page::Munitions(bench) => bench.class(&setup, &browsing, &journey),
+        Page::Tree(_) | Page::Analysis(_) => browsing.0,
         _ => setup.player,
     };
-    stage.set_if_neq(OnStage(class));
+    let fit = match *page {
+        Page::Munitions(bench) => tried
+            .0
+            .unwrap_or_else(|| bench.loadout(class, &progress, &journey).fit),
+        _ => progress.0.loadout(class).fit,
+    };
+    stage.set_if_neq(OnStage { class, fit });
 }
 
 pub fn spawn_page(
@@ -722,7 +750,8 @@ pub fn spawn_notes(
                 children![f.paragraph(&format!("{}. {}", place.year, place.story), 18.0, DIM)],
             ));
         }
-        sheet::spawn_details(notes, f, class);
+        let ship = career.loadout(class).fit.build(class);
+        sheet::spawn_details(notes, f, &ship, spec(class));
         notes
             .spawn(Node {
                 height: px(52),

@@ -9,8 +9,10 @@ use super::portraits::close_up;
 use super::quantity;
 use super::tree::{Browsing, Errand, Progress};
 use super::ui::{Style, Tone, clickable, column, meter, row};
+use super::workshop::{self, Shelf};
 use crate::campaign::ShipRecord;
 use crate::sim::arms::{Belt, Missile, Slug};
+use crate::sim::fit::choices;
 use crate::sim::hangar::FLIGHTS;
 use crate::sim::spec::{ShipClass, spec};
 use crate::sim::stores::{Loadout, options};
@@ -68,16 +70,16 @@ pub fn fill_magazines(progress: Res<Progress>, mut setup: ResMut<Setup>) {
     }
 }
 
-/// Button that opens the magazines of a ship.
+/// Button that opens the workshop of a ship.
 pub fn spawn_opener(line: &mut ChildSpawnerCommands, f: &Style, bench: Bench) {
     line.spawn((
-        f.action(Tone::Plain, Some(Glyph::Ammo), "Munição", None),
+        f.action(Tone::Plain, Some(Glyph::Wrench), "Oficina", None),
         observe(move |_: On<Activate>, mut page: ResMut<Page>| *page = Page::Munitions(bench)),
     ));
 }
 
 /// Changes the magazines, saves them and redraws the page.
-fn change_stock(
+pub fn change_stock(
     bench: Bench,
     class: ShipClass,
     change: impl Fn(&mut Loadout),
@@ -104,7 +106,7 @@ fn change_stock(
 }
 
 /// The same, when a button is pressed.
-fn restock(
+pub fn restock(
     bench: Bench,
     class: ShipClass,
     change: impl Fn(&mut Loadout) + Send + Sync + 'static,
@@ -126,9 +128,23 @@ pub fn spawn_page(
     bench: Bench,
     class: ShipClass,
     loadout: &Loadout,
+    shelf: Shelf,
 ) {
-    page_title_to(page, f, "Munição", bench.origin());
-    let (choice, ship) = (options(class), spec(class));
+    page_title_to(page, f, "Oficina", bench.origin());
+    let plain = choices(class).rails.len() == 1;
+    if !plain {
+        workshop::spawn_tabs(page, f, shelf);
+    }
+    if shelf == Shelf::Parts && !plain {
+        workshop::spawn_parts(page, f, bench, class, loadout);
+        page.spawn(Node {
+            margin: UiRect::top(auto()),
+            ..row(8.0)
+        })
+        .with_children(|foot| workshop::spawn_foot(foot, f, bench, class, loadout));
+        return;
+    }
+    let (choice, ship) = (options(class), loadout.fit.build(class));
     let room = Loadout::room(class);
     if ship.torpedoes > 0 {
         spawn_store(page, f, "Mísseis", (loadout.bulk() / room) as f32, |list| {
@@ -193,12 +209,12 @@ pub fn spawn_page(
             }
         });
     }
-    if *loadout != Loadout::standard(class) {
+    let mut standard = Loadout::standard(class);
+    standard.set_fit(class, loadout.fit);
+    if *loadout != standard {
         page.spawn((
             f.action(Tone::Plain, Some(Glyph::Reload), "Voltar ao padrão", None),
-            restock(bench, class, move |loadout| {
-                *loadout = Loadout::standard(class);
-            }),
+            restock(bench, class, move |loadout| loadout.clone_from(&standard)),
         ));
     }
 }
