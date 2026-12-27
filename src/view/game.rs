@@ -269,6 +269,16 @@ impl Setup {
         }
     }
 
+    /// Brings this many of a class, or as many as still fit.
+    pub fn set_count(&mut self, class: ShipClass, count: usize) {
+        let now = self.count(class);
+        let change = if count < now { -1 } else { 1 };
+        // More than the limit would only be refused one by one.
+        for _ in 0..now.abs_diff(count).min(MAX_SHIPS) {
+            self.change_count(class, change);
+        }
+    }
+
     /// Nations of the presets: our own, the next one and the one after.
     fn nation(&self, shift: usize) -> Faction {
         Faction::ALL[(self.faction() as usize + shift) % 3]
@@ -316,6 +326,14 @@ impl Setup {
                 .take(each.saturating_sub(crewed))
                 .collect();
         }
+    }
+
+    /// The closest total that `nations` can share equally.
+    pub fn even_total(nations: usize, wanted: usize) -> usize {
+        // One against one is a duel.
+        let least = if nations == 2 { 4 } else { nations };
+        let shares = (wanted.min(MAX_SHIPS) + nations / 2) / nations;
+        (shares * nations).clamp(least, MAX_SHIPS / nations * nations)
     }
 
     /// Whether the fleets are still as `apply_even` leaves them.
@@ -908,6 +926,28 @@ mod tests {
                 assert!(setup.is_even(nations) || strays > 0);
             }
         }
+    }
+
+    #[test]
+    fn any_total_is_rounded_to_one_that_can_be_shared() {
+        let rounded =
+            |nations, wanted: [usize; 7]| wanted.map(|wanted| Setup::even_total(nations, wanted));
+        let wanted = [0, 1, 7, 10, 31, 64, 99_999];
+        assert_eq!(rounded(2, wanted), [4, 4, 8, 10, 32, 64, 64]);
+        assert_eq!(rounded(3, wanted), [3, 3, 6, 9, 30, 63, 63]);
+    }
+
+    #[test]
+    fn a_count_that_does_not_fit_stops_at_the_limit() {
+        let mut setup = Setup::default();
+        setup.set_count(ShipClass::Akna, 12);
+        assert_eq!(setup.count(ShipClass::Akna), 12);
+        setup.set_count(ShipClass::Akna, 5);
+        assert_eq!(setup.count(ShipClass::Akna), 5);
+        setup.set_count(ShipClass::Akna, 99_999);
+        assert_eq!(setup.total(), MAX_SHIPS);
+        setup.set_count(ShipClass::Akna, 0);
+        assert_eq!(setup.count(ShipClass::Akna), 0);
     }
 
     #[test]

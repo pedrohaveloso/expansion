@@ -6,6 +6,7 @@ use super::game::Setup;
 use super::glyphs::Glyph;
 use super::menu::{CONTENT, Page, group_title, page_title_to};
 use super::portraits::close_up;
+use super::quantity;
 use super::tree::{Browsing, Errand, Progress};
 use super::ui::{Style, Tone, clickable, column, meter, row};
 use crate::campaign::ShipRecord;
@@ -76,6 +77,33 @@ pub fn spawn_opener(line: &mut ChildSpawnerCommands, f: &Style, bench: Bench) {
 }
 
 /// Changes the magazines, saves them and redraws the page.
+fn change_stock(
+    bench: Bench,
+    class: ShipClass,
+    change: impl Fn(&mut Loadout),
+    progress: &mut Progress,
+    journey: &mut Journey,
+    page: &mut Mut<Page>,
+) {
+    let mut loadout = bench.loadout(class, progress, journey);
+    change(&mut loadout);
+    if let Bench::Squadron(index) = bench {
+        let ship = journey
+            .0
+            .as_mut()
+            .and_then(|campaign| campaign.squadron.get_mut(index));
+        if let Some(ship) = ship {
+            ship.stow(loadout);
+        }
+        journey.store();
+    } else {
+        progress.0.set_loadout(class, loadout);
+        progress.store();
+    }
+    page.set_changed();
+}
+
+/// The same, when a button is pressed.
 fn restock(
     bench: Bench,
     class: ShipClass,
@@ -85,23 +113,9 @@ fn restock(
         move |_: On<Activate>,
               mut progress: ResMut<Progress>,
               mut journey: ResMut<Journey>,
-              mut page: ResMut<Page>| {
-            let mut loadout = bench.loadout(class, &progress, &journey);
-            change(&mut loadout);
-            if let Bench::Squadron(index) = bench {
-                let ship = journey
-                    .0
-                    .as_mut()
-                    .and_then(|campaign| campaign.squadron.get_mut(index));
-                if let Some(ship) = ship {
-                    ship.stow(loadout);
-                }
-                journey.store();
-            } else {
-                progress.0.set_loadout(class, loadout);
-                progress.store();
-            }
-            page.set_changed();
+              page: ResMut<Page>| {
+            let page = &mut Mut::from(page);
+            change_stock(bench, class, &change, &mut progress, &mut journey, page);
         },
     )
 }
@@ -131,11 +145,13 @@ pub fn spawn_page(
                     role,
                     &missile_facts(*kind),
                     |line| {
-                        spawn_counter(line, f, count, move |sign| {
-                            restock(bench, class, move |loadout| {
-                                loadout.change_missile(class, slot, sign * step);
-                            })
-                        });
+                        spawn_counter(
+                            line,
+                            f,
+                            (bench, class),
+                            (count, step),
+                            move |stock, change| stock.change_missile(class, slot, change),
+                        );
                     },
                 );
             }
@@ -150,11 +166,13 @@ pub fn spawn_page(
                 let (picture, name, role) =
                     (f.slug(*kind, 176.0), kind.spec().name, kind.spec().role);
                 spawn_lot(list, f, picture, name, role, &slug_facts(*kind), |line| {
-                    spawn_counter(line, f, count, move |sign| {
-                        restock(bench, class, move |loadout| {
-                            loadout.change_slug(class, slot, sign * step);
-                        })
-                    });
+                    spawn_counter(
+                        line,
+                        f,
+                        (bench, class),
+                        (count, step),
+                        move |stock, change| stock.change_slug(class, slot, change),
+                    );
                 });
             }
         });
@@ -257,38 +275,43 @@ fn spawn_lot(
     });
 }
 
-fn spawn_counter<B: Bundle>(
+/// How many of one munition there are; `change` adds or takes away as many as there is room.
+fn spawn_counter(
     line: &mut ChildSpawnerCommands,
     f: &Style,
-    count: u32,
-    change: impl Fn(i32) -> B,
+    (bench, class): (Bench, ShipClass),
+    (count, step): (u32, i32),
+    change: impl Fn(&mut Loadout, i32) + Copy + Send + Sync + 'static,
 ) {
-    let button = |glyph: Glyph, sign: i32| {
-        (
-            clickable(
-                Tone::Plain,
-                Node {
-                    width: px(46),
-                    height: px(46),
-                    ..default()
-                },
-            ),
-            children![f.glyph(glyph, 20.0, f.livery.pale)],
-            change(sign),
-        )
+    let size = quantity::Size {
+        button: Vec2::splat(46.0),
+        glyph: 20.0,
+        field: 76.0,
+        text: 28.0,
     };
-    line.spawn(row(0.0)).with_children(|counter| {
-        counter.spawn(button(Glyph::Minus, -1));
-        counter.spawn((
-            Node {
-                width: px(66),
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-            children![f.title(&count.to_string(), 30.0, f.livery.pale)],
-        ));
-        counter.spawn(button(Glyph::Plus, 1));
-    });
+    let button = |sign: i8| {
+        restock(bench, class, move |loadout| {
+            change(loadout, i32::from(sign) * step);
+        })
+    };
+    quantity::spawn(
+        line,
+        f,
+        count as usize,
+        size,
+        button,
+        move |world, wanted| {
+            let wanted = i32::try_from(wanted).unwrap_or(i32::MAX);
+            let more = wanted.saturating_sub_unsigned(count);
+            world.resource_scope(|world, mut progress: Mut<Progress>| {
+                world.resource_scope(|world, mut journey: Mut<Journey>| {
+                    let page = &mut world.resource_mut::<Page>();
+                    let change = |loadout: &mut Loadout| change(loadout, more);
+                    change_stock(bench, class, change, &mut progress, &mut journey, page);
+                });
+            });
+        },
+    );
 }
 
 fn spawn_belts(

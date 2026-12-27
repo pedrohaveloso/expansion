@@ -5,7 +5,9 @@ use super::game::{MAX_SHIPS, Mode, Setup};
 use super::glyphs::{Glyph, of_branch};
 use super::menu::{CONTENT, PLATE_WIDTH, Page, page_title_to, sheet_node};
 use super::munitions::{Bench, spawn_opener};
+use super::muster::spawn_count;
 use super::portraits::CARD as PICTURE;
+use super::quantity;
 use super::sheet::{self, ROMAN};
 use super::ui::{BAD, DIM, GOOD, Style, TEXT, Tone, WARN, clickable, row};
 use super::vistas::SIZE as VIEW;
@@ -803,35 +805,13 @@ fn spawn_deed(
 }
 
 fn spawn_counter(line: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, class: ShipClass) {
-    let button = |tone: Tone, glyph: Glyph, change: i8| {
-        (
-            clickable(
-                tone,
-                Node {
-                    width: px(64),
-                    height: px(52),
-                    ..default()
-                },
-            ),
-            children![f.glyph(glyph, 24.0, f.ink(tone))],
-            observe(
-                move |_: On<Activate>, mut setup: ResMut<Setup>, mut page: ResMut<Page>| {
-                    setup.change_count(class, change);
-                    page.set_changed();
-                },
-            ),
-        )
+    let size = quantity::Size {
+        button: Vec2::new(64.0, 52.0),
+        glyph: 24.0,
+        field: 64.0,
+        text: 34.0,
     };
-    line.spawn(button(Tone::Plain, Glyph::Minus, -1));
-    line.spawn((
-        Node {
-            width: px(44),
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
-        children![f.title(&setup.count(class).to_string(), 40.0, TEXT)],
-    ));
-    line.spawn(button(Tone::Primary, Glyph::Plus, 1));
+    spawn_count(line, f, class, setup.count(class), size);
     let full = setup.total() >= MAX_SHIPS;
     line.spawn(f.bold(
         &format!("{}/{MAX_SHIPS} na batalha", setup.total()),

@@ -8,6 +8,7 @@ use super::lessons::LESSONS;
 use super::munitions::{self, Bench, spawn_opener};
 use super::muster::{self, Rolled};
 use super::online::Online;
+use super::quantity::{self, Typing};
 use super::records::Records;
 use super::settings::spawn_form;
 use super::sheet;
@@ -130,13 +131,14 @@ impl Plugin for MenuPlugin {
             .init_resource::<AutoStart>()
             .init_resource::<Rolled>()
             .init_resource::<Page>()
+            .init_resource::<Typing>()
             .add_systems(
                 Update,
                 (
                     show_page,
                     (await_ship, show_ship, clear_stage).chain(),
                     orbit,
-                    start_keys,
+                    (start_keys, quantity::type_digits, quantity::show_digits).chain(),
                     munitions::fill_magazines,
                     (muster::roll, muster::show_thumbs).chain(),
                 )
@@ -800,8 +802,6 @@ fn spawn_modes(line: &mut ChildSpawnerCommands, f: &Style, setup: &Setup) {
         return;
     };
     let total = setup.total();
-    // One against one is a duel.
-    let least = if nations == 2 { 4 } else { nations };
     line.spawn((
         Node {
             margin: UiRect::left(px(22)),
@@ -809,22 +809,25 @@ fn spawn_modes(line: &mut ChildSpawnerCommands, f: &Style, setup: &Setup) {
         },
         children![f.text("Naves no total", 17.0, f.livery.soft)],
     ));
-    let most = MAX_SHIPS / nations * nations;
-    line.spawn(row(0.0)).with_children(|line| {
-        let step = |glyph: Glyph, next: usize| {
-            (
-                option(Choice::Even(nations, next), false, node(13.0)),
-                children![f.glyph(glyph, 14.0, f.livery.pale)],
-            )
-        };
-        line.spawn(step(Glyph::Minus, total.saturating_sub(nations).max(least)));
-        line.spawn(Node {
-            width: px(48),
-            justify_content: JustifyContent::Center,
-            ..default()
-        })
-        .with_child(f.bold(&total.to_string(), 24.0, f.livery.pale));
-        line.spawn(step(Glyph::Plus, (total + nations).min(most)));
+    let size = quantity::Size {
+        button: Vec2::new(42.0, 42.0),
+        glyph: 14.0,
+        field: 56.0,
+        text: 24.0,
+    };
+    let step = |sign: i8| {
+        let next = total.saturating_add_signed(isize::from(sign) * nations as isize);
+        observe(
+            move |_: On<Activate>, mut setup: ResMut<Setup>, mut page: ResMut<Page>| {
+                setup.apply_even(nations, Setup::even_total(nations, next));
+                page.set_changed();
+            },
+        )
+    };
+    quantity::spawn(line, f, total, size, step, move |world, wanted| {
+        let mut setup = world.resource_mut::<Setup>();
+        setup.apply_even(nations, Setup::even_total(nations, wanted));
+        world.resource_mut::<Page>().set_changed();
     });
     line.spawn(Node {
         margin: UiRect::left(px(8)),
@@ -1091,6 +1094,7 @@ fn start_keys(
     mut page: ResMut<Page>,
     mut auto: ResMut<AutoStart>,
     online: Res<Online>,
+    typing: Res<Typing>,
     options: Res<super::Options>,
     progress: Res<Progress>,
     next: ResMut<NextState<Screen>>,
@@ -1103,7 +1107,7 @@ fn start_keys(
         launch(commands, &plan, true, next);
         return;
     }
-    if online.is_typing() {
+    if online.is_typing() || typing.is_open() {
         return;
     }
     if keys.just_pressed(KeyCode::Escape) && *page != Page::Home {

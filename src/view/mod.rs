@@ -25,6 +25,7 @@ mod muster;
 mod noise;
 mod online;
 mod portraits;
+mod quantity;
 mod radar;
 mod reach;
 mod records;

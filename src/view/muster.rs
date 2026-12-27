@@ -5,6 +5,7 @@ use super::game::Setup;
 use super::glyphs::{Glyph, of_branch};
 use super::menu::{CONTENT, Page};
 use super::portraits::close_up;
+use super::quantity;
 use super::sheet::ROMAN;
 use super::tree::{Browsing, Errand};
 use super::ui::{Style, Tone, clickable, column, row};
@@ -223,29 +224,35 @@ fn spawn_line(list: &mut ChildSpawnerCommands, f: &Style, class: ShipClass, coun
             line.spawn(f.bold("sua nave", 15.0, ink));
             return;
         };
-        let button = |glyph: Glyph, change: i8| {
-            (
-                clickable(Tone::Plain, square(30.0)),
-                children![f.glyph(glyph, 13.0, f.livery.pale)],
-                observe(
-                    move |_: On<Activate>, mut setup: ResMut<Setup>, mut page: ResMut<Page>| {
-                        setup.change_count(class, change);
-                        page.set_changed();
-                    },
-                ),
-            )
+        let size = quantity::Size {
+            button: Vec2::splat(30.0),
+            glyph: 13.0,
+            field: 36.0,
+            text: 19.0,
         };
-        line.spawn(row(0.0)).with_children(|counter| {
-            counter.spawn(button(Glyph::Minus, -1));
-            counter
-                .spawn(Node {
-                    width: px(32),
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                })
-                .with_child(f.bold(&count.to_string(), 19.0, f.livery.pale));
-            counter.spawn(button(Glyph::Plus, 1));
-        });
+        spawn_count(line, f, class, count, size);
+    });
+}
+
+/// How many of a class there are.
+pub fn spawn_count(
+    line: &mut ChildSpawnerCommands,
+    f: &Style,
+    class: ShipClass,
+    count: usize,
+    size: quantity::Size,
+) {
+    let step = |sign: i8| {
+        observe(
+            move |_: On<Activate>, mut setup: ResMut<Setup>, mut page: ResMut<Page>| {
+                setup.change_count(class, sign);
+                page.set_changed();
+            },
+        )
+    };
+    quantity::spawn(line, f, count, size, step, move |world, wanted| {
+        world.resource_mut::<Setup>().set_count(class, wanted);
+        world.resource_mut::<Page>().set_changed();
     });
 }
 
