@@ -18,6 +18,9 @@ O que muda para quem joga, da versão mais nova para a mais antiga.
 - Um painel mostra o combustível de cada caça, a ordem que ele segue e a distância até o alvo.
 - A batalha personalizada aceita até 64 naves, sozinho ou com amigos.
 - Em "Esquadras" e "Três nações" você escolhe o total de naves, e ele é dividido igualmente entre os lados. A nave de cada jogador entra na conta.
+- As quantidades de naves e de munição também podem ser digitadas: clique no número. O jogo arredonda e respeita o limite sozinho.
+- Explosões, impactos, disparos e gases foram redesenhados. O fogo é curto e só aparece onde há o que queimar; longe das naves, um míssil abatido deixa um clarão, uma casca de gás e estilhaços. O metal derretido esfria enquanto voa, e o Sol ilumina a fuligem.
+- Queimaduras no casco acompanham a forma da nave, em vez de sobrar para fora dela, e as grandes não somem mais no meio de uma rajada.
 - As partidas com amigos usam cerca de oito vezes menos internet.
 - Nas partidas com amigos, o menu do `Esc` lista quem está jogando e como está a conexão de cada um. Essa informação saiu da tela da batalha.
 - A página da batalha personalizada tem uma coluna por nação, com cada nave numa linha e a quantidade ao lado. O botão de iniciar não sai mais da tela.

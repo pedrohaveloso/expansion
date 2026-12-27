@@ -367,3 +367,9 @@ As naves distantes passaram a ser corrigidas quase sete vezes por segundo, em ve
 ## 2026-12-26: total de naves dividido por igual
 
 Os atalhos de 16 contra 16 e 32 contra 32 saíram. "Esquadras" e "Três nações" agora aceitam qualquer total, e os lados ficam sempre do mesmo tamanho. As naves de quem joga contam no lado delas, para que chegar mais um amigo não desequilibre a batalha ao dividir de novo.
+
+## 2026-12-26: fogo só onde há o que queimar
+
+As explosões eram riscos saindo de um ponto e discos de luz. Três estilos foram filmados na mesma batalha: um fiel ao vácuo, com clarão, casca de gás e metal derretido; um com animação de fogo filmada; e um de gás quente desenhado por código. Ficou o terceiro, com o fogo encurtado para meio segundo e a casca do primeiro. Uma nave leva propelente, munição e ar, então uma chama breve faz sentido nela, e mostra de longe que algo foi atingido. No espaço aberto nada queima.
+
+A animação pronta foi descartada porque todas as explosões sairiam iguais. O desenho por código também ficou mais leve do que o antigo: com a explosão cobrindo a tela, o jogo passou de 49 para 60 quadros por segundo.

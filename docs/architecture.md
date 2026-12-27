@@ -47,6 +47,8 @@ src/
     sharpness.rs resolução automática da cena
     cache.rs     texturas guardadas em disco
     meter.rs     medidas de desempenho no log
+    quantity.rs  números que podem ser digitados
+    reel.rs      filma uma batalha quadro a quadro
     muster.rs    frotas da batalha personalizada
     tree.rs      árvore de tecnologia, carreira e nave em exibição
     munitions.rs página de munição
@@ -105,7 +107,7 @@ Com 64 naves há até 15 mil projéteis no ar. Medido em uma GTX 1050 com um Ryz
 - Cada projétil só é comparado com o que está na mesma faixa do campo (`Lane`, em `sim/mod.rs`).
 - As decisões dos capitães, a mira dos canhões e a triagem dos projéteis são divididas entre núcleos (`sim/share.rs`), em threads que ficam abertas. Essas partes só leem o campo de batalha, e as respostas voltam em ordem, então a batalha é a mesma em qualquer computador.
 - Cada nave tem três modelos (`Detail`, em `view/ships.rs`). Abaixo de 15% da altura da tela, o casco perde o que é menor que um ponto e as torres viram parte dele. Abaixo de 6,5%, sobram poucos milhares de triângulos, sem chamas nem radiadores. A nave seguida, o alvo e os destroços têm sempre o modelo completo. Cada modelo é uma entidade sem pai comum, para que os escondidos não precisem acompanhar a nave.
-- Traçantes, faíscas, fumaça e clarões vão para a placa como registros de 48 bytes, e `sprites.wesl` calcula os cantos de cada um. Refazer as malhas no processador custava 8 ms por quadro, somadas a linha principal e a do desenho.
+- Traçantes, faíscas, fumaça e clarões vão para a placa como registros de 48 bytes, e `sprites.wesl` calcula os cantos de cada um e desenha fogo, gás, cascas e clarões a partir de uma textura de ruído (`cloud_noise`). Refazer as malhas no processador custava 8 ms por quadro, somadas a linha principal e a do desenho.
 - `sharpness.rs` reduz a cena a até 70% da largura e da altura quando a placa passa do tempo de um quadro, e `upscale.wesl` a espalha de volta antes do brilho. A interface fica fora disso. Se o atraso for do processador, nada muda, porque desenhar menos pontos não ajudaria.
 - As malhas vão comprimidas para a placa: 28 bytes por vértice, contra 64. As posições ficam de fora, porque com elas comprimidas os cascos somem da tela.
 - Os pedaços de uma nave destruída só vão para a placa quando a primeira daquela classe explode. Três classes são cortadas por vez.
@@ -139,6 +141,8 @@ No espaço da nave, a proa aponta para -Z, a popa para +Z e o dorso para +Y, em 
 - Camadas: 0 é o mundo, 1 são os hologramas da câmera de impacto, 2 são os brilhos aumentados para serem vistos de longe. O telescópio não vê a camada 2.
 - Efeitos aditivos em `glow.wesl` devolvem alfa 0. O Bevy usa mistura pré-multiplicada, e qualquer alfa escurece o fundo.
 - Os quadros caem entre dois passos da simulação. Um efeito criado a partir de uma posição da simulação precisa passar por `Game::on_screen`, ou aparece deslocado alguns metros da nave.
+- Um efeito de longe usa menos partículas (`Fx::detail`). `burst_in_vacuum` é o que explode no espaço aberto, e `explosion`, o que explode em um casco e por isso queima.
+- As queimaduras (`Scars`, em `ships.rs`) são recortadas da própria malha do casco e formam uma malha só por nave.
 - Os jatos de manobra em `fx.rs` são deduzidos do giro e do deslocamento da nave: acende o bocal cujo empurrão ajuda o movimento.
 - O mapa é a câmera principal vista de fora, com linhas de `Gizmos` na camada 2. Não há uma segunda cena.
 - Os destroços são cortados em outra thread quando uma classe aparece na batalha, e as malhas são compartilhadas entre naves da mesma classe. `scatter` divide só os triângulos que o rasgo atravessa. O brilho da borda é uma textura estreita aplicada pela distância até o corte.
@@ -252,6 +256,8 @@ cargo run -- --demo --mode 2 --rate 4 --shot /caminho/b.png 8 --burst 6
 | `--board` | abre o quadro de avarias |
 | `--pause` | abre o menu de pausa |
 | `--keys` | abre a lista completa de teclas |
+| `--film` | pasta, início e fim em segundos de batalha: salva cada quadro desse trecho, sem interface, com o relógio manual |
+| `--seed` | faz a batalha acontecer sempre do mesmo jeito |
 | `--meter` | escreve no log, a cada segundo, quadros, tempo da linha principal e da placa, memória e resolução |
 | `--host` | abre uma sala e escreve o código no log; com `--demo`, inicia quando alguém entra |
 | `--guests` | com `--host --demo`, quantas pessoas esperar |
