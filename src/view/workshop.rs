@@ -35,6 +35,22 @@ pub struct Offer {
     role: &'static str,
 }
 
+/// Weapons whose arcs of fire can be shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Aimed {
+    Rail,
+    Cannon,
+    Special,
+}
+
+/// The one under the pointer.
+#[derive(Resource, Default)]
+pub struct Aiming(pub Option<Aimed>);
+
+const RAILGUN: &str = "Railgun";
+const CANNONS: &str = "Canhões de defesa";
+const SPECIAL: &str = "Arma especial";
+
 /// What the part of a line does.
 #[derive(Component)]
 pub struct Role {
@@ -218,9 +234,9 @@ pub fn spawn_parts(
         fit: Fit { bay, ..fit },
     });
     let lines: [(&str, Vec<Card>); 6] = [
-        ("Railgun", rails.collect()),
-        ("Canhões de defesa", cannons.collect()),
-        ("Arma especial", specials.collect()),
+        (RAILGUN, rails.collect()),
+        (CANNONS, cannons.collect()),
+        (SPECIAL, specials.collect()),
         ("Casco", platings.into()),
         ("Radiadores", coolings.into()),
         ("Baia de serviço", bays.into()),
@@ -284,6 +300,7 @@ pub fn try_on(
     page: Res<Page>,
     offers: Query<(&Offer, &Hovered)>,
     mut tried: ResMut<Tried>,
+    mut aiming: ResMut<Aiming>,
     mut roles: Query<(&Role, &mut Text)>,
 ) {
     let under = offers
@@ -291,6 +308,12 @@ pub fn try_on(
         .find(|(_, hovered)| hovered.get())
         .map(|(offer, _)| offer)
         .filter(|_| matches!(*page, Page::Munitions(_)));
+    aiming.0 = under.and_then(|offer| match offer.title {
+        RAILGUN => Some(Aimed::Rail),
+        CANNONS => Some(Aimed::Cannon),
+        SPECIAL => Some(Aimed::Special),
+        _ => None,
+    });
     if !tried.set_if_neq(Tried(under.map(|offer| offer.fit))) {
         return;
     }

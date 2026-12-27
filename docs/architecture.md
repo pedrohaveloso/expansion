@@ -59,6 +59,7 @@ src/
     chronicle.rs acertos guardados para o relatório
     tree.rs      árvore de tecnologia, carreira e nave em exibição
     munitions.rs aba de munição da oficina
+    arcs.rs      para onde cada arma atira, em anéis em volta da nave da oficina
     workshop.rs  aba de peças da oficina, com a nave ao lado provando cada uma
     portraits.rs imagens das naves, embutidas, e das armas, desenhadas na abertura
     campaign.rs  mapa, porto e sinais

@@ -2,6 +2,7 @@
 //! except for the controls of the player's ship.
 
 mod analysis;
+mod arcs;
 mod audio;
 mod blocks;
 mod cache;
@@ -251,7 +252,7 @@ pub fn run(options: Options) -> AppExit {
             menu::MenuPlugin,
             online::OnlinePlugin,
             tree::TreePlugin,
-            analysis::AnalysisPlugin,
+            (analysis::AnalysisPlugin, arcs::ArcsPlugin),
         ),
         (audio::SoundPlugin, update::UpdatePlugin),
     ))

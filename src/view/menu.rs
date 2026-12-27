@@ -140,6 +140,7 @@ impl Plugin for MenuPlugin {
             .init_resource::<Page>()
             .init_resource::<Typing>()
             .init_resource::<super::workshop::Shelf>()
+            .init_resource::<super::workshop::Aiming>()
             .add_systems(
                 Update,
                 (
