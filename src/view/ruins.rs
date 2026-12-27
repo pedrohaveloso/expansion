@@ -6,8 +6,7 @@ use super::game::{Game, Screen, step_battle};
 use super::meshes::Builder;
 use super::noise::hash;
 use super::ships::{
-    Parts, RailView, Scars, ShipView, Shipyard, Whole, add_scar, special_transform,
-    turret_transform,
+    Parts, RailView, Scars, ShipView, Shipyard, Whole, special_transform, turret_transform,
 };
 use super::world::{Palette, faction_index};
 use crate::sim::ship::Ship;
@@ -320,25 +319,15 @@ fn ruin(
             let shape = &ship.spec.modules[index].shape;
             let size = shape.half.max_element().clamp(1.2, 7.0) as f32;
             let (place, out) = outside(shape);
-            let who = (ship.id, entity);
             let (from, normal) = (place.as_vec3(), out.as_vec3());
             // The mark goes on the plate under the part.
-            let plate = yard.classes.get(&ship.spec.class).and_then(|entry| {
+            if let Some(entry) = yard.classes.get(&ship.spec.class) {
                 let start = from + normal * 6.0;
-                let hit = entry.surface.cast(start, -normal, 30.0);
-                hit.map(|(distance, normal)| (start - normal * distance, normal))
-            });
-            let (mark, face) = plate.unwrap_or((from, normal));
-            add_scar(
-                &mut commands,
-                &yard,
-                &palette,
-                &mut scars,
-                who,
-                mark,
-                face,
-                size * 1.3,
-            );
+                if let Some((distance, face)) = entry.surface.cast(start, -normal, 30.0) {
+                    let plate = start - normal * distance;
+                    scars.burn(&entry.surface, ship.id, plate, face, size * 1.3);
+                }
+            }
             if !fresh || ship.is_docked() {
                 continue;
             }

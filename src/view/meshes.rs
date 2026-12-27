@@ -678,6 +678,28 @@ impl Bvh {
         })
     }
 
+    /// Triangles that may come within `radius` of a point.
+    pub fn around(&self, point: Vec3, radius: f32) -> Vec<[Vec3; 3]> {
+        let mut found = Vec::new();
+        let mut pending = Vec::new();
+        if !self.nodes.is_empty() {
+            pending.push(0);
+        }
+        while let Some(index) = pending.pop() {
+            let node = &self.nodes[index];
+            let closest = point.clamp(node.min, node.max);
+            if closest.distance_squared(point) > radius * radius {
+                continue;
+            }
+            if node.count > 0 {
+                found.extend(&self.triangles[node.start..node.start + node.count]);
+            } else {
+                pending.extend([index + 1, node.start]);
+            }
+        }
+        found
+    }
+
     /// Darkens vertex colours by how much of the sky each vertex sees.
     pub fn bake_occlusion(&self, mesh: &mut Builder) {
         const RAYS: usize = 28;

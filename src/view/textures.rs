@@ -2,7 +2,7 @@
 //! planets, which are photographs.
 
 use super::blocks;
-use super::noise::{fbm, hash};
+use super::noise::{fbm, gradient, hash};
 use crate::sim::spec::Faction;
 use bevy::asset::RenderAssetUsages;
 use bevy::image::{
@@ -766,6 +766,37 @@ fn saturn_flag(x: f32, y: f32) -> [f32; 3] {
         return if across > 0.12 { teal } else { rgb(0x217A74) };
     }
     field
+}
+
+/// Four noises that repeat: soft, two sizes of billows, and filaments.
+pub fn cloud_noise() -> Image {
+    const SIDE: usize = 512;
+    let mut data = Vec::with_capacity(SIDE * SIDE * 4);
+    // Folding each octave gives round lumps with sharp dark creases, like a billowing cloud.
+    let folded = |u: f32, v: f32, base: i32, seed: u32| {
+        let (mut sum, mut weight, mut total, mut period) = (0.0, 0.55, 0.0, base);
+        for octave in 0..5 {
+            let at = gradient(u * period as f32, v * period as f32, period, seed + octave);
+            sum += at.abs() * weight;
+            total += weight;
+            weight *= 0.55;
+            period *= 2;
+        }
+        sum / total
+    };
+    for y in 0..SIDE {
+        for x in 0..SIDE {
+            let (u, v) = (x as f32 / SIDE as f32, y as f32 / SIDE as f32);
+            let soft = (fbm(u, v, 5, 4, 31) - 0.5) * 1.8 + 0.5;
+            let billows = folded(u, v, 5, 32) * 2.6 - 0.18;
+            let small = folded(u, v, 12, 52) * 2.6 - 0.18;
+            let thread = (1.0 - folded(u, v, 7, 72) * 2.6).max(0.0).powi(2);
+            data.extend([soft, billows, small, thread].map(byte));
+        }
+    }
+    let mut image = with_mips(data, SIDE, SIDE, TextureFormat::Rgba8Unorm);
+    image.sampler = repeating();
+    image
 }
 
 /// Four soft sprites in a 2x2 atlas: glow, smoke, streak, scorch mark.

@@ -4,8 +4,8 @@ use super::camera::{MainCamera, Shake};
 use super::game::{Game, Screen, step_battle};
 use super::hulls::{pod_nozzles, pod_scale};
 use super::noise::hash;
-use super::ships::{Scars, ShipView, Shipyard, add_scar};
-use super::sprites::{Batches, Kind, Page, Sheet, SpriteMaterial};
+use super::ships::{Scars, Shipyard};
+use super::sprites::{Batches, Kind, Page, Sheet, Spot, SpriteMaterial};
 use super::world::Palette;
 use crate::sim::arms::{Method, Missile};
 use crate::sim::damage::{Impact, Outcome, Weapon};
@@ -21,11 +21,36 @@ const MAX_PARTICLES: usize = 9000;
 
 #[derive(Clone, Copy)]
 enum Look {
-    Glow,
-    Smoke,
-    /// Stretched along its motion by this many seconds.
-    Spark(f32),
+    /// Light thrown forward by a railgun, stretched along its motion by this many seconds.
+    Streak(f32),
+    /// The same for molten metal, white hot at first and cooling down.
+    Ember(f32),
+    /// Drawn by the shader, with the number that makes it different from the others.
+    Spot(Spot, f32),
+    /// Splinter that tumbles this fast and catches the sun now and then.
+    Glint(f32),
 }
+
+/// Colour of metal as it cools, from white at 0 to nothing at 1.
+fn cooling(age: f32) -> Vec3 {
+    let heat = (1.0 - age).max(0.0);
+    let ramp = |from: f32, to: f32| ((heat - from) / (to - from)).clamp(0.0, 1.0);
+    let tint = Vec3::new(
+        ramp(0.0, 0.45),
+        ramp(0.18, 0.95) * 0.8,
+        ramp(0.5, 1.15) * 0.7,
+    );
+    tint * (0.15 + 13.0 * heat.powi(3))
+}
+
+/// Light of something white hot.
+const HOT: Vec3 = Vec3::new(1.0, 0.90, 0.78);
+/// The arc of a railgun.
+const ARC: Vec3 = Vec3::new(0.5, 0.75, 1.0);
+/// Gas let out on purpose: steam, propellant, air.
+const STEAM: Vec3 = Vec3::new(0.52, 0.55, 0.60);
+const SOOT: Vec3 = Vec3::new(0.30, 0.27, 0.25);
+const DUST: Vec3 = Vec3::new(0.44, 0.40, 0.36);
 
 struct Particle {
     pos: DVec3,
@@ -34,6 +59,8 @@ struct Particle {
     life: f32,
     size: [f32; 2],
     color: Vec3,
+    /// How much of what lies behind it hides.
+    veil: f32,
     look: Look,
 }
 
@@ -78,6 +105,8 @@ pub struct Fx {
     leaks: Vec<Leak>,
     flashes: Vec<Flash>,
     fuses: Vec<Fuse>,
+    /// Where the picture is taken from. What is far away is made of fewer pieces.
+    eye: DVec3,
     dice: i32,
 }
 
@@ -94,38 +123,101 @@ impl Fx {
         Vec3::new(ring * angle.cos(), ring * angle.sin(), z).as_dvec3()
     }
 
-    fn sparks(&mut self, pos: DVec3, vel: DVec3, dir: DVec3, count: usize, speed: f32, tint: Vec3) {
-        for _ in 0..count {
-            let spread = self.direction() * 0.75;
-            let push = f64::from(speed * (0.25 + 0.75 * self.roll()));
-            let life = 0.25 + 0.7 * self.roll();
-            self.particles.push(Particle {
-                pos,
-                vel: vel + (dir + spread) * push,
-                age: 0.0,
-                life,
-                size: [0.16, 0.05],
-                color: tint,
-                look: Look::Spark(0.05),
-            });
-        }
-    }
-
-    fn puff(&mut self, pos: DVec3, vel: DVec3, size: [f32; 2], life: f32, color: Vec3, look: Look) {
+    fn spot(&mut self, kind: Spot, pos: DVec3, vel: DVec3, size: [f32; 2], life: f32, color: Vec4) {
+        let seed = self.roll();
         self.particles.push(Particle {
             pos,
             vel,
             age: 0.0,
             life,
             size,
-            color,
-            look,
+            color: color.truncate(),
+            veil: color.w,
+            look: Look::Spot(kind, seed),
         });
+    }
+
+    fn flash(&mut self, pos: DVec3, vel: DVec3, size: f32, life: f32, light: Vec3) {
+        let sizes = [size, size * 0.65];
+        self.spot(Spot::Flash, pos, vel, sizes, life, light.extend(0.0));
+    }
+
+    /// Gas in sunlight, which spreads and comes apart. `veil` is how thick it is.
+    fn gas(&mut self, pos: DVec3, vel: DVec3, size: [f32; 2], life: f32, tint: Vec3, veil: f32) {
+        self.spot(Spot::Gas, pos, vel, size, life, tint.extend(veil));
+    }
+
+    fn fire(&mut self, pos: DVec3, vel: DVec3, size: [f32; 2], life: f32) {
+        self.spot(Spot::Fire, pos, vel, size, life, (HOT * 1.1).extend(0.9));
+    }
+
+    /// Share of the pieces worth showing for something of this size.
+    fn detail(&self, pos: DVec3, size: f32) -> f32 {
+        (size * 45.0 / self.eye.distance(pos) as f32).clamp(0.12, 1.0)
+    }
+
+    /// Drops of molten metal: a few fly very fast and most of them do not.
+    fn embers(&mut self, pos: DVec3, vel: DVec3, throw: Throw) {
+        for _ in 0..throw.count {
+            let haste = self.roll().powi(3) * 0.92 + 0.08;
+            // The faster ones keep closer to the axis.
+            let spread = self.direction() * throw.cone * f64::from(1.15 - 0.6 * haste);
+            let way = (throw.dir + spread).normalize_or(throw.dir);
+            let life = throw.life * (0.35 + 0.65 * self.roll());
+            let width = 0.05 + 0.10 * self.roll().powi(2);
+            self.particles.push(Particle {
+                pos,
+                vel: vel + way * f64::from(throw.speed * haste),
+                age: 0.0,
+                life,
+                size: [width, width * 0.5],
+                color: Vec3::ONE,
+                veil: 0.0,
+                look: Look::Ember(0.014),
+            });
+        }
+    }
+
+    /// Plasma pushed out of a railgun along with the slug.
+    fn streaks(&mut self, pos: DVec3, vel: DVec3, dir: DVec3) {
+        for _ in 0..26 {
+            let haste = self.roll().powi(2);
+            let way = (dir + self.direction() * 0.22 * f64::from(1.2 - haste)).normalize_or(dir);
+            let life = 0.12 + 0.35 * self.roll();
+            self.particles.push(Particle {
+                pos,
+                vel: vel + way * f64::from(90.0 + 420.0 * haste),
+                age: 0.0,
+                life,
+                size: [0.11, 0.03],
+                color: ARC * 9.0,
+                veil: 0.0,
+                look: Look::Streak(0.02),
+            });
+        }
+    }
+
+    fn splinters(&mut self, pos: DVec3, vel: DVec3, count: usize, size: f32) {
+        for _ in 0..count {
+            let push = self.direction() * f64::from(size * (1.0 + 9.0 * self.roll().powi(2)));
+            let life = 2.5 + 3.0 * self.roll();
+            let (scale, spin) = (self.roll(), 6.0 + 22.0 * self.roll());
+            self.particles.push(Particle {
+                pos,
+                vel: vel + push,
+                age: 0.0,
+                life,
+                size: [0.10 + 0.22 * scale; 2],
+                color: Vec3::new(1.0, 0.96, 0.9),
+                veil: 0.0,
+                look: Look::Glint(spin),
+            });
+        }
     }
 
     /// A part being torn off a hull.
     pub fn burst(&mut self, pos: DVec3, vel: DVec3, size: f32) {
-        self.explosion(pos, vel, size);
+        self.explosion(pos, vel, size * 0.6);
     }
 
     /// Smoke from where a part used to be, for a while.
@@ -145,58 +237,97 @@ impl Fx {
         }
     }
 
-    fn explosion(&mut self, pos: DVec3, vel: DVec3, size: f32) {
-        let white = Vec3::new(1.0, 0.93, 0.8);
-        self.puff(
-            pos,
-            vel,
-            [size * 5.0, size * 0.6],
-            0.22,
-            white * 30.0,
-            Look::Glow,
-        );
-        self.puff(
-            pos,
-            vel,
-            [size * 1.4, size * 4.2],
-            0.75,
-            Vec3::new(1.0, 0.45, 0.16) * 3.2,
-            Look::Glow,
-        );
-        for _ in 0..26 {
-            // Vacuum: gas keeps expanding at constant speed and simply thins out.
-            let push = self.direction() * f64::from(size * (1.5 + 5.0 * self.roll()));
-            let life = 0.5 + 0.9 * self.roll();
-            let hot = Vec3::new(1.0, 0.62, 0.36) * (0.35 + 0.8 * self.roll());
-            self.puff(
-                pos,
-                vel + push,
-                [size * 0.4, size * 1.5],
-                life,
-                hot,
-                Look::Smoke,
-            );
-        }
-        let count = (30.0 + size * 5.0).min(160.0) as usize;
-        for _ in 0..count {
-            let push = self.direction() * f64::from(size * (6.0 + 26.0 * self.roll()));
-            let life = 0.5 + 1.6 * self.roll();
-            self.particles.push(Particle {
-                pos,
-                vel: vel + push,
-                age: 0.0,
-                life,
-                size: [0.1 + size * 0.02, 0.03],
-                color: Vec3::new(1.0, 0.62, 0.28) * 7.0,
-                look: Look::Spark(0.06),
-            });
-        }
+    /// Something going off in the open: a glare, a thin shell of gas and splinters. Nothing
+    /// burns, because there is nothing there to burn.
+    fn burst_in_vacuum(&mut self, pos: DVec3, vel: DVec3, size: f32) {
+        let detail = self.detail(pos, size);
         self.flashes.push(Flash {
             pos,
             vel,
             power: size,
             age: 0.0,
         });
+        self.flash(pos, vel, size * 8.0, 0.20, HOT * 42.0);
+        let gas = Vec3::new(0.86, 0.88, 0.92) * 1.5;
+        let sizes = [size * 0.6, size * 8.5];
+        self.spot(Spot::Shell, pos, vel, sizes, 1.1, gas.extend(0.0));
+        let around = Throw {
+            count: (90.0 * detail) as usize,
+            speed: size * 23.0,
+            life: 2.0,
+            ..Throw::AROUND
+        };
+        self.embers(pos, vel, around);
+        self.splinters(pos, vel, (24.0 * detail) as usize, size);
+    }
+
+    /// The same against a hull or inside one, where propellant, powder and air feed a flame
+    /// for as long as they last, which is not long.
+    fn explosion(&mut self, pos: DVec3, vel: DVec3, size: f32) {
+        self.burst_in_vacuum(pos, vel, size);
+        let around = Throw {
+            count: (60.0 * self.detail(pos, size)) as usize,
+            speed: size * 14.0,
+            life: 2.6,
+            ..Throw::AROUND
+        };
+        self.embers(pos, vel, around);
+        for index in 0..4 {
+            let (away, scale) = if index == 0 {
+                (0.0, 1.25)
+            } else {
+                (1.9, 0.60 + 0.45 * self.roll())
+            };
+            let push = self.direction() * f64::from(size * away);
+            let life = 0.45 + 0.35 * self.roll();
+            let sizes = [size * scale * 0.7, size * scale * 2.0];
+            self.fire(pos + push * 0.2, vel + push, sizes, life);
+        }
+        for _ in 0..3 {
+            let push = self.direction() * f64::from(size * (1.0 + 1.5 * self.roll()));
+            let life = 1.5 + 1.2 * self.roll();
+            self.gas(
+                pos + push * 0.3,
+                vel + push,
+                [size * 0.9, size * 2.7],
+                life,
+                SOOT,
+                0.30,
+            );
+        }
+    }
+}
+
+/// How drops of metal leave a place.
+#[derive(Clone, Copy)]
+struct Throw {
+    dir: DVec3,
+    /// How far from `dir` they stray: under 1 is a cone, and a lot more is everywhere.
+    cone: f64,
+    count: usize,
+    /// Of the fastest one, m/s.
+    speed: f32,
+    /// Of the one that glows the longest, seconds.
+    life: f32,
+}
+
+impl Throw {
+    const AROUND: Self = Self {
+        dir: DVec3::Y,
+        cone: 60.0,
+        count: 0,
+        speed: 0.0,
+        life: 1.0,
+    };
+
+    fn towards(dir: DVec3, count: usize, speed: f32) -> Self {
+        Self {
+            dir: dir.normalize_or(DVec3::Y),
+            cone: 0.75,
+            count,
+            speed,
+            life: 1.1,
+        }
     }
 }
 
@@ -230,7 +361,7 @@ fn spawn_batches(
     palette: Res<Palette>,
 ) {
     commands.insert_resource(Batches::new(
-        &palette.sprites,
+        [&palette.sprites, &palette.noise],
         MAX_PARTICLES,
         &mut meshes,
         &mut materials,
@@ -261,16 +392,14 @@ fn fx_up(pos: &DVec3) -> DVec3 {
 
 /// Turns simulation events into effects.
 fn react(
-    mut commands: Commands,
     game: Res<Game>,
     yard: Res<Shipyard>,
-    palette: Res<Palette>,
     mut fx: ResMut<Fx>,
     mut scars: ResMut<Scars>,
     mut shake: ResMut<Shake>,
-    views: Query<(Entity, &ShipView)>,
 ) {
     let fx = &mut *fx;
+    fx.eye = game.origin;
     for event in &game.events {
         match event {
             Event::RailFired { ship, gun, round } => {
@@ -286,16 +415,16 @@ fn react(
                     age: 0.0,
                 });
                 let dir = shooter.rot * aim;
-                let blue = Vec3::new(0.5, 0.75, 1.0);
-                fx.puff(
+                fx.flash(muzzle, shooter.vel, 26.0, 0.14, ARC * 34.0);
+                fx.streaks(muzzle, shooter.vel, dir);
+                fx.gas(
                     muzzle,
-                    shooter.vel,
-                    [16.0, 3.0],
+                    shooter.vel + dir * 26.0,
+                    [1.2, 7.0],
+                    0.7,
+                    ARC * 0.5,
                     0.16,
-                    blue * 18.0,
-                    Look::Glow,
                 );
-                fx.sparks(muzzle, shooter.vel, dir, 22, 260.0, blue * 8.0);
                 if *ship == game.watched().id {
                     shake.add(0.35);
                 }
@@ -303,16 +432,16 @@ fn react(
             Event::TorpedoLaunched { ship, .. } => {
                 let shooter = game.battle.ship(*ship);
                 if let Some(torpedo) = game.battle.torpedoes.last() {
-                    for _ in 0..8 {
-                        let push = fx.direction() * 9.0 - torpedo.nose * 6.0;
-                        let gas = Vec3::splat(0.5);
-                        fx.puff(
+                    // Pushed out cold: its own engine only lights up further away.
+                    for _ in 0..5 {
+                        let push = fx.direction() * 7.0 - torpedo.nose * 8.0;
+                        fx.gas(
                             torpedo.pos,
                             shooter.vel + push,
-                            [0.6, 5.0],
-                            1.1,
-                            gas,
-                            Look::Smoke,
+                            [0.9, 7.5],
+                            1.4,
+                            STEAM,
+                            0.30,
                         );
                     }
                 }
@@ -327,100 +456,59 @@ fn react(
                 let muzzle = mount.position + mount.axis * 0.9 * mount.scale + aim * mount.reach;
                 let muzzle = game.on_screen(shooter.to_world(muzzle), shooter.vel);
                 let dir = shooter.rot * aim;
-                let fire = Vec3::new(1.0, 0.68, 0.34);
                 match weapon.spec().method {
                     Method::Howitzer => {
-                        fx.puff(
-                            muzzle,
-                            shooter.vel,
-                            [11.0, 3.0],
-                            0.14,
-                            fire * 16.0,
-                            Look::Glow,
-                        );
-                        fx.sparks(muzzle, shooter.vel, dir, 12, 130.0, fire * 6.0);
-                        for _ in 0..5 {
+                        fx.flash(muzzle, shooter.vel, 22.0, 0.14, HOT * 32.0);
+                        fx.fire(muzzle, shooter.vel + dir * 40.0, [1.2, 5.0], 0.22);
+                        fx.embers(muzzle, shooter.vel, Throw::towards(dir, 22, 190.0));
+                        for _ in 0..3 {
                             let push = dir * 45.0 + fx.direction() * 12.0;
-                            let smoke = Vec3::splat(0.42);
-                            fx.puff(
-                                muzzle,
-                                shooter.vel + push,
-                                [1.0, 9.0],
-                                0.9,
-                                smoke,
-                                Look::Smoke,
-                            );
+                            fx.gas(muzzle, shooter.vel + push, [1.4, 12.0], 1.2, SOOT, 0.34);
                         }
                         if *ship == game.watched().id {
                             shake.add(0.5);
                         }
                     }
                     Method::Rockets => {
-                        fx.puff(
-                            muzzle,
-                            shooter.vel,
-                            [3.4, 1.0],
-                            0.12,
-                            fire * 9.0,
-                            Look::Glow,
-                        );
+                        fx.flash(muzzle, shooter.vel, 8.0, 0.12, HOT * 20.0);
                         let push = shooter.vel - dir * 30.0;
-                        let smoke = Vec3::new(0.62, 0.60, 0.58);
-                        fx.puff(muzzle, push, [0.6, 5.0], 0.8, smoke, Look::Smoke);
+                        fx.gas(muzzle, push, [0.9, 7.0], 1.1, SOOT * 1.3, 0.34);
                         if *ship == game.watched().id {
                             shake.add(0.08);
                         }
                     }
                     Method::Mines(_) => {
-                        let gas = Vec3::splat(0.5);
-                        fx.puff(
-                            muzzle,
-                            shooter.vel + dir * 12.0,
-                            [0.6, 4.0],
-                            0.9,
-                            gas,
-                            Look::Smoke,
-                        );
+                        let push = shooter.vel + dir * 12.0;
+                        fx.gas(muzzle, push, [0.9, 6.0], 1.2, STEAM, 0.30);
                     }
                     Method::Laser => {}
                 }
             }
             Event::CraftLaunched { craft, .. } => {
                 let ship = game.battle.ship(*craft);
-                for _ in 0..7 {
+                for _ in 0..4 {
                     let push = fx.direction() * 9.0 - ship.forward() * 8.0;
-                    let steam = Vec3::splat(0.55);
-                    fx.puff(
-                        ship.pos,
-                        ship.vel + push,
-                        [0.8, 6.0],
-                        1.2,
-                        steam,
-                        Look::Smoke,
-                    );
+                    fx.gas(ship.pos, ship.vel + push, [1.2, 9.0], 1.5, STEAM, 0.30);
                 }
             }
             Event::TorpedoKilled { pos, vel } => {
-                fx.explosion(game.on_screen(*pos, *vel), *vel, 7.0);
+                fx.burst_in_vacuum(game.on_screen(*pos, *vel), *vel, 6.0);
             }
             Event::Detonation { pos, vel } => {
-                fx.explosion(*pos, *vel * 0.2 + game.watched().vel * 0.8, 20.0);
+                let hull = game.battle.ships.iter().filter(|ship| ship.is_present());
+                let struck = hull
+                    .filter(|ship| ship.pos.distance(*pos) < ship.spec.radius + 15.0)
+                    .map(|ship| ship.vel)
+                    .next();
+                match struck {
+                    Some(hull) => fx.explosion(*pos, *vel * 0.06 + hull * 0.94, 13.0),
+                    None => fx.burst_in_vacuum(*pos, *vel, 16.0),
+                }
                 let distance = pos.distance(game.watched().pos) as f32;
                 shake.add((260.0 / distance.max(60.0)).min(2.2));
             }
             Event::Impact { ship, impact, .. } => {
-                let view = views.iter().find(|(_, view)| view.0 == *ship);
-                let entity = view.map(|(entity, _)| (*ship, entity));
-                show_impact(
-                    &mut commands,
-                    &game,
-                    (&yard, &palette),
-                    fx,
-                    &mut scars,
-                    *ship,
-                    entity,
-                    impact,
-                );
+                show_impact(&game, &yard, fx, &mut scars, *ship, impact);
                 if *ship == game.watched().id {
                     shake.add(match impact.weapon {
                         Weapon::Laser => 0.0,
@@ -438,14 +526,14 @@ fn react(
                 let heart = lost.part_position(Some(cause.part()));
                 let at = game.on_screen(heart, lost.vel);
                 let force = if *cause == Loss::Collision { 0.35 } else { 1.0 };
-                fx.explosion(at, lost.vel, size * force);
+                fx.explosion(at, lost.vel, size * 0.20 * force);
                 // Whatever else was under pressure goes over the next seconds.
                 for _ in 0..(size / 9.0).clamp(5.0, 18.0) as usize {
                     let along = f64::from(fx.roll() - 0.5) * lost.spec.length * 0.8;
                     let spread = fx.direction() * lost.spec.length * 0.05;
                     let place = lost.forward() * along + spread;
                     let delay = 0.15 + 3.2 * fx.roll().powi(2);
-                    let blast = size * (0.05 + 0.16 * fx.roll());
+                    let blast = size * (0.03 + 0.08 * fx.roll());
                     fx.fuses.push(Fuse {
                         ship: *ship,
                         place,
@@ -459,57 +547,32 @@ fn react(
                 let lost = game.battle.ship(*ship);
                 let stern = lost.to_world(DVec3::Z * lost.spec.length * 0.35);
                 let drift = lost.vel - lost.forward() * 40.0;
-                fx.puff(
-                    stern,
-                    drift,
-                    [12.0, 26.0],
-                    4.0,
-                    Vec3::new(0.5, 0.8, 1.0) * 5.0,
-                    Look::Glow,
-                );
+                fx.flash(stern, drift, 90.0, 0.5, ARC * 30.0);
+                let plasma = (Vec3::new(0.5, 0.8, 1.0) * 1.6).extend(0.0);
+                fx.spot(Spot::Shell, stern, drift, [6.0, 60.0], 2.6, plasma);
             }
             Event::RockHit { pos, weapon } => {
                 let (count, speed, size) = match weapon {
-                    Weapon::Slug => (60, 260.0, 26.0),
-                    Weapon::Shell | Weapon::Rocket => (24, 150.0, 12.0),
+                    Weapon::Slug => (70, 360.0, 26.0),
+                    Weapon::Shell | Weapon::Rocket => (24, 200.0, 12.0),
                     Weapon::Pdc | Weapon::Torpedo | Weapon::Fragment | Weapon::Laser => {
-                        (2, 60.0, 3.0)
+                        (3, 80.0, 3.0)
                     }
                 };
                 let still = DVec3::ZERO;
-                fx.sparks(
-                    *pos,
-                    still,
-                    fx_up(pos),
-                    count,
-                    speed,
-                    Vec3::new(1.0, 0.72, 0.42) * 5.0,
-                );
-                let dust = Vec3::new(0.52, 0.47, 0.42);
-                fx.puff(
-                    *pos,
-                    still,
-                    [size * 0.4, size * 2.0],
-                    2.6,
-                    dust,
-                    Look::Smoke,
-                );
+                fx.embers(*pos, still, Throw::towards(fx_up(pos), count, speed));
+                fx.flash(*pos, still, size, 0.10, HOT * 14.0);
+                fx.gas(*pos, still, [size * 0.4, size * 2.4], 3.0, DUST, 0.45);
             }
             Event::Collision { ship, speed } => {
                 let hull = game.battle.ship(*ship);
                 let at = game.on_screen(hull.pos, hull.vel);
                 for _ in 0..12 {
                     let offset = fx.direction() * hull.spec.length * 0.2;
-                    let push = fx.direction() * 20.0;
-                    let dust = Vec3::new(0.62, 0.58, 0.54);
-                    fx.puff(
-                        at + offset,
-                        hull.vel + push,
-                        [3.0, 16.0],
-                        2.4,
-                        dust,
-                        Look::Smoke,
-                    );
+                    let push = hull.vel + fx.direction() * 20.0;
+                    fx.gas(at + offset, push, [4.0, 20.0], 2.8, DUST, 0.36);
+                    let way = fx.direction();
+                    fx.embers(at + offset, hull.vel, Throw::towards(way, 8, 120.0));
                 }
                 if *ship == game.watched().id {
                     shake.add((*speed as f32 / 40.0).clamp(0.4, 2.6));
@@ -531,13 +594,11 @@ fn react(
 }
 
 fn show_impact(
-    commands: &mut Commands,
     game: &Game,
-    (yard, palette): (&Shipyard, &Palette),
+    yard: &Shipyard,
     fx: &mut Fx,
     scars: &mut Scars,
     id: ShipId,
-    entity: Option<(ShipId, Entity)>,
     impact: &Impact,
 ) {
     let ship = game.battle.ship(id);
@@ -554,15 +615,14 @@ fn show_impact(
             .map(|(distance, normal)| (origin + dir * distance, normal))
     };
     let (count, speed, size) = match impact.weapon {
-        Weapon::Pdc => (4, 90.0, 0.42),
-        Weapon::Fragment => (3, 60.0, 0.35),
-        Weapon::Laser => (2, 40.0, 0.7),
-        Weapon::Rocket => (26, 220.0, 1.6),
-        Weapon::Shell => (40, 260.0, 2.4),
-        Weapon::Slug => (70, 420.0, 1.9),
-        Weapon::Torpedo => (90, 320.0, 5.5),
+        Weapon::Pdc => (6, 130.0, 0.55),
+        Weapon::Fragment => (4, 90.0, 0.35),
+        Weapon::Laser => (3, 60.0, 0.7),
+        Weapon::Rocket => (34, 260.0, 1.6),
+        Weapon::Shell => (60, 330.0, 2.4),
+        Weapon::Slug => (120, 560.0, 1.9),
+        Weapon::Torpedo => (130, 420.0, 5.5),
     };
-    let hot = Vec3::new(1.0, 0.7, 0.36) * 9.0;
     let (point, normal) =
         surface(impact.entry, dir).unwrap_or((impact.entry.as_vec3(), impact.normal.as_vec3()));
     let world = game.on_screen(ship.to_world(point.as_dvec3()), ship.vel);
@@ -572,38 +632,31 @@ fn show_impact(
     } else {
         out
     };
-    fx.sparks(world, ship.vel, bounce, count, speed, hot);
-    fx.puff(
-        world,
-        ship.vel,
-        [size * 3.0, size],
-        0.12,
-        hot * 2.0,
-        Look::Glow,
-    );
-    if matches!(impact.weapon, Weapon::Rocket | Weapon::Shell) {
-        fx.explosion(world, ship.vel, size * 1.6);
+    let count = (count as f32 * fx.detail(world, size * 4.0)).ceil() as usize;
+    fx.embers(world, ship.vel, Throw::towards(bounce, count, speed));
+    fx.flash(world, ship.vel, size * 7.0, 0.12, HOT * 26.0);
+    match impact.weapon {
+        // The warhead itself shows up as a detonation.
+        Weapon::Pdc | Weapon::Fragment | Weapon::Laser | Weapon::Torpedo => {}
+        Weapon::Rocket | Weapon::Shell => fx.explosion(world, ship.vel, size * 1.3),
+        Weapon::Slug => {
+            // Armour turned to vapour, thrown back the way the slug came.
+            let back = ship.vel + out * 38.0;
+            fx.fire(world, back, [size * 0.8, size * 4.2], 0.30);
+            fx.gas(world, back, [size * 0.8, size * 5.5], 1.3, SOOT, 0.30);
+        }
     }
-    if let Some(entity) = entity {
-        add_scar(commands, yard, palette, scars, entity, point, normal, size);
-    }
+    scars.burn(&entry.surface, id, point, normal, size);
     if let Some(exit) = impact.exit {
         let (point, normal) = surface(exit, -dir).unwrap_or((exit.as_vec3(), impact.dir.as_vec3()));
         let world = game.on_screen(ship.to_world(point.as_dvec3()), ship.vel);
         let out = ship.rot * impact.dir;
-        fx.sparks(world, ship.vel, out, count * 2, speed * 1.3, hot);
-        if let Some(entity) = entity {
-            add_scar(
-                commands,
-                yard,
-                palette,
-                scars,
-                entity,
-                point,
-                normal,
-                size * 1.35,
-            );
-        }
+        let throw = Throw {
+            cone: 0.45,
+            ..Throw::towards(out, count * 2, speed * 1.3)
+        };
+        fx.embers(world, ship.vel, throw);
+        scars.burn(&entry.surface, id, point, normal, size * 1.35);
         if !matches!(impact.weapon, Weapon::Pdc | Weapon::Laser) {
             fx.leaks.push(Leak {
                 ship: id,
@@ -673,16 +726,9 @@ fn simulate(game: Res<Game>, mut fx: ResMut<Fx>) {
             let push = ship.rot * leak.normal * f64::from(14.0 + 16.0 * fx.roll());
             let scatter = fx.direction() * 3.0;
             let strength = (leak.left / 7.0).min(1.0);
-            let gas = Vec3::new(0.80, 0.86, 0.94) * 0.85 * strength;
             let pos = game.on_screen(ship.to_world(leak.point), ship.vel);
-            fx.puff(
-                pos,
-                ship.vel + push + scatter,
-                [0.4, 5.5],
-                1.5,
-                gas,
-                Look::Smoke,
-            );
+            let drift = ship.vel + push + scatter;
+            fx.gas(pos, drift, [0.5, 7.5], 2.0, STEAM * 1.25, 0.34 * strength);
         }
         fx.leaks.push(leak);
     }
@@ -694,14 +740,7 @@ fn simulate(game: Res<Game>, mut fx: ResMut<Fx>) {
         {
             let offset = fx.direction() * ship.spec.length * 0.09;
             let pos = ship.to_world(DVec3::Z * ship.spec.length * 0.32 + offset);
-            fx.sparks(
-                pos,
-                ship.vel,
-                offset.normalize(),
-                6,
-                60.0,
-                Vec3::new(0.5, 0.8, 1.0) * 9.0,
-            );
+            fx.flash(pos, ship.vel, 9.0, 0.09, ARC * 26.0);
         }
         // What is about to give out sparks now and then.
         if !ship.destroyed && fx.roll() < dt * 5.0 {
@@ -711,25 +750,17 @@ fn simulate(game: Res<Game>, mut fx: ResMut<Fx>) {
                 let place = ship.spec.modules[pick].shape.center;
                 let out = place.with_z(0.0).normalize_or(DVec3::Y);
                 let pos = ship.to_world(place + out * 1.5);
-                let hot = Vec3::new(1.0, 0.72, 0.35) * 8.0;
-                fx.sparks(pos, ship.vel, ship.rot * out, 7, 30.0, hot);
+                fx.embers(pos, ship.vel, Throw::towards(ship.rot * out, 9, 45.0));
             }
         }
         let burning = ship.modules.iter().any(|m| m.fire > 0.05);
         if ship.destroyed && fx.roll() < dt * 6.0 {
             let pos = ship.to_world(fx.direction() * ship.spec.length * 0.2);
-            let ember = Vec3::new(1.0, 0.42, 0.14) * 1.6;
-            fx.puff(pos, ship.vel, [2.0, 9.0], 1.4, ember, Look::Smoke);
+            fx.fire(pos, ship.vel, [1.4, 5.5], 0.7);
+            fx.gas(pos, ship.vel, [2.0, 9.0], 2.0, SOOT, 0.22);
         } else if burning && fx.roll() < dt * 10.0 {
             let pos = ship.to_world(fx.direction() * ship.spec.length * 0.08);
-            fx.puff(
-                pos,
-                ship.vel,
-                [1.0, 4.0],
-                0.8,
-                Vec3::new(1.0, 0.5, 0.2) * 1.4,
-                Look::Glow,
-            );
+            fx.fire(pos, ship.vel, [0.8, 3.2], 0.45);
         }
     }
     let mut slugs = HashMap::new();
@@ -750,31 +781,17 @@ fn simulate(game: Res<Game>, mut fx: ResMut<Fx>) {
     for round in &game.battle.rounds {
         // Rockets burn for the first second of their flight.
         if round.weapon == Weapon::Rocket && round.age < 1.0 && fx.roll() < dt * 30.0 {
-            let smoke = Vec3::new(0.60, 0.58, 0.56);
             let owner = game.battle.ship(round.owner).vel;
             let drift = owner.lerp(round.vel, 0.25);
-            fx.puff(
-                game.on_screen(round.pos, round.vel),
-                drift,
-                [0.7, 3.4],
-                0.8,
-                smoke,
-                Look::Smoke,
-            );
+            let pos = game.on_screen(round.pos, round.vel);
+            fx.gas(pos, drift, [0.8, 5.0], 1.0, SOOT * 1.5, 0.26);
         }
     }
     for torpedo in game.battle.torpedoes.iter().filter(|t| t.is_burning()) {
         if fx.roll() < dt * 26.0 {
             let back = game.on_screen(torpedo.pos, torpedo.vel) - torpedo.nose * 4.0;
             let drift = torpedo.vel - torpedo.nose * 160.0;
-            fx.puff(
-                back,
-                drift,
-                [1.4, 6.0],
-                1.0,
-                Vec3::new(0.62, 0.70, 0.86),
-                Look::Smoke,
-            );
+            fx.gas(back, drift, [1.4, 10.0], 1.4, STEAM * 1.1, 0.13);
         }
     }
     let excess = fx.particles.len().saturating_sub(MAX_PARTICLES);
@@ -957,20 +974,36 @@ fn draw(
             let at = game.place(particle.pos);
             let size = particle.size[0] + (particle.size[1] - particle.size[0]) * t;
             let fade = (1.0 - t).powi(2);
-            if let Look::Spark(stretch) = particle.look {
-                let motion = (particle.vel - my_velocity).as_vec3() * stretch;
-                line(at - motion, at, size, particle.color * fade);
+            let mut streak = |stretch: f32, color: Vec3| {
+                // Not longer than what it has flown.
+                let motion = (particle.vel - my_velocity).as_vec3() * stretch.min(particle.age);
+                line(at - motion, at, size, color);
+            };
+            match particle.look {
+                Look::Streak(stretch) => streak(stretch, particle.color * fade),
+                Look::Ember(stretch) => streak(stretch, particle.color * cooling(t)),
+                Look::Spot(..) | Look::Glint(_) => {}
             }
         }
         for particle in &fx.particles {
             let t = particle.age / particle.life;
             let at = game.place(particle.pos);
             let size = particle.size[0] + (particle.size[1] - particle.size[0]) * t;
-            let fade = (1.0 - t).powi(2);
             match particle.look {
-                Look::Glow => add.glow(at, size, particle.color * fade),
-                Look::Smoke => blend.smoke(at, size, particle.color.extend(fade * 0.55)),
-                Look::Spark(_) => {}
+                Look::Spot(kind, seed) => {
+                    let sheet = if kind.hides() { &mut blend } else { &mut add };
+                    let fade = kind.fade(t);
+                    let size =
+                        particle.size[0] + (particle.size[1] - particle.size[0]) * kind.grown(t);
+                    let color = (particle.color * fade).extend(particle.veil);
+                    sheet.spot(kind, at, size, color, t, seed);
+                }
+                Look::Glint(spin) => {
+                    let shine = (particle.age * spin + spin * 7.0).sin().abs().powi(24);
+                    let light = (0.05 + 7.0 * shine) * (1.0 - t);
+                    add.glow(at, size * (1.0 + shine), particle.color * light);
+                }
+                Look::Streak(_) | Look::Ember(_) => {}
             }
         }
         let mut lamp = |at: Vec3, size: f32, least_pixels: f32, color: Vec3| {
@@ -1108,6 +1141,36 @@ mod tests {
             0,
             DVec3::ZERO,
         )
+    }
+
+    #[test]
+    fn things_burn_only_where_there_is_something_to_burn() {
+        let flames = |fx: &Fx| -> Vec<f32> {
+            let burning = |p: &&Particle| matches!(p.look, Look::Spot(Spot::Fire, _));
+            fx.particles
+                .iter()
+                .filter(burning)
+                .map(|p| p.life)
+                .collect()
+        };
+        let mut fx = Fx::default();
+        fx.burst_in_vacuum(DVec3::X * 100.0, DVec3::ZERO, 16.0);
+        assert_eq!(flames(&fx).len(), 0);
+        assert!(fx.particles.len() > 50);
+        fx.explosion(DVec3::X * 100.0, DVec3::ZERO, 16.0);
+        let flames = flames(&fx);
+        assert!(!flames.is_empty() && flames.iter().all(|life| *life < 1.0));
+    }
+
+    #[test]
+    fn far_away_blasts_are_made_of_fewer_pieces() {
+        let pieces = |away: f64| {
+            let mut fx = Fx::default();
+            fx.explosion(DVec3::X * away, DVec3::ZERO, 16.0);
+            fx.particles.len()
+        };
+        assert!(pieces(9_000.0) * 4 < pieces(300.0));
+        assert!(pieces(90_000.0) > 10, "still something to see");
     }
 
     #[test]

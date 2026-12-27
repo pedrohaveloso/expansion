@@ -18,9 +18,47 @@ use bevy::shader::ShaderRef;
 /// One sprite as the shader reads it: start and half width, end and half width, colour.
 type Record = [f32; 12];
 
-/// In place of the width at the end, for sprites that are not lines.
-const GLOW: f32 = -1.0;
-const SMOKE: f32 = -2.0;
+/// Sprites that are not lines. The shader knows how to draw each one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Spot {
+    Glow = 1,
+    /// Burning gas that cools into soot.
+    Fire = 2,
+    /// Cold gas in sunlight.
+    Gas = 3,
+    /// Thin sphere of gas racing outwards.
+    Shell = 4,
+    /// A point too bright to look at.
+    Flash = 5,
+}
+
+impl Spot {
+    /// Whether it covers what lies behind it, instead of only adding light.
+    pub fn hides(self) -> bool {
+        match self {
+            Self::Fire | Self::Gas => true,
+            Self::Glow | Self::Shell | Self::Flash => false,
+        }
+    }
+
+    /// Light left at an age from 0 to 1. What hides comes apart in the shader instead.
+    pub fn fade(self, age: f32) -> f32 {
+        match self {
+            Self::Fire | Self::Gas => 1.0,
+            Self::Glow | Self::Shell => (1.0 - age).powi(2),
+            Self::Flash => (1.0 - age).powi(3),
+        }
+    }
+
+    /// How much of its growth is behind it at an age from 0 to 1.
+    pub fn grown(self, age: f32) -> f32 {
+        match self {
+            // Pushed out hard at first, and then coasting.
+            Self::Fire | Self::Gas => 1.0 - (1.0 - age).powi(3),
+            Self::Glow | Self::Shell | Self::Flash => age,
+        }
+    }
+}
 
 /// Sprites of one kind for one frame.
 #[derive(Default)]
@@ -28,15 +66,14 @@ pub struct Sheet(Vec<Record>);
 
 impl Sheet {
     pub fn glow(&mut self, at: Vec3, size: f32, color: Vec3) {
-        self.spot(at, size, color.extend(1.0), GLOW);
+        self.spot(Spot::Glow, at, size, color.extend(1.0), 0.0, 0.0);
     }
 
-    pub fn smoke(&mut self, at: Vec3, size: f32, color: Vec4) {
-        self.spot(at, size, color, SMOKE);
-    }
-
-    fn spot(&mut self, at: Vec3, size: f32, color: Vec4, kind: f32) {
-        self.write(at.extend(size), Vec3::ZERO.extend(kind), color);
+    /// `age` goes from 0 to 1, and `seed` makes each one different.
+    pub fn spot(&mut self, kind: Spot, at: Vec3, size: f32, color: Vec4, age: f32, seed: f32) {
+        // In place of the width at the end, which is never negative.
+        let traits = Vec4::new(age, seed, 0.0, -f32::from(kind as u8));
+        self.write(at.extend(size), traits, color);
     }
 
     /// Streak between two points with its own half width at each end.
@@ -82,6 +119,9 @@ pub struct SpriteMaterial {
     atlas: Handle<Image>,
     #[storage(2, read_only)]
     records: Handle<ShaderBuffer>,
+    #[texture(3)]
+    #[sampler(4)]
+    noise: Handle<Image>,
     alpha_mode: AlphaMode,
 }
 
@@ -146,7 +186,7 @@ pub struct Batches {
 
 impl Batches {
     pub fn new(
-        atlas: &Handle<Image>,
+        [atlas, noise]: [&Handle<Image>; 2],
         smoke: usize,
         meshes: &mut Assets<Mesh>,
         materials: &mut Assets<SpriteMaterial>,
@@ -158,7 +198,7 @@ impl Batches {
         let large = meshes.add(blank_page(smoke));
         let mut batch = |kind: Kind| {
             let (alpha_mode, page, size, layer) = match kind {
-                Kind::Blend => (AlphaMode::Blend, &large, smoke, 0),
+                Kind::Blend => (AlphaMode::Premultiplied, &large, smoke, 0),
                 Kind::Add => (AlphaMode::Add, &page, PAGE, 0),
                 Kind::Beacon => (AlphaMode::Add, &page, PAGE, BEACON_LAYER),
             };
@@ -166,6 +206,7 @@ impl Batches {
             Batch {
                 material: materials.add(SpriteMaterial {
                     atlas: atlas.clone(),
+                    noise: noise.clone(),
                     records: records.clone(),
                     alpha_mode,
                 }),
@@ -267,15 +308,15 @@ mod tests {
         let mut sheet = Sheet::default();
         sheet.glow(Vec3::X, 2.0, Vec3::ONE);
         sheet.line([Vec3::Y, Vec3::Z], [0.5, 0.25], Vec3::splat(3.0));
-        sheet.smoke(Vec3::ZERO, 1.0, Vec4::splat(0.5));
+        sheet.spot(Spot::Fire, Vec3::ZERO, 1.0, Vec4::splat(0.5), 0.25, 0.75);
         assert_eq!(sheet.len(), 3);
         let buffer = sheet.into_buffer();
         assert_eq!(buffer.buffer_size(), 1024 * 48);
         let records = buffer.cast_slice::<Record>().expect("written");
         assert_eq!(records[0][0], 3.0);
-        assert_eq!(records[1][..8], [1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, GLOW]);
+        assert_eq!(records[1][..8], [1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, -1.0]);
         assert_eq!(records[2][..8], [0.0, 1.0, 0.0, 0.5, 0.0, 0.0, 1.0, 0.25]);
-        assert_eq!(records[3][7..], [SMOKE, 0.5, 0.5, 0.5, 0.5]);
+        assert_eq!(records[3][4..], [0.25, 0.75, 0.0, -2.0, 0.5, 0.5, 0.5, 0.5]);
     }
 
     #[test]

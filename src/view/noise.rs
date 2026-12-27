@@ -26,6 +26,24 @@ pub fn value(x: f32, y: f32, period: i32, seed: u32) -> f32 {
     top + (bottom - top) * sy
 }
 
+/// Repeating noise around zero, from -1 to 1, with no direction of its own: `value` shows
+/// its grid when it is folded.
+pub fn gradient(x: f32, y: f32, period: i32, seed: u32) -> f32 {
+    let (cell_x, cell_y) = (x.floor(), y.floor());
+    let (tx, ty) = (x - cell_x, y - cell_y);
+    let ease = |t: f32| t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+    let slope = |dx: i32, dy: i32| {
+        let px = (cell_x as i32 + dx).rem_euclid(period);
+        let py = (cell_y as i32 + dy).rem_euclid(period);
+        let (sin, cos) = (hash(px, py, seed) * std::f32::consts::TAU).sin_cos();
+        cos * (tx - dx as f32) + sin * (ty - dy as f32)
+    };
+    let (sx, sy) = (ease(tx), ease(ty));
+    let top = slope(0, 0) + (slope(1, 0) - slope(0, 0)) * sx;
+    let bottom = slope(0, 1) + (slope(1, 1) - slope(0, 1)) * sx;
+    (top + (bottom - top) * sy) * std::f32::consts::SQRT_2
+}
+
 /// Fractal sum of `octaves` layers over a unit square; tileable; averages around 0.5.
 pub fn fbm(u: f32, v: f32, base: i32, octaves: u32, seed: u32) -> f32 {
     let (mut sum, mut weight, mut total) = (0.0, 0.5, 0.0);

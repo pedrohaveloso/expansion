@@ -83,6 +83,8 @@ pub struct Palette {
     pub flag_materials: [Handle<StandardMaterial>; 3],
     /// Glow, smoke, streak and scorch, a quarter each.
     pub sprites: Handle<Image>,
+    /// What gives fire and gas their shape.
+    pub noise: Handle<Image>,
     pub sprites_add: Handle<StandardMaterial>,
     pub sprites_blend: Handle<StandardMaterial>,
     pub rock: Handle<StandardMaterial>,
@@ -186,6 +188,7 @@ pub fn load_palette(
         })
     });
     let atlas = images.add(drafts.sprites.take().unwrap_or_default());
+    let noise = images.add(drafts.noise.take().unwrap_or_default());
     let mut sprite = |alpha_mode| {
         materials.add(StandardMaterial {
             base_color_texture: Some(atlas.clone()),
@@ -225,6 +228,7 @@ pub fn load_palette(
         flags,
         flag_materials,
         sprites: atlas,
+        noise,
         sprites_add,
         sprites_blend,
         rock,
@@ -347,14 +351,16 @@ pub struct SpriteBatch {
 }
 
 impl SpriteBatch {
+    /// Keeps the edge of a tile from mixing with the next one.
+    const INSET: f32 = 0.004;
+
     /// `tile`: 0 glow, 1 smoke, 2 streak, 3 scorch.
     pub fn quad(&mut self, center: Vec3, side: Vec3, up: Vec3, color: Vec4, tile: u32) {
-        const INSET: f32 = 0.004;
         let first = self.positions.len() as u32;
         let corner = Vec2::new((tile % 2) as f32, (tile / 2) as f32) * 0.5;
         for (x, y) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
             self.positions.push(center + side * x + up * y);
-            let uv = Vec2::new(x, y) * (0.25 - INSET) + 0.25;
+            let uv = Vec2::new(x, y) * (0.25 - Self::INSET) + 0.25;
             self.uvs.push(corner + uv);
             self.colors.push(color);
         }
@@ -362,13 +368,23 @@ impl SpriteBatch {
             .extend([0, 1, 2, 0, 2, 3].map(|offset| first + offset));
     }
 
+    /// A triangle whose corners say where they are on a tile, from -1 to 1.
+    pub fn triangle(&mut self, corners: [(Vec3, Vec2); 3], color: Vec4, tile: u32) {
+        let corner = Vec2::new((tile % 2) as f32, (tile / 2) as f32) * 0.5;
+        for (position, place) in corners {
+            self.indices.push(self.positions.len() as u32);
+            self.positions.push(position);
+            self.uvs.push(corner + place * (0.25 - Self::INSET) + 0.25);
+            self.colors.push(color);
+        }
+    }
+
     /// Streak between two points with its own half width at each end.
     pub fn ribbon(&mut self, ends: [Vec3; 2], sides: [Vec3; 2], color: Vec4) {
-        const INSET: f32 = 0.004;
         let first = self.positions.len() as u32;
         for (end, across) in [(0, -1.0f32), (1, -1.0), (1, 1.0), (0, 1.0)] {
             self.positions.push(ends[end] + sides[end] * across);
-            let uv = Vec2::new(end as f32 * 2.0 - 1.0, across) * (0.25 - INSET) + 0.25;
+            let uv = Vec2::new(end as f32 * 2.0 - 1.0, across) * (0.25 - Self::INSET) + 0.25;
             self.uvs.push(Vec2::new(0.0, 0.5) + uv);
             self.colors.push(color);
         }

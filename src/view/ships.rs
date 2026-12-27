@@ -11,6 +11,7 @@ use crate::sim::arms::{Cannon, Method, Missile, Rail, Special};
 use crate::sim::ordnance::within_arc;
 use crate::sim::spec::{Faction, ModuleKind, Mount, ShipClass, ShipSpec, spec};
 use bevy::asset::RenderAssetUsages;
+use bevy::camera::visibility::NoFrustumCulling;
 use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
@@ -85,7 +86,6 @@ pub struct Shipyard {
     missiles: Vec<Parts>,
     plume: Handle<Mesh>,
     flag: Handle<Mesh>,
-    scar: Handle<Mesh>,
 }
 
 impl Shipyard {
@@ -231,9 +231,21 @@ impl Details {
     }
 }
 
-/// Damage marks per ship, oldest first.
+/// Burn marks per ship.
 #[derive(Resource, Default)]
-pub struct Scars(HashMap<ShipId, Vec<Entity>>);
+pub struct Scars(HashMap<ShipId, Soot>);
+
+/// Triangles on the hull, with the place of each corner on the mark, from -1 to 1.
+type Patch = Vec<[(Vec3, Vec2); 3]>;
+
+/// The marks on one hull. They follow its shape, and all of them are a single mesh.
+#[derive(Default)]
+struct Soot {
+    /// Oldest first, each with its radius.
+    patches: Vec<(f32, Patch)>,
+    mesh: Option<Handle<Mesh>>,
+    stale: bool,
+}
 
 pub struct ShipsPlugin;
 
@@ -263,6 +275,7 @@ impl Plugin for ShipsPlugin {
                         update_plumes,
                         sync_torpedoes,
                         mourn,
+                        paint_soot,
                     ),
                 )
                     .chain()
@@ -356,9 +369,6 @@ fn build_shipyard(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, setu
         .map(arsenal::missile)
         .collect();
     let missiles = stock(&models);
-    let mut scar = SpriteBatch::default();
-    let soot = Vec4::new(0.012, 0.011, 0.01, 0.94);
-    scar.quad(Vec3::ZERO, Vec3::X, Vec3::Y, soot, 3);
     commands.insert_resource(Shipyard {
         models: HashMap::default(),
         classes: HashMap::default(),
@@ -368,7 +378,6 @@ fn build_shipyard(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, setu
         missiles,
         plume: meshes.add(plume_mesh()),
         flag: meshes.add(Rectangle::new(1.0, 1.0)),
-        scar: meshes.add(scar.into_mesh(RenderAssetUsages::RENDER_WORLD)),
     });
 
     let mut slipway = Slipway::open();
@@ -1120,36 +1129,138 @@ fn mourn(
     }
 }
 
-/// Burns a mark into the hull where a shot landed, in ship space.
-pub fn add_scar(
-    commands: &mut Commands,
-    yard: &Shipyard,
-    palette: &Palette,
-    scars: &mut Scars,
-    ship: (ShipId, Entity),
-    point: Vec3,
-    normal: Vec3,
-    radius: f32,
+impl Soot {
+    /// Forgets the oldest of the smallest marks: a burst from a cannon leaves hundreds, and
+    /// must not wipe out what a warhead did.
+    fn trim(&mut self) {
+        if self.patches.len() <= MAX_SCARS {
+            return;
+        }
+        let sizes = self.patches.iter().map(|(radius, _)| *radius).enumerate();
+        if let Some((least, _)) = sizes.min_by(|a, b| a.1.total_cmp(&b.1)) {
+            self.patches.remove(least);
+        }
+    }
+}
+
+impl Scars {
+    /// Burns a mark into the hull where a shot landed, in ship space.
+    pub fn burn(&mut self, surface: &Bvh, ship: ShipId, point: Vec3, normal: Vec3, radius: f32) {
+        let patch = patch(surface, point, normal, radius);
+        if patch.is_empty() {
+            return;
+        }
+        let soot = self.0.entry(ship).or_default();
+        soot.patches.push((radius, patch));
+        soot.trim();
+        soot.stale = true;
+    }
+}
+
+/// The part of a surface under a square stamp, with the place of each corner on the stamp,
+/// from -1 to 1. Whatever the stamp does not touch is left out, so nothing sticks out of it.
+fn patch(surface: &Bvh, point: Vec3, normal: Vec3, radius: f32) -> Patch {
+    /// Faces that look further away than this are around a corner.
+    const FACING: f32 = 0.2;
+    /// Off the plate, so that it does not flicker.
+    const LIFT: f32 = 0.04;
+    let normal = normal.normalize_or(Vec3::Y);
+    let turn = Quat::from_axis_angle(normal, point.x * 12.7 + point.z * 5.1);
+    let side = turn * normal.any_orthonormal_vector();
+    let up = normal.cross(side);
+    let mut pieces = Vec::new();
+    // The corners of a square are further than its sides.
+    for corners in surface.around(point, radius * 1.42) {
+        let [a, b, c] = corners;
+        let Some(face) = (b - a).cross(c - a).try_normalize() else {
+            continue;
+        };
+        if face.dot(normal) < FACING {
+            continue;
+        }
+        // Across the stamp, along it, and how deep.
+        let mut shape: Vec<Vec3> = corners
+            .iter()
+            .map(|corner| {
+                let from = (corner - point) / radius;
+                Vec3::new(from.dot(side), from.dot(up), from.dot(normal))
+            })
+            .collect();
+        for (axis, limit) in [(Vec3::X, 1.0), (Vec3::Y, 1.0), (Vec3::Z, 0.8)] {
+            shape = trimmed(&shape, axis, limit);
+            shape = trimmed(&shape, -axis, limit);
+        }
+        let corner = |at: Vec3| {
+            let place = point + (side * at.x + up * at.y + normal * at.z) * radius;
+            (place + face * LIFT, at.truncate())
+        };
+        for index in 2..shape.len() {
+            pieces.push([shape[0], shape[index - 1], shape[index]].map(corner));
+        }
+    }
+    pieces
+}
+
+/// The part of a flat shape that goes no further than `limit` along an axis.
+fn trimmed(shape: &[Vec3], axis: Vec3, limit: f32) -> Vec<Vec3> {
+    let mut kept = Vec::with_capacity(shape.len() + 1);
+    for (index, &here) in shape.iter().enumerate() {
+        let next = shape[(index + 1) % shape.len()];
+        let (from, to) = (here.dot(axis) - limit, next.dot(axis) - limit);
+        if from <= 0.0 {
+            kept.push(here);
+        }
+        if (from < 0.0) != (to < 0.0) {
+            kept.push(here.lerp(next, from / (from - to)));
+        }
+    }
+    kept
+}
+
+/// Puts new marks on the hulls. Shots come many at a time, so each hull waits a moment and
+/// takes all of them at once.
+fn paint_soot(
+    mut commands: Commands,
+    time: Res<Time>,
+    palette: Res<Palette>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut scars: ResMut<Scars>,
+    mut wait: Local<f32>,
+    views: Query<(Entity, &ShipView)>,
 ) {
-    let spin = Quat::from_axis_angle(Vec3::Z, point.x * 12.7 + point.z * 5.1);
-    let turn = Quat::from_rotation_arc(Vec3::Z, normal) * spin;
-    let scar = commands
-        .spawn((
-            Mesh3d(yard.scar.clone()),
+    const PERIOD: f32 = 0.12;
+    *wait += time.delta_secs();
+    if *wait < PERIOD {
+        return;
+    }
+    *wait = 0.0;
+    for (entity, view) in &views {
+        let Some(soot) = scars.0.get_mut(&view.0).filter(|soot| soot.stale) else {
+            continue;
+        };
+        soot.stale = false;
+        let mut batch = SpriteBatch::default();
+        let black = Vec4::new(0.012, 0.011, 0.01, 0.94);
+        for piece in soot.patches.iter().flat_map(|(_, patch)| patch) {
+            batch.triangle(*piece, black, 3);
+        }
+        let mesh = batch.into_mesh(RenderAssetUsages::RENDER_WORLD);
+        if let Some(handle) = &soot.mesh {
+            // Fails only for a handle that is gone, and this one is ours.
+            let _ = meshes.insert(handle, mesh);
+            continue;
+        }
+        let handle = meshes.add(mesh);
+        soot.mesh = Some(handle.clone());
+        commands.spawn((
+            Mesh3d(handle),
             MeshMaterial3d(palette.sprites_blend.clone()),
-            Transform::from_translation(point + normal * 0.05)
-                .with_rotation(turn)
-                .with_scale(Vec3::splat(radius)),
             NotShadowCaster,
             NotShadowReceiver,
-            Whole(ship.0),
-            ChildOf(ship.1),
-        ))
-        .id();
-    let marks = scars.0.entry(ship.0).or_default();
-    marks.push(scar);
-    if marks.len() > MAX_SCARS {
-        commands.entity(marks.remove(0)).despawn();
+            NoFrustumCulling,
+            Whole(view.0),
+            ChildOf(entity),
+        ));
     }
 }
 
@@ -1175,6 +1286,50 @@ mod tests {
                 Near, Near, Middle, Middle, Middle, Near, Far, Far, Middle, Near
             ]
         );
+    }
+
+    #[test]
+    fn a_burn_mark_never_leaves_the_hull() {
+        for class in [ShipClass::Dover, ShipClass::Akna, ShipClass::Titan] {
+            let surface = hulls::assemble(class).surface;
+            let length = spec(class).length as f32;
+            let mut marks = 0;
+            for step in 0..60 {
+                let angle = step as f32 * 0.9;
+                let away = Vec3::new(angle.cos(), angle.sin(), 0.0) * length;
+                let along = Vec3::Z * length * (step as f32 / 60.0 - 0.5) * 0.9;
+                let Some((distance, normal)) =
+                    surface.cast(away + along, -away / length, length * 2.0)
+                else {
+                    continue;
+                };
+                let point = away + along - away / length * distance;
+                for radius in [0.4, 9.0] {
+                    let patch = patch(&surface, point, normal, radius);
+                    marks += usize::from(!patch.is_empty());
+                    for (corner, place) in patch.iter().flatten() {
+                        assert!(place.abs().max_element() < 1.001);
+                        let close = surface.around(*corner, 0.06);
+                        assert!(!close.is_empty(), "{class:?}: {corner} is off the hull");
+                    }
+                }
+            }
+            assert!(marks > 60, "{class:?}: {marks} marks");
+        }
+    }
+
+    #[test]
+    fn small_marks_never_wipe_out_a_large_one() {
+        let mut soot = Soot::default();
+        for (count, radius) in [(1, 5.5), (MAX_SCARS * 3, 0.42), (2, 2.4)] {
+            for _ in 0..count {
+                soot.patches.push((radius, Patch::new()));
+                soot.trim();
+            }
+        }
+        let large = soot.patches.iter().filter(|(radius, _)| *radius > 1.0);
+        assert_eq!(large.count(), 3);
+        assert_eq!(soot.patches.len(), MAX_SCARS);
     }
 
     #[test]
