@@ -448,18 +448,20 @@ Cada pessoa a mais do nosso lado soma 4 pontos, cada defensor tira 4, e uma trip
 
 ## Balanceamento
 
-Medido em 2026-12-26, sempre com o piloto automático dos dois lados.
+Medido em 2026-12-27, sempre com o piloto automático dos dois lados.
 
 Mísseis que passam de uma salva de 8, com a nave parada, em média das três nações:
 
 | Linha | I | II | III | IV | V | VI | VII | VIII |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Escolta | 4,4 | 1,0 | 0,1 | 0,9 | 0 | 0 | 0 | 0 |
-| Mísseis | 5,6 | 4,7 | 3,5 | 3,9 | 0 | 0,9 | 0,2 | 0 |
-| Linha | 3,8 | 3,3 | 2,0 | 1,5 | 1,8 | 1,4 | 0,3 | 0,8 |
+| Mísseis | 5,6 | 4,7 | 3,5 | 4,0 | 0 | 0,9 | 0,2 | 0 |
+| Linha | 3,8 | 3,3 | 2,3 | 1,6 | 1,8 | 1,4 | 0,4 | 0,8 |
 | Artilharia | 4,7 | 4,0 | 3,2 | 4,8 | 2,4 | 2,4 | 1,0 | 0,2 |
-| Assalto | 5,6 | 4,4 | 4,1 | 1,4 | 2,1 | 1,0 | 2,8 | 1,3 |
+| Assalto | 5,6 | 4,7 | 4,1 | 1,5 | 2,1 | 1,0 | 2,8 | 1,3 |
 | Porta-naves | | | | | | | 0 | 0 |
+| Guerra eletrônica | | | | | 0 | | | |
+| Apoio | | | | 0,1 | | | | |
 
 O assalto deixa passar mais mísseis porque sai do estaleiro com a fita de tungstênio, feita contra naves.
 
@@ -467,23 +469,25 @@ Duelos vencidos contra todas as outras naves do mesmo posto, a 14 km:
 
 | Linha | Coalizão | Diretório | Frente | Todas |
 | --- | --- | --- | --- | --- |
-| Escolta | 49% | 53% | 53% | 52% |
-| Mísseis | 39% | 49% | 43% | 43% |
-| Linha | 49% | 43% | 52% | 48% |
-| Artilharia | 47% | 40% | 48% | 45% |
-| Assalto | 63% | 74% | 60% | 66% |
-| Porta-naves | 34% | 36% | 40% | 37% |
-| Todas | 49% | 51% | 51% | |
+| Escolta | 52% | 58% | 54% | 55% |
+| Mísseis | 37% | 54% | 40% | 44% |
+| Linha | 49% | 47% | 53% | 49% |
+| Artilharia | 48% | 47% | 51% | 49% |
+| Assalto | 61% | 73% | 58% | 64% |
+| Porta-naves | 26% | 37% | 33% | 32% |
+| Guerra eletrônica | 31% | 43% | 27% | 34% |
+| Apoio | 13% | 44% | 15% | 24% |
+| Todas | 47% | 54% | 49% | |
 
-Um duelo dura em média 98 s, e 0,38 nave explode em cada um. Das 126 classes, 107 vencem entre 30% e 70%. Anat (82%), Ozza (82%) e Maat (81%) são as que mais passam dessa faixa, e Freyja (16%) é a que fica mais abaixo. Artilharia, mísseis pesados e porta-naves dependem de distância e de escolta, que o duelo não dá a eles.
+Um duelo dura em média 96 s, e 0,38 nave explode em cada um. Das 132 classes, 106 vencem entre 30% e 70%. Maat e Anat (84%) e Panamá (83%) são as que mais passam dessa faixa, e Hudson (13%), Coral e Suttung (15%) ficam mais abaixo. Artilharia, mísseis pesados, porta-naves e as naves que acompanham a esquadra dependem de distância e de companhia, que o duelo não dá a eles. O Diretório ganhou três pontos desde a 0.4.0.
 
 `docs/balance` tem o relatório completo de cada versão. Para medir de novo, depois de mudar um número:
 
 ```bash
-./scripts/balance.sh 0.4.0      # grava docs/balance/0.4.0.txt
-git diff --no-index docs/balance/0.3.1.txt docs/balance/0.4.0.txt
+./scripts/balance.sh 0.5.0      # grava docs/balance/0.5.0.txt
+git diff --no-index docs/balance/0.4.0.txt docs/balance/0.5.0.txt
 ```
 
 As sementes são fixas, então o mesmo código dá sempre o mesmo arquivo, e qualquer diferença vem do que mudou. Uma piora não impede a publicação, mas precisa ser intencional: se o motivo não for óbvio, registre-o em `docs/decisions.md`. Para rodar um só relatório, use o nome dele, como em `cargo test --release --lib leakage_report -- --ignored --nocapture`.
 
-Nas operações, o piloto automático vence entre 0% e 100% das vezes, conforme a nave: "Comboio de gelo" e "Pedra sobre pedra" são as mais fáceis, "Rota de fuga" e "Três bandeiras", as mais difíceis. Ele não terminou nenhuma de 30 campanhas, chegando em geral aos setores 2 e 3. Uma pessoa deve ir melhor, porque ele não planeja a rota nem as compras e foge do bloqueio quando perde as armas.
+Nas operações, o piloto automático vence entre 0% e 100% das vezes, conforme a nave: "Quatro braços" e "Comboio de gelo" são as mais fáceis. "Uma só ogiva" (1 vitória em 40) e "Barril de pólvora" (2 em 40) são as mais difíceis para ele. Ele não terminou nenhuma de 30 campanhas, chegando em geral aos setores 2 e 3. Uma pessoa deve ir melhor, porque ele não planeja a rota nem as compras e foge do bloqueio quando perde as armas.
