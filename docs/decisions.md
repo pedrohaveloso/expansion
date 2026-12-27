@@ -152,7 +152,7 @@ Quem conseguisse trocar os arquivos publicados poderia rodar qualquer coisa no c
 
 ## 2026-12-25: dois repositórios públicos
 
-O código fica em `expansion` e o jogo compilado em `expansion-releases`, para que baixar o jogo não dependa de clonar nada e o histórico do código não carregue arquivos grandes. Um repositório privado exigiria uma senha dentro do executável.
+O código fica em `expansion` e o jogo compilado em `expansion-releases`, para que a página de download mostre só o jogo e o código possa mudar de lugar ou de visibilidade sem afetar as atualizações. O das versões precisa ser público, porque um privado exigiria uma senha dentro do executável. O endereço dele está gravado nos jogos instalados: para trocá-lo, é preciso publicar antes, no endereço antigo, uma versão que aponte para o novo.
 
 ## 2026-12-25: árvores de tecnologia com 40 naves por nação
 
