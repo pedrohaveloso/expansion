@@ -629,7 +629,7 @@ fn invitation(number: u32, plan: &Plan, battle: &Battle, ship: ShipId) -> Start 
             .map(Newcomer::of)
             .collect(),
         wave: battle.director.wave,
-        now: battle.report(0, 1),
+        now: battle.report(None),
     }
 }
 
@@ -876,16 +876,18 @@ fn broadcast(mut online: ResMut<Online>, game: Res<Game>) {
     };
     let news = table.news(&game.battle, &game.events);
     if !news.is_empty() {
-        everybody(&ToGuest::Dispatch {
-            battle: table.battle,
-            tick: game.battle.ticks,
-            news,
-        });
-    }
-    if let Some(report) = table.report(&game.battle) {
-        for (peer, bulletin) in table.bulletins(&report) {
-            say(&room.link, peer, Lane::Swift, &bulletin);
+        for seat in &table.seats {
+            let Some(peer) = seat.peer else { continue };
+            let dispatch = ToGuest::Dispatch {
+                battle: table.battle,
+                tick: game.battle.ticks,
+                news: news.iter().map(|news| news.told_to(seat.ship)).collect(),
+            };
+            say(&room.link, peer, Lane::Steady, &dispatch);
         }
+    }
+    for (peer, bulletin) in table.bulletins(&game.battle) {
+        say(&room.link, peer, Lane::Swift, &bulletin);
     }
     if let Some(verdict) = game.verdict
         && !room.verdict_sent

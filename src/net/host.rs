@@ -3,14 +3,12 @@
 use super::link::PeerId;
 use super::wire::{Bulletin, Input};
 use crate::sim::ai::{Order, Pilot};
-use crate::sim::replica::{Console, Newcomer, News, Report};
+use crate::sim::replica::{Audience, Console, Newcomer, News};
 use crate::sim::{Battle, Event, ShipId};
 use std::collections::VecDeque;
 
 /// Steps between reports: twenty each second.
 const REPORT_EVERY: u64 = 3;
-/// Reports it takes to cover the condition of every ship.
-const CONDITION_TURNS: u64 = 5;
 /// Steps without a word after which a ship stops obeying the last order.
 const SILENCE: u64 = 45;
 /// Orders waiting for their step; more than this means a broken or hostile guest.
@@ -91,7 +89,7 @@ impl Host {
         seat.silent = 0;
         // Packets may overtake each other.
         let at = seat.queue.partition_point(|(tick, _)| *tick <= input.tick);
-        seat.queue.insert(at, (input.tick, input.console));
+        seat.queue.insert(at, (input.tick, input.console.clone()));
         if seat.queue.len() > LONGEST_QUEUE {
             seat.queue.pop_front();
         }
@@ -153,9 +151,9 @@ impl Host {
             }
             seat.silent += 1;
             if current.is_some() {
-                seat.last = current;
+                seat.last.clone_from(&current);
             } else if seat.silent == SILENCE {
-                current = seat.last.map(Console::idle);
+                current = seat.last.clone().map(Console::idle);
             }
             if let Some(console) = current {
                 battle.ships[seat.ship.0].controls = console.controls(ships);
@@ -192,26 +190,27 @@ impl Host {
         news
     }
 
-    /// The next report, when it is time for one.
-    pub fn report(&mut self, battle: &Battle) -> Option<Report> {
+    /// A report for each guest, when it is time for one, with how early their controls are
+    /// arriving.
+    pub fn bulletins(&mut self, battle: &Battle) -> Vec<(PeerId, Bulletin)> {
         if battle.ticks < self.reported + REPORT_EVERY {
-            return None;
+            return Vec::new();
         }
         self.reported = battle.ticks;
         self.turn += 1;
-        Some(battle.report(self.turn, CONDITION_TURNS))
-    }
-
-    /// Addresses a report to each guest, with how early their controls are arriving.
-    pub fn bulletins(&mut self, report: &Report) -> Vec<(PeerId, Bulletin)> {
-        let battle = self.battle;
+        let (number, turn) = (self.battle, self.turn);
         self.seats
             .iter_mut()
             .filter_map(|seat| {
+                let margin = seat.margin.take().unwrap_or(i32::MIN);
+                let audience = Audience {
+                    own: seat.ship,
+                    turn,
+                };
                 let bulletin = Bulletin {
-                    battle,
-                    margin: seat.margin.take().unwrap_or(i32::MIN),
-                    report: report.clone(),
+                    battle: number,
+                    margin,
+                    report: battle.report(Some(audience)),
                 };
                 Some((seat.peer?, bulletin))
             })

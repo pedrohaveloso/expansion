@@ -1,6 +1,7 @@
 //! What happens after something hits a hull: armour, over-penetration, spall and casualties.
 
 use super::math::{Box3, Rng};
+use super::packing::short;
 use super::ship::{BREACH_SECONDS, Core, Health, ModuleState, Ship};
 use super::spec::ModuleKind;
 use super::{Event, Loss};
@@ -71,11 +72,16 @@ pub enum Outcome {
 pub struct Impact {
     pub weapon: Weapon,
     pub outcome: Outcome,
+    #[serde(with = "short")]
     pub entry: DVec3,
+    #[serde(with = "short")]
     pub normal: DVec3,
+    #[serde(with = "short")]
     pub dir: DVec3,
     pub exit: Option<DVec3>,
+    #[serde(with = "short")]
     pub path_end: DVec3,
+    /// Splinters, from where to where. Only the ships involved are told about them.
     pub spall: Vec<(DVec3, DVec3)>,
     /// Modules touched and the state they were left in.
     pub modules: Vec<(usize, ModuleState)>,

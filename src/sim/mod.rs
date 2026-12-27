@@ -9,6 +9,7 @@ pub mod math;
 pub mod mission;
 pub mod navigation;
 pub mod ordnance;
+mod packing;
 pub mod passages;
 mod repair;
 pub mod replica;
@@ -77,10 +78,12 @@ pub enum Event {
     },
     TorpedoKilled {
         pos: DVec3,
+        #[serde(with = "packing::short")]
         vel: DVec3,
     },
     Detonation {
         pos: DVec3,
+        #[serde(with = "packing::short")]
         vel: DVec3,
     },
     DecoyDropped {

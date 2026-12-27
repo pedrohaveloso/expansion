@@ -111,7 +111,7 @@ mod tests {
     use crate::sim::mission::{Fate, Tally};
     use crate::sim::ordnance::{Seek, Torpedo};
     use crate::sim::replica::{MAX_ROSTER, Newcomer};
-    use crate::sim::spec::ShipClass;
+    use crate::sim::spec::{Faction, ShipClass};
     use bevy::math::DVec3;
     use std::collections::VecDeque;
 
@@ -177,13 +177,11 @@ mod tests {
                     let packet = Packet::News(self.original.ticks, news);
                     self.down.push_back((arrival, packet));
                 }
-                if let Some(report) = self.host.report(&self.original) {
-                    for (_, bulletin) in self.host.bulletins(&report) {
-                        let lost = self.drop_every > 0 && self.now % self.drop_every < 3;
-                        if !lost {
-                            let bytes = encode(&bulletin).expect("bulletin");
-                            self.down.push_back((arrival, Packet::Report(bytes)));
-                        }
+                for (_, bulletin) in self.host.bulletins(&self.original) {
+                    let lost = self.drop_every > 0 && self.now % self.drop_every < 3;
+                    if !lost {
+                        let bytes = encode(&bulletin).expect("bulletin");
+                        self.down.push_back((arrival, Packet::Report(bytes)));
                     }
                 }
                 while self.down.front().is_some_and(|(at, _)| *at <= self.now) {
@@ -252,6 +250,144 @@ mod tests {
         }
         assert!(worst[1] < 6.0, "own ship {:.2} m off", worst[1]);
         assert!(worst[0] < 12.0, "enemy {:.2} m off", worst[0]);
+    }
+
+    #[test]
+    fn a_whole_fleet_stays_close_too() {
+        let fleet = |faction: Faction| -> Vec<ShipClass> {
+            let tree = ShipClass::tree(faction);
+            (0..32)
+                .map(|index| tree[index % 5][5 + index % 3])
+                .collect()
+        };
+        let sides = [fleet(Faction::Earth), fleet(Faction::Saturn)];
+        let mut table = Table::new([&sides[0], &sides[1]], 3, 40);
+        table.run(14.0, burn_sideways);
+        let (mut gaps, mut strangers, mut seen) = (Vec::new(), 0, 0);
+        for _ in 0..40 {
+            table.run(0.2, burn_sideways);
+            for (index, ship) in table.original.ships.iter().enumerate() {
+                if !ship.destroyed && ship.is_present() {
+                    gaps.push(table.gap(index));
+                }
+            }
+            let flying = &table.original.torpedoes;
+            seen += flying.len();
+            let known = |id: u64| table.copy.torpedoes.iter().any(|other| other.id == id);
+            strangers += flying.iter().filter(|torpedo| !known(torpedo.id)).count();
+        }
+        gaps.sort_by(f64::total_cmp);
+        let at = |share: f64| gaps[(gaps.len() as f64 * share) as usize];
+        assert!(at(0.5) < 1.0, "half of them {:.2} m off", at(0.5));
+        assert!(at(0.99) < 12.0, "some of them {:.2} m off", at(0.99));
+        // Those launched within the last tenth of a second are still on their way here.
+        assert!(seen > 500 && strangers * 12 < seen, "{strangers} of {seen}");
+    }
+
+    /// The whole way between two computers, except for the distance: the largest battle, in
+    /// real time, over a real connection.
+    #[test]
+    fn sixty_four_ships_fit_through_a_real_connection() {
+        use super::super::link::{HOST, Lane, Link, Notice, Reach};
+        use std::time::{Duration, Instant};
+        const SECONDS: u64 = 4;
+        let messages = |link: &Link| -> Vec<(u32, Vec<u8>)> {
+            let notices = link.notices().into_iter();
+            notices
+                .filter_map(|notice| match notice {
+                    Notice::Message(from, _, bytes) => Some((from, bytes)),
+                    _ => None,
+                })
+                .collect()
+        };
+        let started = Instant::now();
+        let wait = |link: &Link, found: &dyn Fn(Notice) -> Option<String>| loop {
+            assert!(started.elapsed() < Duration::from_secs(20), "nobody came");
+            if let Some(answer) = link.notices().into_iter().find_map(found) {
+                break answer;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        let room = Link::host(1, Reach::Local);
+        let code = wait(&room, &|notice| match notice {
+            Notice::Open { code } => Some(code),
+            _ => None,
+        });
+        let line = Link::join(&code, Reach::Local);
+        wait(&line, &|notice| match notice {
+            Notice::Joined(_) => Some(String::new()),
+            _ => None,
+        });
+        line.send(HOST, Lane::Steady, vec![0]);
+        let peer = wait(&room, &|notice| match notice {
+            Notice::Message(from, ..) => Some(from.to_string()),
+            _ => None,
+        });
+        let peer: u32 = peer.parse().expect("number");
+
+        let fleet = |faction: Faction| -> Vec<ShipClass> {
+            let tree = ShipClass::tree(faction);
+            (0..32).map(|index| tree[index % 5][6]).collect()
+        };
+        let sides = [fleet(Faction::Earth), fleet(Faction::Venus)];
+        let build = || Battle::skirmish(5, &[&sides[0], &sides[1]], 9_000.0, 0.7);
+        let (mut original, mut copy) = (build(), build());
+        // Straight to where everything is firing.
+        for _ in 0..18 * 60 {
+            original.step();
+        }
+        original.events.clear();
+        let ship = ShipId(32);
+        let mut host = Host::new(1, &mut original, &[(peer, ship)]);
+        let mut guest = Guest::new(1, ship, &mut copy);
+        let first = Bulletin {
+            battle: 1,
+            margin: i32::MIN,
+            report: original.report(None),
+        };
+        guest.receive(&first, &mut copy, 0.0);
+        let (mut sent, mut heard) = (0, 0);
+        let clock = Instant::now();
+        for step in 0..SECONDS * 60 {
+            for (from, bytes) in messages(&room) {
+                host.receive(from, &decode(&bytes).expect("input"), &original);
+            }
+            host.before_step(&mut original);
+            original.step();
+            original.events.clear();
+            for (to, bulletin) in host.bulletins(&original) {
+                sent += 1;
+                let bytes = encode(&bulletin).expect("bulletin");
+                room.send(to, Lane::Swift, bytes);
+            }
+            for (_, bytes) in messages(&line) {
+                heard += 1;
+                guest.receive(&decode(&bytes).expect("bulletin"), &mut copy, 0.0);
+            }
+            copy.step();
+            let input = guest.after_step(&copy);
+            line.send(HOST, Lane::Swift, encode(&input).expect("input"));
+            let due = Duration::from_secs_f64((step + 1) as f64 * DT);
+            std::thread::sleep(due.saturating_sub(clock.elapsed()));
+        }
+        assert!(sent >= SECONDS * 20 - 1, "{sent} sent");
+        // Other tests may be keeping every core busy.
+        assert!(heard * 10 >= sent * 8, "{heard} of {sent} arrived");
+        let ahead = (copy.ticks as f64 - original.ticks as f64) * DT;
+        let mut gaps: Vec<f64> = original
+            .ships
+            .iter()
+            .zip(&copy.ships)
+            .filter(|(there, _)| !there.destroyed)
+            .map(|(there, here)| (there.pos + there.vel * ahead).distance(here.pos))
+            .collect();
+        gaps.sort_by(f64::total_cmp);
+        assert!(gaps.len() > 40);
+        assert!(
+            gaps[gaps.len() / 2] < 2.0,
+            "{:.1} m off",
+            gaps[gaps.len() / 2]
+        );
     }
 
     #[test]
@@ -385,7 +521,7 @@ mod tests {
         let bulletin = Bulletin {
             battle: 1,
             margin: i32::MIN,
-            report: original.report(0, 1),
+            report: original.report(None),
         };
         let bytes = encode(&bulletin).expect("bulletin");
         guest.receive(&decode(&bytes).expect("bulletin"), copy, 0.05);
@@ -524,5 +660,79 @@ mod tests {
         Guest::hear(&mut copy, vec![News::Joined(newcomer); MAX_ROSTER], 0);
         assert_eq!(copy.ships.len(), MAX_ROSTER);
         assert_eq!(copy.tallies.len(), MAX_ROSTER);
+    }
+
+    /// What a guest downloads in large battles, and what following one costs:
+    /// `cargo test --lib traffic_report -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "prints a report"]
+    #[expect(clippy::print_stdout, reason = "the report is the point")]
+    fn traffic_report() {
+        use std::time::Instant;
+        /// Seconds of battle, long enough for the worst of it.
+        const LENGTH: usize = 45;
+        let fight = |side: usize| {
+            let fleet = |faction: Faction| -> Vec<ShipClass> {
+                let tree = ShipClass::tree(faction);
+                (0..side)
+                    .map(|index| tree[index % 5][7 - index / 5 % 2])
+                    .collect()
+            };
+            let sides = [fleet(Faction::Earth), fleet(Faction::Venus)];
+            let mut original = Battle::skirmish(3, &[&sides[0], &sides[1]], 8_000.0, 0.5);
+            let mut copy = Battle::skirmish(3, &[&sides[0], &sides[1]], 8_000.0, 0.5);
+            let ship = ShipId(side);
+            let mut host = Host::new(1, &mut original, &[(PEER, ship)]);
+            let mut guest = Guest::new(1, ship, &mut copy);
+            let (mut news, mut reports) = ([0usize; LENGTH], [0usize; LENGTH]);
+            let (mut largest, mut missiles) = (0, 0);
+            let (mut correct, mut follow) = (Vec::new(), Vec::new());
+            for step in 0..LENGTH * 60 {
+                original.step();
+                let events = std::mem::take(&mut original.events);
+                let mut told = host.news(&original, &events);
+                for news in &mut told {
+                    *news = news.told_to(ship);
+                }
+                missiles = missiles.max(original.torpedoes.len());
+                if !told.is_empty() {
+                    news[step / 60] += encode(&told).expect("news").len();
+                    Guest::hear(&mut copy, told, original.ticks);
+                }
+                for (_, bulletin) in host.bulletins(&original) {
+                    let size = encode(&bulletin).expect("bulletin").len();
+                    reports[step / 60] += size;
+                    largest = largest.max(size);
+                    let start = Instant::now();
+                    guest.receive(&bulletin, &mut copy, 0.1);
+                    correct.push(start.elapsed().as_secs_f64() * 1e3);
+                }
+                let start = Instant::now();
+                copy.step();
+                copy.events.clear();
+                follow.push(start.elapsed().as_secs_f64() * 1e3);
+            }
+            let rate = |bytes: &[usize]| {
+                let peak = bytes.iter().max().copied().unwrap_or(0);
+                let mean = bytes.iter().sum::<usize>() / bytes.len();
+                format!("{} KB/s, peak {}", mean / 1000, peak / 1000)
+            };
+            let middle = |times: &mut Vec<f64>| {
+                times.sort_by(f64::total_cmp);
+                let at = |share: f64| times[(times.len() as f64 * share) as usize];
+                format!("{:.1} ms, worst 1% {:.1}", at(0.5), at(0.99))
+            };
+            println!(
+                "{side} x {side}: reports {} (largest {largest} bytes), news {}, \
+                 {missiles} missiles; correcting {}, following {}",
+                rate(&reports),
+                rate(&news),
+                middle(&mut correct),
+                middle(&mut follow),
+            );
+        };
+        for side in [8, 16, 32] {
+            fight(side);
+        }
     }
 }

@@ -36,7 +36,7 @@ pub enum ToHost {
 }
 
 /// The controls of a guest at one step. Sent once and never repeated: a newer one follows.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Input {
     pub battle: u32,
     pub tick: u64,
