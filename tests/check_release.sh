@@ -54,6 +54,8 @@ echo 'pub const PROTOCOL: u32 = 3;' >src/net/wire.rs
 save protocol
 expect 0 '' 0.2.0
 expect 1 'balance.sh 0.3.0' 0.3.0
+expect 0 '' 0.3.0 --skip-balance
+expect 1 'Uso:' 0.3.0 --skip-balanse
 
 # Saves of a new version may come, those already published may not change nor go.
 mkdir tests/saves/0.2.0

@@ -210,7 +210,7 @@ Os modelos das naves são feitos sob demanda em metade dos núcleos (`Slipway`),
 - `CHANGELOG.md` não tem nada em "Não publicado";
 - a simulação, a rede, a campanha, a carreira ou `view/game.rs` mudaram e `PROTOCOL` não. Se as duas versões ainda jogam juntas, `--same-protocol` confirma isso;
 - algum arquivo de uma versão antiga em `tests/saves` mudou;
-- a simulação ou a campanha mudaram e falta o relatório da versão em `docs/balance`.
+- a simulação ou a campanha mudaram e falta o relatório da versão em `docs/balance`. `--skip-balance` publica sem ele.
 
 Depois rodam formatação, Clippy, `cargo deny` e testes, e só então algum arquivo é alterado. O texto do `CHANGELOG.md` vira a nota da versão.
 

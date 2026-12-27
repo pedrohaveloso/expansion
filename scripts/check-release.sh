@@ -1,19 +1,29 @@
 #!/usr/bin/env bash
 # Checks what is easy to forget before publishing, against the last published version.
 # Changes nothing, so it can run at any time.
-# Usage: ./scripts/check-release.sh 0.4.0 [--same-protocol]
+# Usage: ./scripts/check-release.sh 0.4.0 [--same-protocol] [--skip-balance]
 #   --same-protocol   the changes were reviewed and both versions still play together
+#   --skip-balance    this version goes out without a balance report
 set -euo pipefail
 
 scripts=$(cd "$(dirname "$0")" && pwd)
 cd "$(git rev-parse --show-toplevel)"
 
 version="${1:-}"
-same_protocol="${2:-}"
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
-  echo "Uso: $0 VERSÃO [--same-protocol]" >&2
+usage() {
+  echo "Uso: $0 VERSÃO [--same-protocol] [--skip-balance]" >&2
   exit 1
 }
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || usage
+same_protocol=false
+skip_balance=false
+for option in "${@:2}"; do
+  case "$option" in
+  --same-protocol) same_protocol=true ;;
+  --skip-balance) skip_balance=true ;;
+  *) usage ;;
+  esac
+done
 
 # Everything both computers of an online battle have to agree on.
 shared=(src/sim src/net src/campaign.rs src/career.rs src/view/game.rs)
@@ -41,7 +51,7 @@ before=$(git show "$last:src/net/wire.rs" | protocol)
 now=$(protocol <src/net/wire.rs)
 if [[ -z "$before" || -z "$now" ]]; then
   problem 'PROTOCOL não foi encontrado em src/net/wire.rs.'
-elif [[ "$before" == "$now" && "$same_protocol" != --same-protocol ]]; then
+elif [[ "$before" == "$now" && "$same_protocol" == false ]]; then
   changed=$(git diff --name-only "$last" -- "${shared[@]}")
   if [[ -n "$changed" ]]; then
     problem "PROTOCOL continua $now, mas isto mudou desde $last:"
@@ -56,7 +66,7 @@ if [[ -n "$edited" ]]; then
   list "$edited"
 fi
 
-if [[ ! -f "docs/balance/$version.txt" ]] && ! git diff --quiet "$last" -- src/sim src/campaign.rs; then
+if [[ "$skip_balance" == false && ! -f "docs/balance/$version.txt" ]] && ! git diff --quiet "$last" -- src/sim src/campaign.rs; then
   problem "A simulação mudou desde $last. Rode ./scripts/balance.sh $version e compare com a versão anterior."
 fi
 

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Publishes a version: checks, builds for Windows and Linux, signs, and uploads to the
 # releases repository, where installed games look for updates.
-# Usage: ./scripts/publish.sh 0.4.0 [--same-protocol]
-#   --same-protocol   see scripts/check-release.sh
+# Usage: ./scripts/publish.sh 0.4.0 [--same-protocol] [--skip-balance]
+#   For both options, see scripts/check-release.sh
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -17,7 +17,7 @@ fail() {
   exit 1
 }
 
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Uso: $0 NÚMERO [--same-protocol], como 0.4.0"
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Uso: $0 NÚMERO [--same-protocol] [--skip-balance], como 0.4.0"
 [[ -f "$key" ]] || fail "Falta a chave de assinatura em $key."
 [[ -z "$(git status --porcelain)" ]] || fail "Há mudanças sem commit."
 if gh release view "v$version" --repo "$releases" >/dev/null 2>&1; then
