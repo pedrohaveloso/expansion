@@ -19,6 +19,7 @@ mod lessons;
 mod loading;
 mod menu;
 mod meshes;
+mod meter;
 mod munitions;
 mod muster;
 mod noise;
@@ -31,6 +32,7 @@ mod rocks;
 mod ruins;
 mod session;
 mod settings;
+mod sharpness;
 mod sheet;
 mod ships;
 mod sky;
@@ -49,6 +51,7 @@ use crate::sim::spec::{ShipClass, spec};
 use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
+use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::render::settings::{MemoryHints, WgpuSettings};
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::window::{PresentMode, WindowMode, WindowResolution};
@@ -102,6 +105,8 @@ pub struct Options {
     pub guests: usize,
     /// Enter the room with this code at once.
     pub join: Option<String>,
+    /// Write performance readings to the log every second.
+    pub meter: bool,
 }
 
 impl Options {
@@ -152,6 +157,9 @@ pub fn run(options: Options) -> AppExit {
     setup.place = places[options.place % places.len()];
     let faction = spec(setup.player).faction;
     let mut app = App::new();
+    if options.meter {
+        app.add_plugins(meter::MeterPlugin);
+    }
     if options.tour {
         app.add_plugins(tour::TourPlugin);
     }
@@ -171,7 +179,11 @@ pub fn run(options: Options) -> AppExit {
                 ..default()
             }),
     )
-    .add_plugins(FrameTimeDiagnosticsPlugin::default())
+    .add_plugins((
+        FrameTimeDiagnosticsPlugin::default(),
+        // How long the card works on a frame, which `sharpness.rs` goes by.
+        RenderDiagnosticsPlugin,
+    ))
     .insert_resource(menu::AutoStart(
         (options.demo && !options.host && options.join.is_none()).then(|| options.battle_mode()),
     ))
@@ -193,7 +205,11 @@ pub fn run(options: Options) -> AppExit {
         campaign::CampaignPlugin,
         (ships::ShipsPlugin, wrecks::WrecksPlugin, ruins::RuinsPlugin),
         rocks::RocksPlugin,
-        (fx::FxPlugin, sprites::SpritesPlugin),
+        (
+            fx::FxPlugin,
+            sprites::SpritesPlugin,
+            sharpness::SharpnessPlugin,
+        ),
         (camera::CameraPlugin, chart::ChartPlugin),
         (
             hud::HudPlugin,

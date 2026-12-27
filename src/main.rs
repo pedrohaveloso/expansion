@@ -28,6 +28,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Options {
             "--board" => options.board = true,
             "--host" => options.host = true,
             "--guests" => options.guests = number(),
+            "--meter" => options.meter = true,
             "--join" => options.join = args.next(),
             "--doom" => options.doom = Some(number() as f64),
             "--ship" => options.ship = Some(number()),

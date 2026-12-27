@@ -43,6 +43,8 @@ pub struct Settings {
     pub invert_y: bool,
     pub fullscreen: bool,
     pub quality: Quality,
+    /// Draw the scene with fewer pixels while the graphics card cannot keep up.
+    pub adapt: bool,
     /// Interface size, percent.
     pub interface: u8,
     pub flight: Flight,
@@ -57,6 +59,7 @@ impl Default for Settings {
             invert_y: false,
             fullscreen: true,
             quality: Quality::High,
+            adapt: true,
             interface: 100,
             flight: Flight::Steady,
         }
@@ -82,7 +85,7 @@ impl Settings {
             Entry::Music => self.music = shift(self.music, 1, 0, 10),
             Entry::Sensitivity => self.sensitivity = shift(self.sensitivity, 1, 2, 30),
             Entry::Interface => self.interface = shift(self.interface, 10, 70, 160),
-            Entry::InvertY | Entry::Fullscreen | Entry::Flight | Entry::Quality => {}
+            Entry::InvertY | Entry::Fullscreen | Entry::Flight | Entry::Quality | Entry::Adapt => {}
         }
     }
 
@@ -97,7 +100,7 @@ impl Settings {
             Entry::Music => level(self.music, 0, 10, u32::from(self.music) * 10),
             Entry::Sensitivity => level(self.sensitivity, 2, 30, u32::from(self.sensitivity) * 10),
             Entry::Interface => level(self.interface, 70, 160, u32::from(self.interface)),
-            Entry::InvertY | Entry::Fullscreen | Entry::Flight | Entry::Quality => {
+            Entry::InvertY | Entry::Fullscreen | Entry::Flight | Entry::Quality | Entry::Adapt => {
                 (0.0, String::new())
             }
         }
@@ -110,6 +113,7 @@ impl Settings {
             Entry::Fullscreen => usize::from(self.fullscreen),
             Entry::Flight => self.flight as usize,
             Entry::Quality => self.quality as usize,
+            Entry::Adapt => usize::from(self.adapt),
             Entry::Effects | Entry::Music | Entry::Sensitivity | Entry::Interface => 0,
         }
     }
@@ -118,6 +122,7 @@ impl Settings {
         match entry {
             Entry::InvertY => self.invert_y = option == 1,
             Entry::Fullscreen => self.fullscreen = option == 1,
+            Entry::Adapt => self.adapt = option == 1,
             Entry::Flight => self.flight = [Flight::Steady, Flight::Assisted, Flight::Raw][option],
             Entry::Quality => {
                 self.quality = [Quality::Low, Quality::Medium, Quality::High][option];
@@ -135,6 +140,7 @@ enum Entry {
     InvertY,
     Fullscreen,
     Quality,
+    Adapt,
     Interface,
     Flight,
 }
@@ -162,6 +168,7 @@ impl Entry {
             &[
                 (Self::Fullscreen, "Tela cheia"),
                 (Self::Quality, "Qualidade gráfica"),
+                (Self::Adapt, "Resolução automática"),
                 (Self::Interface, "Tamanho da interface"),
             ],
         ),
@@ -170,7 +177,7 @@ impl Entry {
     /// Names of the options; empty for what is set along a scale.
     fn options(self) -> &'static [&'static str] {
         match self {
-            Self::InvertY | Self::Fullscreen => &["Não", "Sim"],
+            Self::InvertY | Self::Fullscreen | Self::Adapt => &["Não", "Sim"],
             Self::Flight => &["Estabilizada", "Assistida", "Inércia pura"],
             Self::Quality => &["Baixa", "Média", "Alta"],
             Self::Effects | Self::Music | Self::Sensitivity | Self::Interface => &[],
@@ -493,6 +500,7 @@ mod tests {
             invert_y: true,
             fullscreen: false,
             quality: Quality::Low,
+            adapt: false,
             interface: 130,
             flight: Flight::Raw,
         };
