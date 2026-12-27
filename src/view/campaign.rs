@@ -387,7 +387,7 @@ fn spawn_map(parent: &mut ChildSpawnerCommands, f: &Style, campaign: &Campaign) 
                 };
                 stop.with_children(|stop| {
                     stop.spawn(f.glyph(of_stop(node.stop), 30.0, ink));
-                    stop.spawn(f.bold(node.stop.name(), 16.0, ink));
+                    stop.spawn(f.bold(node.stop.name(), 18.0, ink));
                 });
             }
         });
@@ -573,7 +573,7 @@ fn spawn_goods(
         })
         .with_children(|words| {
             words.spawn(f.bold(goods.name, 20.0, f.livery.pale.with_alpha(fade)));
-            words.spawn(f.text(goods.about, 16.0, f.livery.soft.with_alpha(fade)));
+            words.spawn(f.text(goods.about, 18.0, f.livery.soft.with_alpha(fade)));
         });
         spawn_price(line, f, goods.price, fade);
     });
@@ -621,7 +621,7 @@ fn spawn_ship(
                             name.spawn(f.glyph(Glyph::Career, 20.0, paint.stripe));
                         }
                         name.spawn(f.bold(&ship.name, 22.0, paint.pale));
-                        name.spawn(f.text(layout.name, 17.0, paint.soft));
+                        name.spawn(f.text(layout.name, 18.0, paint.soft));
                         for refit in &ship.refits {
                             name.spawn(f.glyph(of_refit(*refit), 18.0, paint.stripe));
                         }
@@ -731,7 +731,7 @@ fn spawn_condition(line: &mut ChildSpawnerCommands, f: &Style, ship: &ShipRecord
         line.spawn(row(4.0)).with_children(|part| {
             let tint = if integrity < 0.3 { BAD } else { WARN };
             part.spawn(f.glyph(of_module(kind), 18.0, tint));
-            part.spawn(f.bold(&format!("{:.0}%", integrity * 100.0), 16.0, tint));
+            part.spawn(f.bold(&format!("{:.0}%", integrity * 100.0), 18.0, tint));
         });
     }
 }
@@ -758,7 +758,7 @@ fn spawn_crew(line: &mut ChildSpawnerCommands, f: &Style, ship: &ShipRecord) {
         let drill = (ship.drill() - 1.0) * 100.0;
         if drill >= 1.0 {
             people.spawn(f.glyph(Glyph::Training, 16.0, f.livery.stripe));
-            people.spawn(f.bold(&format!("+{drill:.0}%"), 16.0, f.livery.stripe));
+            people.spawn(f.bold(&format!("+{drill:.0}%"), 18.0, f.livery.stripe));
         }
     });
 }

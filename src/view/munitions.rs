@@ -259,7 +259,7 @@ fn spawn_lot(
         })
         .with_children(|words| {
             words.spawn(f.bold(name, 22.0, f.livery.pale));
-            words.spawn(f.text(role, 16.0, f.livery.soft));
+            words.spawn(f.text(role, 18.0, f.livery.soft));
         });
         for (glyph, value) in facts {
             line.spawn(Node {
@@ -348,7 +348,7 @@ fn spawn_belts(
             })
             .with_children(|words| {
                 words.spawn(f.bold(belt.spec().name, 20.0, ink));
-                words.spawn(f.paragraph(belt.spec().role, 15.0, ink));
+                words.spawn(f.paragraph(belt.spec().role, 18.0, ink));
             });
         });
     }
@@ -370,7 +370,7 @@ fn spawn_hangar(
         words.spawn(f.bold(FLIGHTS[flight], 22.0, f.livery.pale));
         // An odd wing leaves the extra craft with the first flight.
         let count = (spec(class).wing + 1 - flight) / 2;
-        words.spawn(f.text(&format!("{count} naves"), 16.0, f.livery.soft));
+        words.spawn(f.text(&format!("{count} naves"), 18.0, f.livery.soft));
     });
     for craft in ShipClass::craft(class.faction()) {
         let tone = if craft == flights[flight] {
@@ -400,7 +400,7 @@ fn spawn_hangar(
             card.spawn(close_up(f, craft, 136.0));
             card.spawn(column(1.0)).with_children(|words| {
                 words.spawn(f.bold(ship.name, 20.0, ink));
-                words.spawn(f.text(ship.role, 15.0, ink));
+                words.spawn(f.text(ship.role, 18.0, ink));
                 words.spawn(row(5.0)).with_children(|facts| {
                     for (glyph, value) in [
                         (
@@ -411,7 +411,7 @@ fn spawn_hangar(
                         (Glyph::Tube, ship.torpedoes.to_string()),
                     ] {
                         facts.spawn(f.glyph(glyph, 14.0, ink));
-                        facts.spawn(f.text(&value, 15.0, ink));
+                        facts.spawn(f.text(&value, 18.0, ink));
                     }
                 });
             });

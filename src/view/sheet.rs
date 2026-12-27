@@ -119,7 +119,7 @@ pub fn spawn_arms(parent: &mut ChildSpawnerCommands, f: &Style, class: ShipClass
         let mut show = |picture: (ImageNode, Node), name: &str| {
             line.spawn(column(4.0)).with_children(|weapon| {
                 weapon.spawn(picture);
-                weapon.spawn(f.text(name, 16.0, DIM));
+                weapon.spawn(f.text(name, 18.0, DIM));
             });
         };
         show(f.rail(arms.rail, 180.0), arms.rail.spec().name);
@@ -227,7 +227,7 @@ fn spawn_armament(parent: &mut ChildSpawnerCommands, f: &Style, arm: Armament) {
         })
         .with_children(|words| {
             words.spawn(f.bold(&arm.name, 20.0, TEXT));
-            words.spawn(f.text(&arm.role, 15.0, DIM));
+            words.spawn(f.text(&arm.role, 18.0, DIM));
             if let Some(share) = arm.share {
                 words.spawn(meter(150.0, 4.0, share, f.livery.stripe, TRACK));
             }
@@ -239,7 +239,7 @@ fn spawn_armament(parent: &mut ChildSpawnerCommands, f: &Style, arm: Armament) {
             })
             .with_children(|fact| {
                 fact.spawn(f.glyph(glyph, 16.0, DIM));
-                fact.spawn(f.bold(&value, 17.0, TEXT));
+                fact.spawn(f.bold(&value, 18.0, TEXT));
             });
         }
     });
@@ -280,7 +280,7 @@ pub fn spawn_details(parent: &mut ChildSpawnerCommands, f: &Style, class: ShipCl
                         ..default()
                     })
                     .with_children(|words| {
-                        words.spawn(f.text(name, 16.0, DIM));
+                        words.spawn(f.text(name, 18.0, DIM));
                         words.spawn(f.bold(&value, 20.0, TEXT));
                     });
                 block.spawn(meter(cell, 6.0, share, bright, TRACK));
@@ -302,7 +302,7 @@ pub fn spawn_details(parent: &mut ChildSpawnerCommands, f: &Style, class: ShipCl
                     margin: UiRect::right(px(16)),
                     ..default()
                 },
-                children![f.text(&value, 16.0, DIM)],
+                children![f.text(&value, 18.0, DIM)],
             ));
         }
     });

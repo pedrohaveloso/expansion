@@ -24,6 +24,7 @@ use crate::sim::ship::{Core, Health, ModuleState, PdcMode, Ship};
 use crate::sim::spec::{ModuleKind, ShipClass};
 use crate::sim::stores::Store;
 use crate::sim::{Battle, ESCAPE_RANGE, Event, Loss, ShipId, Verdict};
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 
 const TORPEDO_MARKERS: usize = 32;
@@ -49,6 +50,10 @@ enum Marker {
 
 #[derive(Component)]
 struct MarkerLabel;
+
+/// Readings that would only show through a panel opened over them.
+#[derive(Component)]
+struct Beneath;
 
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 enum Readout {
@@ -292,6 +297,13 @@ fn corner(left: bool, top: bool) -> Node {
     }
 }
 
+fn column_of_readings() -> Node {
+    Node {
+        align_items: AlignItems::Center,
+        ..column(8.0)
+    }
+}
+
 /// Row across the whole screen that centres what it holds.
 fn middle(node: Node) -> Node {
     Node {
@@ -360,10 +372,15 @@ fn spawn_hud(
                 ..default()
             }))
             .with_children(|top| {
-                top.spawn(framed(f, Readout::Objective, 22.0, TEXT));
-                spawn_orders(top, f);
-                top.spawn(framed(f, Readout::Rate, 18.0, WARN));
-                top.spawn(framed(f, Readout::Alert, 28.0, INK));
+                top.spawn((Beneath, column_of_readings()))
+                    .with_children(|top| {
+                        top.spawn(framed(f, Readout::Objective, 22.0, TEXT));
+                        spawn_orders(top, f);
+                        top.spawn(framed(f, Readout::Rate, 18.0, WARN));
+                    });
+                // Whatever else is open, this one stays on top.
+                top.spawn((GlobalZIndex(7), Node::default()))
+                    .with_child(framed(f, Readout::Alert, 28.0, INK));
             });
             root.spawn(middle(Node {
                 top: percent(38),
@@ -396,7 +413,7 @@ fn spawn_log(side: &mut ChildSpawnerCommands, f: &Style) {
                             width: px(SIDE_INNER - 23.0),
                             ..default()
                         },
-                        children![(f.paragraph("", 15.0, TEXT), LogText(line))],
+                        children![(f.paragraph("", 18.0, TEXT), LogText(line))],
                     )
                 ],
             ));
@@ -430,9 +447,9 @@ fn spawn_orders(top: &mut ChildSpawnerCommands, f: &Style) {
                 },
                 BackgroundColor(PLATE),
                 children![
-                    (f.bold(key, 14.0, DIM), OrderInk(index)),
+                    (f.bold(key, 18.0, DIM), OrderInk(index)),
                     f.glyph(glyph, 16.0, DIM),
-                    (f.bold(name, 17.0, TEXT), OrderInk(index))
+                    (f.bold(name, 18.0, TEXT), OrderInk(index))
                 ],
             ));
         }
@@ -441,7 +458,6 @@ fn spawn_orders(top: &mut ChildSpawnerCommands, f: &Style) {
 
 fn spawn_markers(root: &mut ChildSpawnerCommands, f: &Style) {
     let mut marker = |kind: Marker, size: f32, border: f32, color: Color, radius: BorderRadius| {
-        let leads = matches!(kind, Marker::Lead | Marker::SpecialLead);
         root.spawn((
             kind,
             Node {
@@ -457,23 +473,12 @@ fn spawn_markers(root: &mut ChildSpawnerCommands, f: &Style) {
         ))
         .with_children(|parent| {
             parent.spawn((
-                f.bold("", 16.0, color),
+                f.bold("", 18.0, color),
+                // Names also pass over bright planets.
+                TextBackgroundColor(PLATE.with_alpha(0.42)),
                 MarkerLabel,
                 Node {
                     position_type: PositionType::Absolute,
-                    // The name of a ship reads to the right of it, the lead to the left.
-                    left: if leads { Val::Auto } else { px(size + 5.0) },
-                    right: if leads { px(size + 5.0) } else { Val::Auto },
-                    top: px(match kind {
-                        Marker::Ship(_) => -26.0,
-                        Marker::Torpedo(_)
-                        | Marker::Nose
-                        | Marker::Lead
-                        | Marker::SpecialLead
-                        | Marker::PdcLead
-                        | Marker::Prograde
-                        | Marker::Own => -4.0,
-                    }),
                     ..default()
                 },
             ));
@@ -528,9 +533,9 @@ fn gauge(parent: &mut ChildSpawnerCommands, f: &Style, glyph: Glyph, name: &str,
                         flex_grow: 1.0,
                         ..default()
                     },
-                    children![f.text(name, 15.0, DIM)],
+                    children![f.text(name, 18.0, DIM)],
                 ));
-                line.spawn((f.bold("", 16.0, TEXT), GaugeText(kind)));
+                line.spawn((f.bold("", 18.0, TEXT), GaugeText(kind)));
             });
             cell.spawn((
                 Node {
@@ -557,7 +562,7 @@ fn spawn_status(side: &mut ChildSpawnerCommands, f: &Style, me: &Ship) {
         .with_children(|column| {
             column.spawn(row(8.0)).with_children(|name| {
                 name.spawn(f.bold(&me.name, 18.0, TEXT));
-                name.spawn(f.text(me.spec.name, 15.0, DIM));
+                name.spawn(f.text(me.spec.name, 18.0, DIM));
             });
             damage::spawn_plan(column, f, me, damage::SMALL);
             damage::spawn_crew(column, f, me);
@@ -613,12 +618,14 @@ fn spawn_weapons(root: &mut ChildSpawnerCommands, f: &Style, me: &Ship) {
     }))
     .with_children(|column| {
         column.spawn(framed(f, Readout::ChartHint, 18.0, WARN));
-        column.spawn(framed(f, Readout::Assist, 18.0, GOOD));
+        column
+            .spawn((Beneath, Node::default()))
+            .with_child(framed(f, Readout::Assist, 18.0, GOOD));
         column
             .spawn((
                 Commanding,
                 Node {
-                    column_gap: px(8),
+                    column_gap: px(6),
                     ..default()
                 },
             ))
@@ -628,7 +635,7 @@ fn spawn_weapons(root: &mut ChildSpawnerCommands, f: &Style, me: &Ship) {
                     if item == Item::Decoy {
                         // Weapons to the left, ship systems to the right.
                         bar.spawn(Node {
-                            width: px(8),
+                            width: px(4),
                             ..default()
                         });
                     }
@@ -654,14 +661,14 @@ fn spawn_flight(bar: &mut ChildSpawnerCommands, f: &Style) {
     .with_children(|plate| {
         plate
             .spawn(Node {
-                width: px(140),
+                width: px(130),
                 justify_content: JustifyContent::SpaceBetween,
                 ..column(0.0)
             })
             .with_children(|words| {
                 words.spawn((f.title("", 36.0, TEXT), Readout::Speed));
                 words.spawn(row(6.0)).with_children(|line| {
-                    line.spawn((f.text("", 16.0, DIM), Readout::Relative));
+                    line.spawn((f.text("", 18.0, DIM), Readout::Relative));
                 });
             });
         plate
@@ -673,7 +680,7 @@ fn spawn_flight(bar: &mut ChildSpawnerCommands, f: &Style) {
             })
             .with_children(|words| {
                 words.spawn((f.bold("", 22.0, TEXT), Readout::Throttle));
-                words.spawn((f.text("", 16.0, DIM), Readout::Load));
+                words.spawn((f.text("", 18.0, DIM), Readout::Load));
             });
         plate
             .spawn((
@@ -715,17 +722,17 @@ fn spawn_flight(bar: &mut ChildSpawnerCommands, f: &Style) {
 fn spawn_slot(bar: &mut ChildSpawnerCommands, f: &Style, me: &Ship, item: Item) {
     let arms = me.spec.arms;
     let (width, picture) = match item {
-        Item::Railgun => (124.0, f.rail(arms.rail, 108.0)),
-        Item::Pdc => (130.0, f.cannon(arms.cannon, 108.0)),
-        Item::Torpedo => (124.0, f.missile(arms.missile, 108.0)),
+        Item::Railgun => (132.0, f.rail(arms.rail, 108.0)),
+        Item::Pdc => (136.0, f.cannon(arms.cannon, 108.0)),
+        Item::Torpedo => (132.0, f.missile(arms.missile, 108.0)),
         Item::Special => {
             let special = arms.special.unwrap_or(Special::Farol);
-            (124.0, f.special(special, 108.0))
+            (108.0, f.special(special, 92.0))
         }
-        Item::Wing => (124.0, close_up(f, wing_class(me, 0), 100.0)),
-        Item::Decoy => (68.0, photo(f.glyph_image(Glyph::Decoy), 30.0, 30.0)),
-        Item::Radiator => (68.0, photo(f.glyph_image(Glyph::Radiator), 30.0, 30.0)),
-        Item::Cabin => (68.0, photo(f.glyph_image(Glyph::Cabin), 30.0, 30.0)),
+        Item::Wing => (108.0, close_up(f, wing_class(me, 0), 88.0)),
+        Item::Decoy => (72.0, photo(f.glyph_image(Glyph::Decoy), 30.0, 30.0)),
+        Item::Radiator => (72.0, photo(f.glyph_image(Glyph::Radiator), 30.0, 30.0)),
+        Item::Cabin => (72.0, photo(f.glyph_image(Glyph::Cabin), 30.0, 30.0)),
     };
     let corner = |left: Val, right: Val, top: Val, bottom: Val| Node {
         position_type: PositionType::Absolute,
@@ -775,7 +782,7 @@ fn spawn_slot(bar: &mut ChildSpawnerCommands, f: &Style, me: &Ship, item: Item) 
             },
         ));
         slot.spawn((
-            f.bold(slot_key(item), 15.0, DIM),
+            f.bold(slot_key(item), 18.0, DIM),
             SlotText::Key(item),
             corner(px(8), Val::Auto, px(3), Val::Auto),
         ));
@@ -785,9 +792,9 @@ fn spawn_slot(bar: &mut ChildSpawnerCommands, f: &Style, me: &Ship, item: Item) 
             corner(Val::Auto, px(8), Val::Auto, px(3)),
         ));
         slot.spawn((
-            f.text("", 14.0, DIM),
+            f.bold("", 18.0, DIM),
             SlotText::State(item),
-            corner(px(8), Val::Auto, Val::Auto, px(6)),
+            corner(px(8), Val::Auto, Val::Auto, px(4)),
         ));
         let lots = lots(me, item);
         if lots.len() > 1 {
@@ -1130,7 +1137,7 @@ fn spawn_target(side: &mut ChildSpawnerCommands, f: &Style, telescope: &Telescop
             ));
             column.spawn(row(8.0)).with_children(|name| {
                 name.spawn((f.bold("", 18.0, FOE), Readout::Target));
-                name.spawn((f.text("", 15.0, DIM), Readout::TargetClass));
+                name.spawn((f.text("", 18.0, DIM), Readout::TargetClass));
             });
             column
                 .spawn(Node {
@@ -1140,12 +1147,12 @@ fn spawn_target(side: &mut ChildSpawnerCommands, f: &Style, telescope: &Telescop
                 })
                 .with_children(|line| {
                     line.spawn((f.title("", 26.0, TEXT), Readout::Distance));
-                    line.spawn((f.bold("", 16.0, DIM), Readout::Closing));
+                    line.spawn((f.bold("", 18.0, DIM), Readout::Closing));
                 });
             column.spawn(row(8.0)).with_children(|line| {
                 line.spawn(f.key("H"));
                 line.spawn(f.glyph(Glyph::Operations, 15.0, DIM));
-                line.spawn((f.text("", 15.0, TEXT), Readout::Aim));
+                line.spawn((f.text("", 18.0, TEXT), Readout::Aim));
             });
             for part in 0..BROKEN {
                 column.spawn((
@@ -1156,7 +1163,7 @@ fn spawn_target(side: &mut ChildSpawnerCommands, f: &Style, telescope: &Telescop
                     },
                     children![
                         (f.glyph(Glyph::Fire, 15.0, WARN), BrokenMark(part)),
-                        (f.text("", 15.0, WARN), BrokenName(part))
+                        (f.text("", 18.0, WARN), BrokenName(part))
                     ],
                 ));
             }
@@ -1238,7 +1245,7 @@ fn spawn_key_lines(
                 ..default()
             })
             .with_child(f.key(key));
-            line.spawn(f.text(action, 17.0, TEXT));
+            line.spawn(f.text(action, 18.0, TEXT));
         });
     }
 }
@@ -1255,7 +1262,7 @@ fn spawn_key_hint(root: &mut ChildSpawnerCommands, f: &Style) {
             ..row(8.0)
         },
         BackgroundColor(PLATE),
-        children![f.key("F1"), f.text("teclas", 16.0, DIM)],
+        children![f.key("F1"), f.text("teclas", 18.0, DIM)],
     ));
 }
 
@@ -1994,6 +2001,15 @@ fn update_panels(
     >,
     mut root: Single<&mut Visibility, (With<HudRoot>, Without<HelpPanel>, Without<TelescopePanel>)>,
     mut commanding: Query<&mut Node, With<Commanding>>,
+    mut beneath: Query<
+        &mut Visibility,
+        (
+            With<Beneath>,
+            Without<HelpPanel>,
+            Without<HudRoot>,
+            Without<TelescopePanel>,
+        ),
+    >,
 ) {
     let display = if game.is_out() {
         Display::None
@@ -2016,6 +2032,9 @@ fn update_panels(
     let covered = game.reported && !matches!(game.mode, Mode::Lesson(_));
     root.set_if_neq(show(!covered));
     let busy = chart.open || board.open;
+    for mut visibility in &mut beneath {
+        visibility.set_if_neq(show(!board.open));
+    }
     let helped = helm.help && !game.is_out() && !busy;
     for (panel, mut visibility) in &mut help {
         let wanted = match panel {
@@ -2050,9 +2069,12 @@ fn place_markers(
         ),
         Without<MarkerLabel>,
     >,
-    mut labels: Query<(&mut Text, &mut TextColor), With<MarkerLabel>>,
+    mut labels: Query<(&mut Text, &mut TextColor, &mut Node, &mut Visibility), With<MarkerLabel>>,
+    mut corners: Local<HashMap<Entity, usize>>,
 ) {
     let (camera, view) = *camera;
+    let mut tags: Vec<(Entity, String, Tag)> = Vec::new();
+    let mut boxes: Vec<Rect> = Vec::new();
     let me = game.me();
     // Without a ship of our own, distances are from whatever the camera is on.
     let drone = helm.drone.filter(|_| game.is_out());
@@ -2253,21 +2275,223 @@ fn place_markers(
         };
         node.left = px(spot.x - half);
         node.top = px(spot.y - half);
-        if let Some((mut text, mut color)) = children
-            .first()
-            .and_then(|child| labels.get_mut(*child).ok())
-        {
-            set_text(&mut text, label);
-            if let Some(tint) = tint {
-                color.set_if_neq(TextColor(tint));
+        if matches!(marker, Marker::Ship(_)) {
+            boxes.push(Rect::from_center_half_size(spot, Vec2::splat(half)));
+        }
+        let Some(child) = children.first().copied() else {
+            continue;
+        };
+        if let (Some(tint), Ok((_, mut color, ..))) = (tint, labels.get_mut(child)) {
+            color.set_if_neq(TextColor(tint));
+        }
+        let leads = matches!(marker, Marker::Lead | Marker::SpecialLead);
+        let rank = match *marker {
+            Marker::Own => 0,
+            Marker::Ship(_) if vital => 1,
+            Marker::Lead | Marker::SpecialLead => 2,
+            Marker::Torpedo(_) => 3,
+            Marker::Ship(_) => 4,
+            Marker::Nose | Marker::PdcLead | Marker::Prograde => 5,
+        };
+        let last = corners.get(&child).copied();
+        let tag = Tag::new(&label, spot, half, rank, last.unwrap_or(usize::from(leads)));
+        tags.push((child, label, tag));
+    }
+    let sizes: Vec<Tag> = tags.iter().map(|(.., tag)| *tag).collect();
+    let spread = spread_out(&sizes, &boxes);
+    for ((child, mut label, tag), place) in tags.into_iter().zip(spread) {
+        let Ok((mut text, _, mut node, mut visibility)) = labels.get_mut(child) else {
+            continue;
+        };
+        let Some(Spread { corner, others }) = place else {
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        };
+        visibility.set_if_neq(Visibility::Inherited);
+        corners.insert(child, corner);
+        if others > 0 {
+            // Neighbours without room for their own names are counted beside this one.
+            let end = label.find('\n').unwrap_or(label.len());
+            label.insert_str(end, &format!(" +{others}"));
+        }
+        set_text(&mut text, label);
+        // Children are placed from the corner of the box they belong to.
+        let at = tag.corner(corner) - tag.at + tag.half;
+        let wanted = (px(at.x.round()), px(at.y.round()));
+        if (node.left, node.top) != wanted {
+            (node.left, node.top) = wanted;
+        }
+    }
+}
+
+/// What is written beside a marker, and the room it takes.
+#[derive(Debug, Clone, Copy)]
+struct Tag {
+    /// Middle of the marker on screen, and half its width.
+    at: Vec2,
+    half: f32,
+    size: Vec2,
+    /// The lower ones choose their place first.
+    rank: u8,
+    /// Corner it was in, tried before the others so names do not jump around.
+    liked: usize,
+}
+
+/// Where a tag went, and how many neighbours it speaks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Spread {
+    corner: usize,
+    others: usize,
+}
+
+impl Tag {
+    const CORNERS: usize = 6;
+
+    fn new(label: &str, at: Vec2, half: f32, rank: u8, liked: usize) -> Self {
+        // Close enough for condensed letters of one size.
+        let longest = label.lines().map(|line| line.chars().count()).max();
+        let size = Vec2::new(
+            longest.unwrap_or(0) as f32 * 8.2,
+            label.lines().count() as f32 * 22.0,
+        );
+        Self {
+            at,
+            half,
+            size,
+            rank,
+            liked,
+        }
+    }
+
+    /// Top left of the words in one of the places around the marker.
+    fn corner(&self, corner: usize) -> Vec2 {
+        let (gap, size) = (self.half + 5.0, self.size);
+        self.at
+            + match corner {
+                0 => Vec2::new(gap, -size.y * 0.75),
+                1 => Vec2::new(-gap - size.x, -size.y * 0.75),
+                2 => Vec2::new(gap, 0.0),
+                3 => Vec2::new(-gap - size.x, 0.0),
+                4 => Vec2::new(-size.x / 2.0, -gap - size.y),
+                _ => Vec2::new(-size.x / 2.0, gap),
+            }
+    }
+}
+
+/// Finds each tag a place where it covers neither another one nor a ship. The ones without
+/// room are counted on the neighbour that was in the way.
+fn spread_out(tags: &[Tag], boxes: &[Rect]) -> Vec<Option<Spread>> {
+    let mut places: Vec<Option<Spread>> = vec![None; tags.len()];
+    let mut taken: Vec<(Rect, usize)> = Vec::new();
+    let mut order: Vec<usize> = (0..tags.len()).collect();
+    order.sort_by_key(|&index| tags[index].rank);
+    let clash = |a: &Rect, b: &Rect| !a.intersect(*b).is_empty();
+    for index in order {
+        let tag = &tags[index];
+        if tag.size.x <= 0.0 {
+            places[index] = Some(Spread {
+                corner: tag.liked,
+                others: 0,
+            });
+            continue;
+        }
+        let area = |corner: usize| {
+            let from = tag.corner(corner);
+            Rect::from_corners(from, from + tag.size)
+        };
+        let choices = std::iter::once(tag.liked).chain(0..Tag::CORNERS);
+        let free = choices.clone().find(|&corner| {
+            let area = area(corner);
+            let own = |ship: &&Rect| ship.center().distance(tag.at) > 1.0;
+            !taken.iter().any(|(other, _)| clash(&area, other))
+                && !boxes.iter().filter(own).any(|ship| clash(&area, ship))
+        });
+        // Covering part of a ship is better than leaving the target without a name.
+        let free = free.or_else(|| {
+            (tag.rank < 4).then(|| {
+                choices.clone().find(|&corner| {
+                    let area = area(corner);
+                    !taken.iter().any(|(other, _)| clash(&area, other))
+                })
+            })?
+        });
+        if let Some(corner) = free {
+            taken.push((area(corner), index));
+            places[index] = Some(Spread { corner, others: 0 });
+        } else if tag.rank == 4 {
+            let host = taken
+                .iter()
+                .filter(|(_, other)| matches!(tags[*other].rank, 1 | 4))
+                .min_by(|a, b| {
+                    let gap = |other: usize| tags[other].at.distance_squared(tag.at);
+                    gap(a.1).total_cmp(&gap(b.1))
+                });
+            if let Some(host) = host.and_then(|(_, other)| places[*other].as_mut()) {
+                host.others += 1;
             }
         }
     }
+    places
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_never_cover_each_other() {
+        let spots = [
+            (500.0, 300.0),
+            (512.0, 306.0),
+            (560.0, 296.0),
+            (498.0, 330.0),
+        ];
+        let tags: Vec<Tag> = spots
+            .iter()
+            .map(|&(x, y)| Tag::new("NDV Supremacia\n7,1 km", Vec2::new(x, y), 15.0, 4, 0))
+            .collect();
+        let places = spread_out(&tags, &[]);
+        let areas: Vec<Rect> = tags
+            .iter()
+            .zip(&places)
+            .filter_map(|(tag, place)| {
+                let from = tag.corner((*place)?.corner);
+                Some(Rect::from_corners(from, from + tag.size))
+            })
+            .collect();
+        for (index, one) in areas.iter().enumerate() {
+            for other in &areas[index + 1..] {
+                assert!(one.intersect(*other).is_empty(), "{one:?} and {other:?}");
+            }
+        }
+        assert!(areas.len() >= 2);
+    }
+
+    #[test]
+    fn whoever_has_no_room_is_counted_beside_a_neighbour() {
+        // A dozen ships on the same spot: only so many names fit around it.
+        let tag = Tag::new(
+            "NDV Disciplina\n7,5 km",
+            Vec2::new(500.0, 300.0),
+            15.0,
+            4,
+            0,
+        );
+        let places = spread_out(&[tag; 12], &[]);
+        let shown = places.iter().flatten().count();
+        let counted: usize = places.iter().flatten().map(|place| place.others).sum();
+        assert!((2..12).contains(&shown));
+        assert_eq!(shown + counted, 12);
+    }
+
+    #[test]
+    fn the_target_keeps_its_name_in_a_crowd() {
+        let at = Vec2::new(500.0, 300.0);
+        let mut tags = vec![Tag::new("NDV Mandato\n7,5 km", at, 15.0, 4, 0); 12];
+        tags[11].rank = 1;
+        let crowd = vec![Rect::from_center_half_size(at + 20.0, Vec2::splat(200.0)); 2];
+        assert!(spread_out(&tags, &crowd)[11].is_some());
+    }
 
     #[test]
     fn the_log_counts_what_repeats_instead_of_listing_it() {

@@ -167,7 +167,7 @@ fn cover_battle(mut commands: Commands, style: Res<Style>, game: Res<Game>) {
                             })
                             .with_children(|ship| {
                                 ship.spawn((Pending(class), close_up(f, class, 82.0)));
-                                ship.spawn(f.text(spec(class).name, 14.0, f.livery.soft));
+                                ship.spawn(f.text(spec(class).name, 18.0, f.livery.soft));
                             });
                     }
                 });

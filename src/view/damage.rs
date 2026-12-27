@@ -347,7 +347,7 @@ fn spawn_module(page: &mut ChildSpawnerCommands, f: &Style, me: &Ship, plan: &Pl
         }
         let words = module.kind.name();
         if large && size.x > words.chars().count() as f32 * 7.0 + 8.0 && size.y > icon + 26.0 {
-            part.spawn((f.bold(words, 14.0, TEXT), Pickable::IGNORE));
+            part.spawn((f.bold(words, 18.0, TEXT), Pickable::IGNORE));
         }
         if large {
             part.spawn((
@@ -400,7 +400,7 @@ pub fn spawn_crew(column: &mut ChildSpawnerCommands, f: &Style, me: &Ship) {
     column.spawn(row(8.0)).with_children(|line| {
         line.spawn(f.key("N"));
         line.spawn(f.glyph(Glyph::Wrench, 15.0, DIM));
-        line.spawn((f.text("", 15.0, TEXT), Words::Working));
+        line.spawn((f.text("", 18.0, TEXT), Words::Working));
     });
 }
 
@@ -466,7 +466,7 @@ pub fn spawn_board(root: &mut ChildSpawnerCommands, f: &Style, me: &Ship) {
                                         BorderColor::all(color),
                                         BackgroundColor(color.with_alpha(0.45)),
                                     ));
-                                    pair.spawn(f.text(word, 16.0, DIM));
+                                    pair.spawn(f.text(word, 18.0, DIM));
                                 });
                             }
                             legend.spawn(f.key("N"));
@@ -577,7 +577,7 @@ fn spawn_job(list: &mut ChildSpawnerCommands, f: &Style, line: usize) {
                 width: px(50),
                 ..default()
             },
-            children![(f.bold("", 17.0, TEXT), Words::JobShare(line))],
+            children![(f.bold("", 18.0, TEXT), Words::JobShare(line))],
         ));
         for hand in 0..HANDS {
             job.spawn((f.glyph(Glyph::Crew, 17.0, TEXT), JobHand(line, hand)));

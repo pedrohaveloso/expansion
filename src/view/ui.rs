@@ -277,8 +277,8 @@ impl Style {
     pub fn key(&self, key: &str) -> impl Bundle + use<> {
         (
             Node {
-                min_width: px(22),
-                height: px(20),
+                min_width: px(24),
+                height: px(24),
                 padding: UiRect::horizontal(px(5)),
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
@@ -286,18 +286,18 @@ impl Style {
                 ..default()
             },
             BackgroundColor(TRACK),
-            children![styled(self.label.clone(), key.to_string(), 14.0, TEXT)],
+            children![styled(self.label.clone(), key.to_string(), 18.0, TEXT)],
         )
     }
 }
 
-/// Picture of a given size.
 /// Panels of the battle stand in two columns of one width, this far from the edges.
-pub const SIDE: f32 = 320.0;
+pub const SIDE: f32 = 352.0;
 pub const SIDE_PAD: f32 = 12.0;
 pub const SIDE_INNER: f32 = SIDE - 2.0 * SIDE_PAD;
 pub const RIM: f32 = 20.0;
 
+/// Picture of a given size.
 pub fn photo(image: Handle<Image>, width: f32, height: f32) -> (ImageNode, Node) {
     (
         ImageNode::new(image),
@@ -319,8 +319,12 @@ fn styled(font: Handle<Font>, content: String, size: f32, color: Color) -> impl 
     )
 }
 
+/// Smallest text anywhere, in pixels at 1080 lines: what is comfortable at arm's length.
+const LEAST: f32 = 18.0;
+
 /// Fixed-width digits, so readings do not jitter.
 fn face(font: Handle<Font>, size: f32) -> TextFont {
+    debug_assert!(size >= LEAST, "{size} px is too small to read");
     TextFont {
         font: font.into(),
         font_size: FontSize::Px(size),

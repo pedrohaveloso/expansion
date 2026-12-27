@@ -81,7 +81,7 @@ Os testes de `src/view/ui.rs` exigem contraste de pelo menos 4,5:1 em todas as c
 
 ## Typography
 
-Barlow, desenhada a partir de placas e letreiros de estrada, em três cortes: Condensed Bold para títulos e números grandes (`title`), Condensed SemiBold para nomes e controles (`bold`) e Semi Condensed Medium para o resto (`text`). Os algarismos têm largura fixa. Nada abaixo de 14 px.
+Barlow, desenhada a partir de placas e letreiros de estrada, em três cortes: Condensed Bold para títulos e números grandes (`title`), Condensed SemiBold para nomes e controles (`bold`) e Semi Condensed Medium para o resto (`text`). Os algarismos têm largura fixa. Nada abaixo de 18 px em 1080 linhas; `ui.rs` recusa um tamanho menor.
 
 ## Layout
 
@@ -93,7 +93,9 @@ As telas são desenhadas para as medidas `MENU` e `BATTLE`, em `src/view/setting
 
 Na batalha, o centro da tela é da nave. Os painéis ficam em duas colunas da mesma largura (`SIDE`), a `RIM` das bordas. À esquerda, o alvo em cima, o radar e as esquadrilhas embaixo. À direita, a nossa nave com o registro logo abaixo e, no pé, o último impacto. Objetivo e alertas ficam no alto, voo e armas em uma barra embaixo.
 
-O texto dos painéis tem 14 a 18 px. Só a distância do alvo e a velocidade passam disso.
+O texto dos painéis tem 18 px. Só a distância do alvo e a velocidade passam disso. O aviso no alto fica por cima de qualquer painel aberto, e o que sobraria por baixo dele some.
+
+Os nomes sobre as naves procuram um lugar livre em volta de cada uma (`spread_out`, em `hud.rs`). O alvo escolhe primeiro, e quem fica sem lugar é contado ao lado do vizinho.
 
 ## Elevation & Depth
 
@@ -117,6 +119,8 @@ Cantos retos e áreas cheias. Contorno só em três casos: nave que já pode ser
 - **Quantidade** (`src/view/quantity.rs`): um número entre − e +, com um traço embaixo que mostra que dá para digitar. Enter, Tab ou um clique fora confirmam, e Esc desiste. Quem recebe o número arredonda e aplica o limite, sem mensagem de erro.
 - **Esquadrilhas** (`src/view/flights.rs`): só nos porta-naves, no canto inferior esquerdo. Cada linha mostra o modelo do caça, o estado de cada um e a ordem que seguem. O fundo claro marca quem recebe a próxima ordem, a esquadrilha ou um caça. A barra de armas mostra apenas a que está na mão.
 - **Quadro de avarias** (`src/view/damage.rs`): cobre a nave porque foi pedido, e a batalha continua por trás. Pictograma em toda peça, nome nas que têm espaço e uma lista do que está quebrado.
+- **Análise de proteção** (`src/view/analysis.rs`): armas à esquerda, a nave em raio-X à direita. O tiro segue o cursor, e o resultado aparece embaixo da nave.
+- **Acertos no relatório** (`src/view/chronicle.rs`): o que decidiu aparece repetido em raio-X, com a lista dos outros embaixo.
 - **Ficha da nave** (`src/view/sheet.rs`): barras comparam, números detalham, na mesma linha.
 
 `cargo test --lib kit_sheet -- --ignored` desenha armas, pictogramas e locais numa folha só, na pasta `gallery` da compilação.

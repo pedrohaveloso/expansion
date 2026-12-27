@@ -89,7 +89,7 @@ pub fn spawn(root: &mut ChildSpawnerCommands, f: &Style) {
             ));
         }
         dish.spawn((
-            f.bold("", 15.0, TEXT),
+            f.bold("", 18.0, TEXT),
             Reach,
             Node {
                 position_type: PositionType::Absolute,

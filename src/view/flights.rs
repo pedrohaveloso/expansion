@@ -90,7 +90,7 @@ pub fn spawn(side: &mut ChildSpawnerCommands, f: &Style, battle: &Battle, me: &S
                                 width: px(42),
                                 ..default()
                             },
-                            children![f.bold(name, 16.0, TEXT)],
+                            children![f.bold(name, 18.0, TEXT)],
                         ));
                         line.spawn(close_up(f, classes[flight], 70.0));
                         line.spawn(Node {
@@ -136,7 +136,7 @@ pub fn spawn(side: &mut ChildSpawnerCommands, f: &Style, battle: &Battle, me: &S
                     });
                     plate.spawn(row(7.0)).with_children(|line| {
                         line.spawn((f.glyph(Glyph::Hangar, 15.0, DIM), FlightMark(flight)));
-                        line.spawn((f.text("", 15.0, DIM), FlightOrder(flight)));
+                        line.spawn((f.text("", 18.0, DIM), FlightOrder(flight)));
                     });
                 });
         }
@@ -157,7 +157,7 @@ pub fn spawn(side: &mut ChildSpawnerCommands, f: &Style, battle: &Battle, me: &S
                                 margin: UiRect::right(px(8)),
                                 ..default()
                             },
-                            children![f.text(action, 14.0, DIM)],
+                            children![f.text(action, 18.0, DIM)],
                         ));
                     }
                 });

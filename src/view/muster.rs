@@ -103,9 +103,9 @@ fn spawn_head(fleet: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, factio
             .with_children(|words| {
                 words.spawn(f.title(&count.to_string(), 30.0, f.livery.pale));
                 let noun = if count == 1 { "nave" } else { "naves" };
-                words.spawn(f.text(noun, 15.0, f.livery.soft));
+                words.spawn(f.text(noun, 18.0, f.livery.soft));
             });
-            head.spawn(f.text("Lado", 15.0, f.livery.soft));
+            head.spawn(f.text("Lado", 18.0, f.livery.soft));
             head.spawn(row(2.0)).with_children(|sides| {
                 for (side, label) in ["A", "B", "C"].into_iter().enumerate() {
                     let tone = if usize::from(setup.fleets[index].side) == side {
@@ -217,11 +217,11 @@ fn spawn_line(list: &mut ChildSpawnerCommands, f: &Style, class: ShipClass, coun
             ..row(6.0)
         })
         .with_children(|name| {
-            name.spawn(f.bold(spec(class).name, 17.0, ink));
-            name.spawn(f.text(ROMAN[class.rank() - 1], 14.0, faint));
+            name.spawn(f.bold(spec(class).name, 18.0, ink));
+            name.spawn(f.text(ROMAN[class.rank() - 1], 18.0, faint));
         });
         let Some(count) = count else {
-            line.spawn(f.bold("sua nave", 15.0, ink));
+            line.spawn(f.bold("sua nave", 18.0, ink));
             return;
         };
         let size = quantity::Size {
@@ -270,7 +270,7 @@ fn spawn_more(fleet: &mut ChildSpawnerCommands, f: &Style, faction: Faction) {
         ),
         children![
             f.glyph(Glyph::Plus, 15.0, f.livery.pale),
-            f.bold("Adicionar nave", 17.0, f.livery.pale)
+            f.bold("Adicionar nave", 18.0, f.livery.pale)
         ],
         observe(
             move |_: On<Activate>, mut browsing: ResMut<Browsing>, mut page: ResMut<Page>| {

@@ -101,7 +101,7 @@ pub fn spawn_band(panel: &mut ChildSpawnerCommands, f: &Style, missile: Missile)
             })
             .with_children(|line| {
                 line.spawn((Picture, f.missile(missile, 92.0)));
-                line.spawn((f.bold("", 15.0, GOOD), Line::Advice));
+                line.spawn((f.bold("", 18.0, GOOD), Line::Advice));
             });
             band.spawn((
                 Node {
@@ -117,7 +117,7 @@ pub fn spawn_band(panel: &mut ChildSpawnerCommands, f: &Style, missile: Missile)
                     block(Part::Target, TEXT, 3.0),
                 ],
             ));
-            band.spawn((f.text("", 14.0, DIM), Line::Scale));
+            band.spawn((f.text("", 18.0, DIM), Line::Scale));
         });
 }
 
