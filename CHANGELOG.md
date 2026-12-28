@@ -4,6 +4,8 @@ O que muda para quem joga, da versão mais nova para a mais antiga.
 
 ## Não publicado
 
+## 0.5.0 (2026-12-28)
+
 - A interface foi refeita. Os menus são de grafite, e o painel de batalha é feito do metal da sua nação: aço na Coalizão, ferro no Diretório e bronze na Frente.
 - Vinte e quatro naves, oito por nação, têm uma arma que nenhuma outra leva: railguns de três canos, um míssil que ziguezagueia, um laser que corta o casco de perto e mais. Cada uma tem modelo próprio e já vem montada.
 - `Tab` mostra o placar enquanto está apertado: quem está em cada lado, quem ainda luta e o que cada nave fez. Trocar de alvo passou para `T`.

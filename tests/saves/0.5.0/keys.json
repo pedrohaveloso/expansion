@@ -1,0 +1,17 @@
+[
+  {
+    "action": "KeyF",
+    "key": "KeyG",
+    "label": "G"
+  },
+  {
+    "action": "KeyG",
+    "key": "KeyF",
+    "label": "F"
+  },
+  {
+    "action": "KeyX",
+    "key": "Backspace",
+    "label": "Bksp"
+  }
+]

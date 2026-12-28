@@ -1,0 +1,391 @@
+{
+  "version": 3,
+  "faction": "Venus",
+  "hardness": 1,
+  "squadron": [
+    {
+      "class": "Artemis",
+      "name": "NDV Veredito",
+      "modules": [
+        1.0,
+        1.0,
+        1.0,
+        0.32,
+        1.0,
+        0.67,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "crew": [
+        {
+          "name": "Rocha",
+          "health": "Fit",
+          "battles": 0
+        },
+        {
+          "name": "Haddad",
+          "health": "Dead",
+          "battles": 0
+        },
+        {
+          "name": "Duarte",
+          "health": "Fit",
+          "battles": 0
+        },
+        {
+          "name": "Braga",
+          "health": "Fit",
+          "battles": 0
+        },
+        {
+          "name": "Rasmus",
+          "health": "Fit",
+          "battles": 0
+        },
+        {
+          "name": "Halloran",
+          "health": "Fit",
+          "battles": 0
+        },
+        {
+          "name": "Serrano",
+          "health": "Fit",
+          "battles": 0
+        }
+      ],
+      "slugs": 45,
+      "torpedoes": 5,
+      "decoys": 13,
+      "rounds": [
+        1900,
+        1900,
+        1900,
+        1900
+      ],
+      "refits": [],
+      "loadout": null,
+      "kills": 0
+    },
+    {
+      "class": "Akna",
+      "name": "NDV Mandato",
+      "modules": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "crew": [
+        {
+          "name": "Mbeki",
+          "health": "Fit",
+          "battles": 0
+        },
+        {
+          "name": "Petrov",
+          "health": "Fit",
+          "battles": 0
+        },
+        {
+          "name": "Marchetti",
+          "health": "Fit",
+          "battles": 0
+        },
+        {
+          "name": "Campos",
+          "health": "Fit",
+          "battles": 0
+        }
+      ],
+      "slugs": 32,
+      "torpedoes": 2,
+      "decoys": 15,
+      "rounds": [
+        1878,
+        1878
+      ],
+      "refits": [
+        "Armor",
+        "Loader",
+        "Thrusters",
+        "Magazine",
+        "Drive",
+        "Workshop"
+      ],
+      "loadout": null,
+      "kills": 0
+    },
+    {
+      "class": "Danu",
+      "name": "Alto Vento",
+      "modules": [
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "crew": [
+        {
+          "name": "Weiss",
+          "health": "Fit",
+          "battles": 0
+        },
+        {
+          "name": "Okafor",
+          "health": "Fit",
+          "battles": 0
+        },
+        {
+          "name": "Novak",
+          "health": "Fit",
+          "battles": 0
+        },
+        {
+          "name": "Zhou",
+          "health": "Fit",
+          "battles": 0
+        },
+        {
+          "name": "Nakano",
+          "health": "Fit",
+          "battles": 0
+        },
+        {
+          "name": "Vilela",
+          "health": "Fit",
+          "battles": 0
+        },
+        {
+          "name": "Bastos",
+          "health": "Fit",
+          "battles": 0
+        },
+        {
+          "name": "Lund",
+          "health": "Fit",
+          "battles": 0
+        },
+        {
+          "name": "Estrela",
+          "health": "Fit",
+          "battles": 0
+        },
+        {
+          "name": "Tanaka",
+          "health": "Fit",
+          "battles": 0
+        },
+        {
+          "name": "Castelo",
+          "health": "Fit",
+          "battles": 0
+        },
+        {
+          "name": "Ivanova",
+          "health": "Fit",
+          "battles": 0
+        },
+        {
+          "name": "Lacerda",
+          "health": "Fit",
+          "battles": 0
+        },
+        {
+          "name": "Pimentel",
+          "health": "Fit",
+          "battles": 0
+        }
+      ],
+      "slugs": 100,
+      "torpedoes": 13,
+      "decoys": 22,
+      "rounds": [
+        2600,
+        2600,
+        2600,
+        2600,
+        2600,
+        2600
+      ],
+      "refits": [],
+      "loadout": null,
+      "kills": 0
+    }
+  ],
+  "supplies": 71,
+  "sector": 1,
+  "nodes": [
+    {
+      "stop": "Prize",
+      "column": 0,
+      "height": 0.16666667,
+      "next": [
+        3,
+        4
+      ]
+    },
+    {
+      "stop": "Rescue",
+      "column": 0,
+      "height": 0.5,
+      "next": [
+        4,
+        5
+      ]
+    },
+    {
+      "stop": "Patrol",
+      "column": 0,
+      "height": 0.8333333,
+      "next": [
+        5
+      ]
+    },
+    {
+      "stop": "Signal",
+      "column": 1,
+      "height": 0.16666667,
+      "next": [
+        6
+      ]
+    },
+    {
+      "stop": "Patrol",
+      "column": 1,
+      "height": 0.5,
+      "next": [
+        6
+      ]
+    },
+    {
+      "stop": "Patrol",
+      "column": 1,
+      "height": 0.8333333,
+      "next": [
+        7
+      ]
+    },
+    {
+      "stop": "Port",
+      "column": 2,
+      "height": 0.25,
+      "next": [
+        8,
+        9
+      ]
+    },
+    {
+      "stop": "Prize",
+      "column": 2,
+      "height": 0.75,
+      "next": [
+        9,
+        10
+      ]
+    },
+    {
+      "stop": "Port",
+      "column": 3,
+      "height": 0.16666667,
+      "next": [
+        11
+      ]
+    },
+    {
+      "stop": "Prize",
+      "column": 3,
+      "height": 0.5,
+      "next": [
+        11
+      ]
+    },
+    {
+      "stop": "Patrol",
+      "column": 3,
+      "height": 0.8333333,
+      "next": [
+        11
+      ]
+    },
+    {
+      "stop": "Gate",
+      "column": 4,
+      "height": 0.5,
+      "next": []
+    }
+  ],
+  "at": 6,
+  "phase": "Docked",
+  "pursuit": 3,
+  "news": [],
+  "hulks": [],
+  "signal": null,
+  "market": {
+    "ship": "Nokomis",
+    "refits": [
+      "Armor",
+      "Workshop",
+      "Thrusters"
+    ]
+  },
+  "seed": 12889783262857526504,
+  "battles": 0,
+  "fallen": [
+    "Vera Lund"
+  ]
+}
