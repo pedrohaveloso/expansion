@@ -4,6 +4,8 @@ O que muda para quem joga, da versão mais nova para a mais antiga.
 
 ## Não publicado
 
+- Na campanha, os dados de uma nave muito avariada não saem mais do quadro dela.
+
 ## 0.5.0 (2026-12-28)
 
 - A interface foi refeita. Os menus são de grafite, e o painel de batalha é feito do metal da sua nação: aço na Coalizão, ferro no Diretório e bronze na Frente.

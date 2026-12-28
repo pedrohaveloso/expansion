@@ -682,23 +682,31 @@ fn spawn_ship(
     index: usize,
     ship: &ShipRecord,
 ) {
-    const WIDTH: f32 = SQUADRON;
+    const PICTURE: f32 = 160.0;
+    const SIDES: f32 = 16.0;
+    const GAP: f32 = 18.0;
+    let wrapping = |gap: f32| Node {
+        width: px(SQUADRON - PICTURE - GAP - 2.0 * SIDES),
+        flex_wrap: FlexWrap::Wrap,
+        row_gap: px(6),
+        ..row(gap)
+    };
     let layout = ship.spec();
     let paint = &f.livery;
     let in_port = campaign.phase == Phase::Docked && campaign.stop() == Some(Stop::Port);
     parent
         .spawn((
             Node {
-                width: px(WIDTH),
-                padding: UiRect::axes(px(16), px(10)),
-                column_gap: px(18),
+                width: px(SQUADRON),
+                padding: UiRect::axes(px(SIDES), px(10)),
+                column_gap: px(GAP),
                 align_items: AlignItems::Center,
                 ..default()
             },
             BackgroundColor(paint.deep),
         ))
         .with_children(|sheet| {
-            sheet.spawn(close_up(f, layout.class, 160.0));
+            sheet.spawn(close_up(f, layout.class, PICTURE));
             sheet
                 .spawn(Node {
                     flex_shrink: 1.0,
@@ -715,7 +723,8 @@ fn spawn_ship(
                             name.spawn(f.glyph(of_refit(*refit), 18.0, paint.mark));
                         }
                     });
-                    facts.spawn(row(16.0)).with_children(|line| {
+                    // With a lot broken and people hurt, the crew goes to a line of its own.
+                    facts.spawn(wrapping(16.0)).with_children(|line| {
                         spawn_condition(line, f, ship);
                         spawn_crew(line, f, ship);
                     });
@@ -743,65 +752,58 @@ fn spawn_ship(
                             });
                         }
                     });
-                    facts
-                        .spawn(Node {
-                            width: px(WIDTH - 160.0 - 50.0),
-                            flex_wrap: FlexWrap::Wrap,
-                            row_gap: px(6),
-                            ..row(6.0)
-                        })
-                        .with_children(|line| {
-                            if in_port {
-                                let services: [(Glyph, &str, u32, fn(&mut Campaign, usize)); 3] = [
-                                    (
-                                        Glyph::Wrench,
-                                        "Reparar",
-                                        ship.repair_cost(),
-                                        Campaign::repair,
-                                    ),
-                                    (Glyph::Ammo, "Rearmar", ship.rearm_cost(), Campaign::rearm),
-                                    (
-                                        Glyph::Crew,
-                                        "Recrutar",
-                                        ship.recruit_cost(),
-                                        Campaign::recruit,
-                                    ),
-                                ];
-                                for (glyph, name, price, service) in services {
-                                    if price > 0 {
-                                        let afford = campaign.supplies >= price;
-                                        spawn_service(
-                                            line,
-                                            f,
-                                            glyph,
-                                            name,
-                                            Some(price),
-                                            afford,
-                                            move |c| {
-                                                service(c, index);
-                                            },
-                                        );
-                                    }
+                    facts.spawn(wrapping(6.0)).with_children(|line| {
+                        if in_port {
+                            let services: [(Glyph, &str, u32, fn(&mut Campaign, usize)); 3] = [
+                                (
+                                    Glyph::Wrench,
+                                    "Reparar",
+                                    ship.repair_cost(),
+                                    Campaign::repair,
+                                ),
+                                (Glyph::Ammo, "Rearmar", ship.rearm_cost(), Campaign::rearm),
+                                (
+                                    Glyph::Crew,
+                                    "Recrutar",
+                                    ship.recruit_cost(),
+                                    Campaign::recruit,
+                                ),
+                            ];
+                            for (glyph, name, price, service) in services {
+                                if price > 0 {
+                                    let afford = campaign.supplies >= price;
+                                    spawn_service(
+                                        line,
+                                        f,
+                                        glyph,
+                                        name,
+                                        Some(price),
+                                        afford,
+                                        move |c| {
+                                            service(c, index);
+                                        },
+                                    );
                                 }
                             }
-                            if campaign.phase != Phase::Fighting {
-                                spawn_magazines(line, f, index);
-                            }
-                            if index > 0 && campaign.phase != Phase::Fighting {
-                                let glyph = Glyph::Career;
-                                spawn_service(
-                                    line,
-                                    f,
-                                    glyph,
-                                    "Assumir comando",
-                                    None,
-                                    true,
-                                    move |c| {
-                                        c.promote(index);
-                                    },
-                                );
-                            }
-                        });
+                        }
+                        if campaign.phase != Phase::Fighting {
+                            spawn_magazines(line, f, index);
+                        }
+                        if index > 0 && campaign.phase != Phase::Fighting {
+                            let glyph = Glyph::Career;
+                            spawn_service(
+                                line,
+                                f,
+                                glyph,
+                                "Assumir comando",
+                                None,
+                                true,
+                                move |c| {
+                                    c.promote(index);
+                                },
+                            );
+                        }
+                    });
                 });
         });
 }
