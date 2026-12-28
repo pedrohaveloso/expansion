@@ -394,14 +394,14 @@ pub fn spawn_page(page: &mut ChildSpawnerCommands, f: &Style, map: &Keymap, wait
     })
     .with_children(|columns| {
         for actions in COLUMNS {
-            columns.spawn(column(6.0)).with_children(|list| {
+            columns.spawn(column(4.0)).with_children(|list| {
                 for (action, _, about) in actions {
                     let action = *action;
                     let open = waiting.0 == Some(action);
                     let changed = map.of(action).0 != action;
                     list.spawn(Node {
                         width: px(width),
-                        height: px(44),
+                        height: px(40),
                         justify_content: JustifyContent::SpaceBetween,
                         ..row(8.0)
                     })
@@ -418,7 +418,7 @@ pub fn spawn_page(page: &mut ChildSpawnerCommands, f: &Style, map: &Keymap, wait
                                 tone,
                                 Node {
                                     min_width: px(84),
-                                    height: px(40),
+                                    height: px(38),
                                     padding: UiRect::horizontal(px(12)),
                                     ..default()
                                 },
