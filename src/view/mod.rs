@@ -4,6 +4,7 @@
 mod analysis;
 mod arcs;
 mod audio;
+mod bearing;
 mod blocks;
 mod cache;
 mod camera;
@@ -267,7 +268,7 @@ pub fn run(options: Options) -> AppExit {
             hud::HudPlugin,
             console::ConsolePlugin,
             squad::SquadPlugin,
-            scores::ScoresPlugin,
+            (scores::ScoresPlugin, bearing::BearingPlugin),
             flights::FlightsPlugin,
             reach::ReachPlugin,
             damage::DamagePlugin,
