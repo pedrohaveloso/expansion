@@ -1298,6 +1298,8 @@ pub fn follow(
     time: Res<Time>,
     game: Res<Game>,
     chart: Res<Chart>,
+    options: Res<super::Options>,
+    mut hand: Local<super::roam::Hand>,
     mut helm: ResMut<Helm>,
     mut shake: ResMut<Shake>,
     camera: Single<(&mut Transform, &mut Projection), With<MainCamera>>,
@@ -1310,8 +1312,18 @@ pub fn follow(
             || me.forward(),
             |id| (game.battle.ship(id).pos - me.pos).normalize_or(DVec3::Z),
         );
-        let ease = (time.delta_secs() * 0.8).min(1.0);
-        helm.look = helm.look.lerp(sight.as_vec3(), ease).normalize_or(Vec3::Z);
+        if options.roam {
+            let view = hand.follow(sight.as_vec3(), game.battle.time, time.delta_secs());
+            helm.look = view.look;
+            helm.up = Vec3::Y;
+            helm.distance = view.distance;
+            helm.zoom = view.zoom.is_some();
+            helm.magnification = view.zoom.unwrap_or(helm.magnification);
+            helm.trigger = view.weapon;
+        } else {
+            let ease = (time.delta_secs() * 0.8).min(1.0);
+            helm.look = helm.look.lerp(sight.as_vec3(), ease).normalize_or(Vec3::Z);
+        }
         let right = helm.look.cross(helm.up).normalize_or(Vec3::X);
         helm.up = right.cross(helm.look).normalize_or(Vec3::Y);
     }

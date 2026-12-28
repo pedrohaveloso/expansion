@@ -55,6 +55,7 @@ src/
     meter.rs     medidas de desempenho no log
     quantity.rs  números que podem ser digitados
     reel.rs      filma uma batalha quadro a quadro
+    roam.rs      câmera das gravações, que se mexe como a de quem joga
     muster.rs    frotas da batalha livre
     analysis.rs  análise de proteção
     chronicle.rs acertos guardados para o relatório
@@ -296,6 +297,7 @@ cargo run -- --demo --mode 2 --rate 4 --shot /caminho/b.png 8 --burst 6
 | Opção | Efeito |
 | --- | --- |
 | `--demo` | o computador pilota todas as naves |
+| `--roam` | com `--demo`, a câmera se mexe como a de quem joga: olha em volta, aproxima no alvo e troca a arma na mão. Serve para gravar vídeos |
 | `--at` | canto da janela na área de trabalho, em pixels: `--at 0 0` ocupa o monitor que começa ali, em vez do principal |
 | `--mode` | 0 livre, 1 a 12 operações, 20 sobrevivência, 21 carreira, 22 campo de tiro, 30 a 34 lições |
 | `--place` | posição em `Place::ALL` |

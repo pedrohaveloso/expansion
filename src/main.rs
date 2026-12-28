@@ -27,6 +27,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Options {
                 options.at = pixels().zip(pixels());
             }
             "--demo" => options.demo = true,
+            "--roam" => options.roam = true,
             "--tour" => options.tour = true,
             "--pause" => options.pause = true,
             "--keys" => options.keys = true,

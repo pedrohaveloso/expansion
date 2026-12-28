@@ -38,6 +38,7 @@ mod radar;
 mod reach;
 mod records;
 pub mod reel;
+mod roam;
 mod rocks;
 mod ruins;
 mod scores;
@@ -85,6 +86,8 @@ pub struct Options {
     pub at: Option<(i32, i32)>,
     /// Start a battle with the computer on every bridge.
     pub demo: bool,
+    /// With `--demo`, move the camera around as somebody playing would.
+    pub roam: bool,
     /// Save a frame after this many seconds, then quit.
     pub shot: Option<(PathBuf, f32)>,
     /// Save a picture of every menu page in this folder, then quit.
