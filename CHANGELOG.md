@@ -13,13 +13,12 @@ O que muda para quem joga, da versão mais nova para a mais antiga.
 - O painel de batalha é um pouco transparente, e a sua nave aparece mais no alto da tela.
 - Em "Duelo" e "Esquadras", escolha contra qual nação lutar.
 - Segurar `Shift` passa do limite de cruzeiro depois de um instante, sem precisar apertar de novo.
-- O relatório aponta o tiro que destruiu a nave e o que ele explodiu.
 - Quando um tiro acerta a sua nave, uma faixa em volta da mira mostra de que lado ele veio e o que ele quebrou. Vire para lá e quem atirou aparece no meio da tela.
 - No painel de batalha, a arma que está na mão mostra tudo, e as outras, só o essencial.
 - Porta-naves: segure `5` para dar ordens aos caças em volta da mira, a todos de uma vez ou por esquadrilha. Eles também patrulham um ponto, aparecem na mesa do mapa e saem por todas as portas do hangar ao mesmo tempo.
 - No quadro de avarias, a porcentagem e os engenheiros aparecem dentro da peça. Pare o cursor em uma para saber para que ela serve.
 - A Oficina mostra o que está na nave e compara as opções de um lugar por vez, em números.
-- O relatório mostra por onde cada tiro entrou e o que ele quebrou, com todos os acertos em uma linha do tempo.
+- O relatório de fim de batalha mostra na planta por onde cada tiro entrou e o que ele quebrou, com os acertos em uma linha do tempo. Uma caveira marca o que destruiu a nave, e uma frase diz o que os seus ferimentos tiveram em comum.
 - O mapa abre acima do painel, com a distância escrita nos círculos e o ponto em que a nave vira para frear. `C` alinha a vista de cima ou de lado.
 - Com esquadra, o canto da tela tem um quadrado por nave aliada, com a ordem dela e o estado.
 - Na sala, quem criou escolhe o lado de cada pessoa ou põe todo mundo do mesmo lado com um clique. Quem entra começa do lado de quem criou.
@@ -55,7 +54,6 @@ O que muda para quem joga, da versão mais nova para a mais antiga.
 - Na campanha, depois de vencer, dá para abordar uma nave inimiga à deriva e tentar trazer munição, peças ou a própria nave. A equipe corre risco.
 - A nave ganha velocidade mais rápido conforme gasta propelente.
 - Análise de proteção, no botão "Proteção" da árvore: escolha a arma, a munição e a distância, aponte para qualquer nave e veja em raio-X o que o tiro atravessa e com que frequência ele a destrói.
-- O relatório de fim de batalha repete em raio-X o tiro que decidiu, lista os acertos graves e diz o que eles tiveram em comum.
 - Nenhum texto tem menos de 18 pixels em uma tela de 1080 linhas.
 - Os nomes das naves não se cobrem mais, no mapa e na batalha. Sem espaço, viram uma contagem ao lado do vizinho.
 - Avisos importantes ficam sempre por cima do quadro de avarias.
