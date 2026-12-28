@@ -103,7 +103,7 @@ struct Runner;
 #[derive(Resource)]
 struct Paint(Livery);
 
-pub fn install(app: &mut App, faction: Faction) {
+pub fn install(app: &mut App) {
     // Nothing is settled before the first count.
     let unready = Unready(Arc::new(AtomicUsize::new(1)));
     if let Some(render) = app.get_sub_app_mut(RenderApp) {
@@ -118,7 +118,7 @@ pub fn install(app: &mut App, faction: Faction) {
     }
     app.insert_resource(unready)
         .init_resource::<Studio>()
-        .insert_resource(Paint(Livery::of(faction)))
+        .insert_resource(Paint(Livery::house()))
         .add_systems(Boot, boot);
     app.main_mut().update_schedule = Some(Boot.intern());
 }
@@ -175,7 +175,7 @@ fn boot(world: &mut World, mut frames: Local<u32>) {
 }
 
 fn raise(world: &mut World) {
-    let display = include_bytes!("../../assets/fonts/NationalPark-SemiBold.ttf");
+    let display = include_bytes!("../../assets/fonts/IBMPlexSansCondensed-SemiBold.ttf");
     let font = world
         .resource_mut::<Assets<Font>>()
         .add(Font::from_bytes(display.to_vec()));

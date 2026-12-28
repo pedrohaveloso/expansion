@@ -8,7 +8,7 @@ use super::menu::Page;
 use super::portraits::close_up;
 use super::quantity;
 use super::tree::{Browsing, Errand, Progress};
-use super::ui::{Style, TRACK, Tone, clickable, column, meter, row};
+use super::ui::{Style, TRACK, Tone, clickable, column, meter, row, tone_of};
 use super::workshop;
 use crate::campaign::ShipRecord;
 use crate::sim::arms::{Belt, Missile, Slug};
@@ -134,8 +134,7 @@ pub fn spawn_magazine(
     root.spawn(workshop::table_sheet(f)).with_children(|sheet| {
         if ship.torpedoes > 0 {
             let share = (loadout.bulk() / room) as f32;
-            let heads = ["Alcance km", "Perfura mm", "Estilhaços"];
-            spawn_head(sheet, f, "Mísseis", &heads, share);
+            spawn_head(sheet, f, "Mísseis", &MISSILE_HEADS, share);
             let step = (ship.torpedoes / 16).max(1) as i32;
             for (slot, kind) in choice.missiles.iter().enumerate() {
                 let count = loadout.missiles.lots.get(slot).map_or(0, |lot| lot.1);
@@ -178,8 +177,7 @@ pub fn spawn_magazine(
         }
         if ship.rail_slugs > 0 {
             let share = loadout.slugs.total() as f32 / ship.rail_slugs as f32;
-            let heads = ["Perfura", "Dano por dentro", "Fogo"];
-            spawn_head(sheet, f, "Railgun", &heads, share);
+            spawn_head(sheet, f, "Railgun", &SLUG_HEADS, share);
             let step = (ship.rail_slugs / 20).max(1) as i32;
             for (slot, kind) in choice.slugs.iter().enumerate() {
                 let count = loadout.slugs.lots.get(slot).map_or(0, |lot| lot.1);
@@ -227,6 +225,8 @@ pub fn spawn_magazine(
 }
 
 /// Width of the pictures, of each figure and of the bar of a magazine.
+const MISSILE_HEADS: [&str; 3] = ["Alcance (km)", "Perfuração (mm)", "Estilhaços"];
+const SLUG_HEADS: [&str; 3] = ["Perfuração", "Dano por dentro", "Fogo"];
 const PICTURE: f32 = 126.0;
 const FACT: f32 = 150.0;
 const BAR: f32 = 190.0;
@@ -354,11 +354,7 @@ fn spawn_belts(
     loaded: Belt,
 ) {
     for belt in Belt::ALL {
-        let tone = if belt == loaded {
-            Tone::Chosen
-        } else {
-            Tone::Plain
-        };
+        let tone = tone_of(belt == loaded);
         let ink = f.ink(tone);
         let node = Node {
             flex_grow: 1.0,
@@ -407,11 +403,7 @@ fn spawn_hangar(
         words.spawn(f.text(&format!("{count} caças"), 18.0, f.livery.soft));
     });
     for craft in ShipClass::craft(class.faction()) {
-        let tone = if craft == flights[flight] {
-            Tone::Chosen
-        } else {
-            Tone::Plain
-        };
+        let tone = tone_of(craft == flights[flight]);
         let ink = f.ink(tone);
         let ship = spec(craft);
         let node = Node {
@@ -480,4 +472,18 @@ fn slug_facts(kind: Slug) -> [String; 3] {
         String::new()
     };
     [change(spec.penetration), change(spec.spall), fire]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::view::ui::measure;
+
+    #[test]
+    fn every_heading_fits_its_column() {
+        for words in MISSILE_HEADS.into_iter().chain(SLUG_HEADS) {
+            let wide = measure(words, 18.0);
+            assert!(wide <= FACT - 10.0, "{words} is {wide:.0}");
+        }
+    }
 }

@@ -5,10 +5,12 @@ use super::Options;
 use super::campaign::Journey;
 use super::game::{Game, MAX_SHIPS, Mode, Plan, Recruit, Screen, Setup, launch, step_battle};
 use super::glyphs::{self, Glyph};
-use super::menu::{Page, page_title};
+use super::menu::{CONTENT, Page, page_title};
 use super::portraits::close_up;
 use super::tree::Progress;
-use super::ui::{GOOD, Style, Tone, WARN, clickable, column, row, set_text};
+use super::ui::{
+    Clickable, Drawing, GOOD, Style, Tone, WARN, clickable, column, row, set_text, tone_of,
+};
 use crate::campaign::Campaign;
 use crate::net::guest::Guest;
 use crate::net::host::Host;
@@ -63,6 +65,8 @@ struct Person {
     name: String,
     class: ShipClass,
     side: u8,
+    /// Side they last asked for. The host may have put them on another one since.
+    asked: Option<u8>,
     loadout: Loadout,
     line: Option<(f64, bool)>,
     /// Chose to leave the battle under way, so it does not call them back.
@@ -75,6 +79,8 @@ struct Room {
     people: Vec<Person>,
     /// Connected but not introduced yet, and since when.
     strangers: Vec<(PeerId, Instant)>,
+    /// Side of the host, which those beside them follow when it changes.
+    own: u8,
     /// Guests of the battle under way.
     table: Option<Host>,
     battles: u32,
@@ -311,8 +317,11 @@ impl Plugin for OnlinePlugin {
         .add_systems(
             Update,
             (
-                (type_name, refresh_page).run_if(in_state(Screen::Menu)),
-                write_lines,
+                (type_name, refresh_page)
+                    .chain()
+                    .before(super::menu::show_page)
+                    .run_if(in_state(Screen::Menu)),
+                (write_lines, light_letters.run_if(resource_exists::<Style>)).in_set(Drawing::Fill),
             ),
         );
     }
@@ -322,7 +331,10 @@ impl Plugin for OnlinePlugin {
 fn obey_switches(options: Res<Options>, mut online: ResMut<Online>, mut page: ResMut<Page>) {
     if options.host {
         online.open_room();
-        *page = Page::Online;
+        // A page may be asked for too, to see it with the room open.
+        if options.page == 0 {
+            *page = Page::Online;
+        }
     } else if let Some(code) = &options.join {
         online.enter_room(code);
         *page = Page::Online;
@@ -361,6 +373,7 @@ impl Online {
             code: None,
             people: Vec::new(),
             strangers: Vec::new(),
+            own: 0,
             table: None,
             battles: 0,
             told: Vec::new(),
@@ -420,6 +433,7 @@ fn gather(
             {
                 room.fill_vacancies(&mut game.battle, plan);
             }
+            room.follow_host(setup.own_side() as u8);
             let guests: Vec<Recruit> = room
                 .people
                 .iter()
@@ -556,7 +570,9 @@ impl Room {
                     id,
                     name: clean_name(&name),
                     class: ShipClass::Gibraltar,
-                    side: 0,
+                    // Everybody arrives beside the host.
+                    side: self.own,
+                    asked: None,
                     loadout: Loadout::standard(crate::career::first_ship(Faction::Earth)),
                     line: None,
                     left: false,
@@ -572,7 +588,12 @@ impl Room {
                     && ShipClass::ALL.contains(&class)
                 {
                     person.class = class;
-                    person.side = side.min(2);
+                    let side = side.min(2);
+                    // What they start with is not a request, and a new ship is not one either.
+                    if person.asked.is_some_and(|asked| asked != side) {
+                        person.side = side;
+                    }
+                    person.asked = Some(side);
                     person.loadout = loadout.or_standard(class);
                 }
             }
@@ -705,6 +726,12 @@ impl Visit {
                 "O anfitrião tem uma versão antiga. Peça para fechar e abrir o jogo.",
             ),
             ToGuest::Lobby(lobby) => {
+                let seat = |lobby: &Lobby| lobby.players.get(lobby.you).map(|you| you.side);
+                let before = self.lobby.as_deref().and_then(seat);
+                // Only a change made by the host overrides what we have just asked for.
+                if let Some(side) = seat(&lobby).filter(|side| Some(*side) != before) {
+                    self.side = side.min(2);
+                }
                 self.lobby = Some(lobby);
                 Heard::Nothing
             }
@@ -1114,7 +1141,52 @@ fn type_name(mut keys: MessageReader<KeyboardInput>, page: Res<Page>, mut online
     }
 }
 
+impl Room {
+    /// When the side of the host gets another letter, whoever was on it goes along.
+    fn follow_host(&mut self, own: u8) {
+        if self.own == own {
+            return;
+        }
+        for person in self.people.iter_mut().filter(|p| p.side == self.own) {
+            person.side = own;
+        }
+        self.own = own;
+    }
+
+    /// Everybody beside the host, or one after the other on the three sides.
+    fn share(&mut self, own: u8, apart: bool) {
+        for (index, person) in self.people.iter_mut().enumerate() {
+            person.side = if apart {
+                (own + 1 + index as u8) % 3
+            } else {
+                own
+            };
+        }
+    }
+
+    /// Puts one player on a side, the host being the first of them.
+    fn seat(&mut self, setup: &mut Setup, player: usize, side: u8) {
+        match player.checked_sub(1) {
+            // Moving away from the others is the point here, so nobody follows.
+            None => {
+                let nation = setup.faction() as usize;
+                setup.fleets[nation].side = side;
+                self.own = side;
+            }
+            Some(guest) => {
+                if let Some(person) = self.people.get_mut(guest) {
+                    person.side = side;
+                }
+            }
+        }
+    }
+}
+
 impl Online {
+    pub fn is_in_room(&self) -> bool {
+        !matches!(self.role, Role::Alone)
+    }
+
     fn finish_name(&mut self) {
         self.editing = false;
         self.profile.name = clean_name(&self.profile.name);
@@ -1123,31 +1195,105 @@ impl Online {
         }
     }
 
-    /// Everything on the page that calls for drawing it again when it changes.
-    fn look(&self) -> String {
+    /// Everything on the page that calls for drawing it again when it changes. The sides light
+    /// up by themselves, except where fleets hang on them.
+    fn look(&self, fleets: bool) -> String {
         match &self.role {
             Role::Alone => format!("{:?}", self.trouble),
             Role::Host(room) => {
                 let people: Vec<_> = room
                     .people
                     .iter()
-                    .map(|person| (&person.name, person.class, person.side))
+                    .map(|person| (&person.name, person.class, person.side * u8::from(fleets)))
                     .collect();
                 format!("{:?}{people:?}", room.code)
             }
-            Role::Guest(visit) => format!(
-                "{}{}{}{:?}",
-                visit.connected, visit.retrying, visit.side, visit.lobby
-            ),
+            Role::Guest(visit) => {
+                let lobby = visit.lobby.as_ref().map(|lobby| {
+                    let players = lobby.players.iter();
+                    let players: Vec<_> = players.map(|one| (&one.name, one.class)).collect();
+                    let squadron = &lobby.squadron;
+                    (players, lobby.you, lobby.mode, squadron, lobby.fighting)
+                });
+                format!("{}{}{lobby:?}", visit.connected, visit.retrying)
+            }
+        }
+    }
+
+    /// The side each person in the room is on, the host first.
+    fn sides(&self, setup: &Setup) -> Vec<u8> {
+        match &self.role {
+            Role::Alone => Vec::new(),
+            Role::Host(room) => {
+                let guests = room.people.iter().map(|person| person.side);
+                std::iter::once(setup.own_side() as u8)
+                    .chain(guests)
+                    .collect()
+            }
+            Role::Guest(visit) => {
+                let lobby = visit.lobby.iter();
+                let players = lobby.flat_map(|lobby| &lobby.players);
+                players.map(|player| player.side).collect()
+            }
         }
     }
 }
 
-fn refresh_page(mut online: ResMut<Online>, mut page: ResMut<Page>) {
-    if *page != Page::Online {
+/// One of the three letters beside a person.
+#[derive(Component)]
+struct Letter {
+    player: usize,
+    side: u8,
+}
+
+/// The side of somebody who is not ours to move.
+#[derive(Component)]
+struct SideOf(usize);
+
+const SIDES: [&str; 3] = ["A", "B", "C"];
+
+/// Shows a change of side without drawing the page again.
+fn light_letters(
+    online: Res<Online>,
+    setup: Res<Setup>,
+    style: Res<Style>,
+    mut letters: Query<(&Letter, &mut Clickable, &Children)>,
+    mut inks: Query<&mut TextColor>,
+    mut told: Query<(&SideOf, &mut Text)>,
+) {
+    if letters.is_empty() && told.is_empty() {
         return;
     }
-    let look = online.look();
+    let sides = online.sides(&setup);
+    let side_of = |player: usize| sides.get(player).map_or(0, |side| (*side).min(2));
+    for (letter, mut button, children) in &mut letters {
+        let tone = tone_of(side_of(letter.player) == letter.side);
+        if button.0 == tone {
+            continue;
+        }
+        button.0 = tone;
+        for child in children {
+            if let Ok(mut ink) = inks.get_mut(*child) {
+                ink.0 = style.ink(tone);
+            }
+        }
+    }
+    for (whose, mut text) in &mut told {
+        set_text(&mut text, SIDES[usize::from(side_of(whose.0))].into());
+    }
+}
+
+fn refresh_page(mut online: ResMut<Online>, mut page: ResMut<Page>) {
+    let shown = match *page {
+        Page::Online => true,
+        // The sides of the players are there too.
+        Page::Custom => matches!(online.role, Role::Host(_)),
+        _ => false,
+    };
+    if !shown {
+        return;
+    }
+    let look = online.look(*page == Page::Custom);
     if look != online.drawn {
         online.drawn = look;
         page.set_changed();
@@ -1173,17 +1319,23 @@ fn write_lines(online: Res<Online>, mut labels: Query<(&Label, &mut Text)>) {
     }
 }
 
-/// Reminder, on every page, of who is waiting in the room.
-pub fn spawn_banner(root: &mut ChildSpawnerCommands, f: &Style) {
+/// Reminder, on every page, of who is waiting in the room, over the free space beside it.
+pub fn spawn_banner(root: &mut ChildSpawnerCommands, f: &Style, page: Page) {
+    // The figures of the ship take the corner of the workshop.
+    let taken = if matches!(page, Page::Munitions(_)) {
+        super::workshop::FIGURES
+    } else {
+        0.0
+    };
     root.spawn((
         Node {
             position_type: PositionType::Absolute,
-            right: px(48),
-            top: px(36),
+            right: px(48.0 + taken),
+            top: px(if taken > 0.0 { 58 } else { 36 }),
             ..default()
         },
         Pickable::IGNORE,
-        children![(f.bold("", 20.0, GOOD), Label::Banner)],
+        children![(f.bold("", 20.0, GOOD), TextShadow::default(), Label::Banner)],
     ));
 }
 
@@ -1326,10 +1478,12 @@ fn spawn_seat(
     player: Option<&Player>,
     you: bool,
     line: Option<usize>,
+    index: usize,
+    hold: Hold,
 ) {
     let paint = &f.livery;
     let fill = if player.is_some() {
-        paint.lift
+        paint.pale.with_alpha(0.05)
     } else {
         paint.deep
     };
@@ -1366,12 +1520,135 @@ fn spawn_seat(
             },
             children![f.text(spec(player.class).name, 19.0, paint.pale)],
         ));
-        let side = ["A", "B", "C"][usize::from(player.side.min(2))];
-        seat.spawn(f.bold(side, 28.0, paint.pale));
+        let free = match hold {
+            Hold::Host => true,
+            Hold::Guest => you,
+            Hold::Nobody => false,
+        };
+        if free {
+            spawn_letters(seat, f, player.side, index);
+        } else {
+            let side = SIDES[usize::from(player.side.min(2))];
+            seat.spawn((f.bold(side, 24.0, paint.pale), SideOf(index)));
+        }
         if let Some(index) = line {
             seat.spawn((f.text("", 18.0, GOOD), Label::Line(index)));
         }
     });
+}
+
+/// Who may change the sides on the list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hold {
+    /// Everybody's.
+    Host,
+    /// Only their own.
+    Guest,
+    Nobody,
+}
+
+/// The three sides, with the one a player is on lit.
+fn spawn_letters(line: &mut ChildSpawnerCommands, f: &Style, side: u8, player: usize) {
+    line.spawn(row(2.0)).with_children(|letters| {
+        for (index, label) in SIDES.into_iter().enumerate() {
+            let choice = index as u8;
+            let tone = tone_of(side.min(2) == choice);
+            letters.spawn((
+                Letter {
+                    player,
+                    side: choice,
+                },
+                clickable(
+                    tone,
+                    Node {
+                        width: px(42),
+                        height: px(42),
+                        ..default()
+                    },
+                ),
+                children![f.bold(label, 20.0, f.ink(tone))],
+                observe(
+                    move |_: On<Activate>,
+                          mut online: ResMut<Online>,
+                          mut setup: ResMut<Setup>,
+                          mut page: ResMut<Page>| {
+                        // Our side is that of our fleet, listed on the page of the battle.
+                        if *page == Page::Custom {
+                            page.set_changed();
+                        }
+                        match &mut online.role {
+                            Role::Host(room) => room.seat(&mut setup, player, choice),
+                            Role::Guest(visit) => visit.side = choice,
+                            Role::Alone => {}
+                        }
+                    },
+                ),
+            ));
+        }
+    });
+}
+
+/// Two ways to share the sides in one click.
+fn spawn_teams(line: &mut ChildSpawnerCommands, f: &Style) {
+    for (label, apart) in [("Todos do mesmo lado", false), ("Cada um de um lado", true)] {
+        line.spawn((
+            clickable(
+                Tone::Plain,
+                Node {
+                    height: px(42),
+                    padding: UiRect::horizontal(px(16)),
+                    ..default()
+                },
+            ),
+            children![f.bold(label, 19.0, f.livery.pale)],
+            observe(
+                move |_: On<Activate>, mut online: ResMut<Online>, setup: Res<Setup>| {
+                    if let Role::Host(room) = &mut online.role {
+                        room.share(setup.own_side() as u8, apart);
+                    }
+                },
+            ),
+        ));
+    }
+}
+
+/// On the page of a free battle, the side of each person in the room.
+pub fn spawn_sides(page: &mut ChildSpawnerCommands, f: &Style, online: &Online, setup: &Setup) {
+    let Role::Host(room) = &online.role else {
+        return;
+    };
+    if room.people.is_empty() {
+        return;
+    }
+    page.spawn(Node {
+        flex_wrap: FlexWrap::Wrap,
+        row_gap: px(6),
+        ..row(24.0)
+    })
+    .with_children(|line| {
+        let players = players_of(room, online, setup);
+        for (index, player) in players.iter().enumerate() {
+            line.spawn(row(9.0)).with_children(|one| {
+                one.spawn(f.bold(&player.name, 19.0, f.livery.pale));
+                spawn_letters(one, f, player.side, index);
+            });
+        }
+    });
+}
+
+/// Everybody in the room, the host first.
+fn players_of(room: &Room, online: &Online, setup: &Setup) -> Vec<Player> {
+    let host = Player {
+        name: online.profile.name.clone(),
+        class: setup.player,
+        side: setup.own_side() as u8,
+    };
+    let guests = room.people.iter().map(|person| Player {
+        name: person.name.clone(),
+        class: person.class,
+        side: person.side,
+    });
+    std::iter::once(host).chain(guests).collect()
 }
 
 fn spawn_seats(
@@ -1379,6 +1656,7 @@ fn spawn_seats(
     f: &Style,
     players: &[Player],
     you: usize,
+    hold: Hold,
     line: impl Fn(usize) -> Option<usize>,
 ) {
     page.spawn(Node {
@@ -1387,7 +1665,8 @@ fn spawn_seats(
     })
     .with_children(|list| {
         for index in 0..MAX_PLAYERS {
-            spawn_seat(list, f, players.get(index), index == you, line(index));
+            let player = players.get(index);
+            spawn_seat(list, f, player, index == you, line(index), index, hold);
         }
     });
 }
@@ -1404,22 +1683,18 @@ fn spawn_room(
         spawn_exit(page, f, "Cancelar");
         return;
     }
-    let host = Player {
-        name: online.profile.name.clone(),
-        class: setup.player,
-        side: setup.fleets[setup.faction() as usize].side,
-    };
-    let guests = room.people.iter().map(|person| Player {
-        name: person.name.clone(),
-        class: person.class,
-        side: person.side,
-    });
-    let players: Vec<Player> = std::iter::once(host).chain(guests).collect();
+    let players = players_of(room, online, setup);
     page.spawn((
         f.action(Tone::Primary, Some(Glyph::Copy), "Copiar código", None),
         observe(copy_code),
     ));
-    spawn_seats(page, f, &players, 0, |index| index.checked_sub(1));
+    spawn_seats(page, f, &players, 0, Hold::Host, |index| {
+        index.checked_sub(1)
+    });
+    if players.len() > 1 {
+        page.spawn(row(6.0))
+            .with_children(|line| spawn_teams(line, f));
+    }
     page.spawn(Node {
         flex_wrap: FlexWrap::Wrap,
         column_gap: px(6),
@@ -1464,7 +1739,7 @@ fn spawn_room(
                 clickable(
                     Tone::Plain,
                     Node {
-                        width: px(418),
+                        width: px((CONTENT - 6.0) / 2.0),
                         height: px(78),
                         padding: UiRect::horizontal(px(18)),
                         column_gap: px(18),
@@ -1539,7 +1814,13 @@ fn spawn_visit(
         spawn_exit(page, f, "Cancelar");
         return;
     };
-    spawn_seats(page, f, &lobby.players, lobby.you, |index| {
+    // The other battles put everybody on the same side.
+    let hold = if lobby.mode == Some(Mode::Custom) {
+        Hold::Guest
+    } else {
+        Hold::Nobody
+    };
+    spawn_seats(page, f, &lobby.players, lobby.you, hold, |index| {
         (index == lobby.you).then_some(0)
     });
     let (glyph, title, about) = plans(lobby);
@@ -1574,40 +1855,6 @@ fn spawn_visit(
             20.0,
             WARN,
         ));
-    }
-    if lobby.mode == Some(Mode::Custom) {
-        page.spawn(row(2.0)).with_children(|line| {
-            line.spawn((
-                Node {
-                    margin: UiRect::right(px(14)),
-                    ..default()
-                },
-                children![f.bold("Seu lado", 21.0, paint.soft)],
-            ));
-            for (side, label) in ["A", "B", "C"].into_iter().enumerate() {
-                let tone = if usize::from(visit.side) == side {
-                    Tone::Chosen
-                } else {
-                    Tone::Plain
-                };
-                line.spawn((
-                    clickable(
-                        tone,
-                        Node {
-                            width: px(48),
-                            height: px(46),
-                            ..default()
-                        },
-                    ),
-                    children![f.bold(label, 22.0, f.ink(tone))],
-                    observe(move |_: On<Activate>, mut online: ResMut<Online>| {
-                        if let Role::Guest(visit) = &mut online.role {
-                            visit.side = side as u8;
-                        }
-                    }),
-                ));
-            }
-        });
     }
     if lobby.fighting {
         page.spawn(f.bold(
@@ -1714,19 +1961,132 @@ mod tests {
         }
     }
 
+    fn person(name: &str, side: u8) -> Person {
+        Person {
+            id: PeerId::default(),
+            name: name.into(),
+            class: ShipClass::Gibraltar,
+            side,
+            asked: None,
+            loadout: Loadout::standard(ShipClass::Gibraltar),
+            line: None,
+            left: false,
+        }
+    }
+
+    fn sides(room: &Room) -> Vec<u8> {
+        room.people.iter().map(|person| person.side).collect()
+    }
+
     #[test]
-    fn whoever_never_says_hello_is_shown_the_door() {
-        let mut room = Room {
+    fn the_host_puts_each_player_on_a_side() {
+        let (mut room, mut setup) = (room(), Setup::default());
+        room.own = setup.own_side() as u8;
+        let own = room.own;
+        room.people = vec![person("Ana", own), person("Beto", (own + 1) % 3)];
+        room.share(own, false);
+        assert_eq!(sides(&room), [own, own]);
+        room.seat(&mut setup, 2, (own + 2) % 3);
+        assert_eq!(sides(&room), [own, (own + 2) % 3]);
+        // The host alone goes to another side, and nobody follows.
+        room.seat(&mut setup, 0, (own + 1) % 3);
+        room.follow_host(setup.own_side() as u8);
+        assert_eq!(setup.own_side(), usize::from((own + 1) % 3));
+        assert_eq!(sides(&room)[0], own);
+        room.share(own, true);
+        assert!(!sides(&room).contains(&own));
+    }
+
+    #[test]
+    fn friends_stay_together_when_the_side_changes_its_letter() {
+        let mut room = room();
+        room.people = vec![person("Ana", 0), person("Beto", 2)];
+        room.follow_host(1);
+        assert_eq!(sides(&room), [1, 2]);
+    }
+
+    #[test]
+    fn a_change_of_side_lights_the_letters_without_a_new_page() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut room = room();
+        room.people = vec![person("Ana", 0)];
+        let mut online = Online {
+            role: Role::Host(room),
+            ..Online::default()
+        };
+        let (before, listed) = (online.look(false), online.look(true));
+        let mut world = World::new();
+        world.insert_resource(Style::bare());
+        world.insert_resource(Setup::default());
+        let draw = |mut commands: Commands, f: Res<Style>| {
+            commands
+                .spawn(Node::default())
+                .with_children(|line| spawn_letters(line, &f, 0, 1));
+        };
+        world.run_system_once(draw).expect("drawn");
+        if let Role::Host(room) = &mut online.role {
+            room.seat(&mut Setup::default(), 1, 2);
+        }
+        assert_eq!(online.look(false), before, "the page would be drawn again");
+        assert_ne!(online.look(true), listed, "the fleets hang on the sides");
+        world.insert_resource(online);
+        world.run_system_once(light_letters).expect("lit");
+        let mut letters: Vec<_> = world
+            .query::<(&Letter, &Clickable)>()
+            .iter(&world)
+            .map(|(letter, button)| (letter.side, button.0))
+            .collect();
+        letters.sort_by_key(|(side, _)| *side);
+        assert_eq!(
+            letters,
+            [(0, Tone::Plain), (1, Tone::Plain), (2, Tone::Chosen)]
+        );
+    }
+
+    #[test]
+    fn a_guest_changes_side_only_by_asking() {
+        let mut room = room();
+        room.own = 1;
+        let id = PeerId::default();
+        let hello = ToHost::Hello {
+            protocol: PROTOCOL,
+            name: "Beto".into(),
+        };
+        room.answer(id, hello, None);
+        let choice = |side: u8| ToHost::Choice {
+            class: ShipClass::Gibraltar,
+            side,
+            loadout: Loadout::standard(ShipClass::Gibraltar),
+        };
+        room.answer(id, choice(0), None);
+        assert_eq!(sides(&room), [1], "arrives beside the host");
+        room.people[0].side = 2;
+        room.answer(id, choice(0), None);
+        assert_eq!(sides(&room), [2], "a new ship is not a new side");
+        room.answer(id, choice(9), None);
+        assert_eq!(sides(&room), [2]);
+        room.answer(id, choice(1), None);
+        assert_eq!(sides(&room), [1]);
+    }
+
+    fn room() -> Room {
+        Room {
             link: Link::host(1, Reach::Local),
             code: None,
             people: Vec::new(),
             strangers: Vec::new(),
+            own: 0,
             table: None,
             battles: 0,
             told: Vec::new(),
             waited: 0.0,
             verdict_sent: false,
-        };
+        }
+    }
+
+    #[test]
+    fn whoever_never_says_hello_is_shown_the_door() {
+        let mut room = room();
         serve(&mut room, |room| room.code.is_some());
         let code = room.code.clone().expect("open");
 

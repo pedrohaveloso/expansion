@@ -8,7 +8,7 @@ use super::portraits::close_up;
 use super::quantity;
 use super::sheet::ROMAN;
 use super::tree::{Browsing, Errand};
-use super::ui::{Style, Tone, clickable, column, row};
+use super::ui::{Style, Tone, clickable, column, row, tone_of};
 use crate::sim::spec::{Branch, Faction, ShipClass, spec};
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
@@ -28,9 +28,13 @@ pub struct Roll(usize);
 #[derive(Component)]
 pub struct Thumb(usize);
 
-/// How far down each list was. The page is drawn again after every change.
+/// How far down each list was, and the mark beside it. The page is drawn again after every
+/// change, and a list only knows its own height once it is on screen.
 #[derive(Resource, Default)]
-pub struct Rolled([f32; 3]);
+pub struct Rolled {
+    down: [f32; 3],
+    marks: [Option<Node>; 3],
+}
 
 /// Ships of a nation with how many there are of each, line by line and from small to large.
 fn lines(setup: &Setup, faction: Faction) -> Vec<(ShipClass, usize)> {
@@ -73,7 +77,7 @@ pub fn spawn(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, rolled: 
                 ))
                 .with_children(|fleet| {
                     spawn_head(fleet, f, setup, faction);
-                    spawn_list(fleet, f, setup, faction, rolled.0[faction as usize]);
+                    spawn_list(fleet, f, setup, faction, rolled);
                     spawn_more(fleet, f, faction);
                 });
         }
@@ -92,7 +96,7 @@ fn spawn_head(fleet: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, factio
                 padding: UiRect::all(px(10)),
                 ..row(10.0)
             },
-            BackgroundColor(f.livery.lift),
+            BackgroundColor(f.livery.pale.with_alpha(0.05)),
         ))
         .with_children(|head| {
             head.spawn(f.flag(faction, 57.0));
@@ -108,11 +112,7 @@ fn spawn_head(fleet: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, factio
             head.spawn(f.text("Lado", 18.0, f.livery.soft));
             head.spawn(row(2.0)).with_children(|sides| {
                 for (side, label) in ["A", "B", "C"].into_iter().enumerate() {
-                    let tone = if usize::from(setup.fleets[index].side) == side {
-                        Tone::Chosen
-                    } else {
-                        Tone::Plain
-                    };
+                    let tone = tone_of(usize::from(setup.fleets[index].side) == side);
                     sides.spawn((
                         clickable(tone, square(36.0)),
                         children![f.bold(label, 18.0, f.ink(tone))],
@@ -144,7 +144,7 @@ fn spawn_list(
     f: &Style,
     setup: &Setup,
     faction: Faction,
-    rolled: f32,
+    rolled: &Rolled,
 ) {
     let frame = Node {
         width: percent(100),
@@ -157,7 +157,7 @@ fn spawn_list(
         frame
             .spawn((
                 Roll(faction as usize),
-                ScrollPosition(Vec2::new(0.0, rolled)),
+                ScrollPosition(Vec2::new(0.0, rolled.down[faction as usize])),
                 Node {
                     width: percent(100),
                     // A list as tall as its lines would push the foot of the page out of sight.
@@ -179,13 +179,13 @@ fn spawn_list(
             });
         frame.spawn((
             Thumb(faction as usize),
-            Node {
+            rolled.marks[faction as usize].clone().unwrap_or(Node {
                 position_type: PositionType::Absolute,
                 right: px(0),
                 width: px(3),
                 display: Display::None,
                 ..default()
-            },
+            }),
             BackgroundColor(f.livery.soft),
         ));
     });
@@ -313,18 +313,23 @@ pub fn roll(
         let scale = node.inverse_scale_factor();
         let most = ((node.content_size().y - node.size().y) * scale).max(0.0);
         position.y = (position.y - wheel.delta.y * step).clamp(0.0, most);
-        rolled.0[list.0] = position.y;
+        rolled.down[list.0] = position.y;
     }
 }
 
 pub fn show_thumbs(
     lists: Query<(&Roll, &ScrollPosition, &ComputedNode)>,
     mut thumbs: Query<(&Thumb, &mut Node)>,
+    mut rolled: ResMut<Rolled>,
 ) {
     for (thumb, mut node) in &mut thumbs {
         let Some((_, position, list)) = lists.iter().find(|(list, ..)| list.0 == thumb.0) else {
             continue;
         };
+        if list.size().y <= 0.0 {
+            // Just drawn; it still has the mark of the last one.
+            continue;
+        }
         let whole = list.content_size().y;
         let part = if whole > 0.0 {
             list.size().y / whole
@@ -343,7 +348,10 @@ pub fn show_thumbs(
             height: percent(part * 100.0),
             ..node.clone()
         };
-        node.set_if_neq(next);
+        if *node != next {
+            rolled.marks[thumb.0] = Some(next.clone());
+            *node = next;
+        }
     }
 }
 

@@ -1,7 +1,7 @@
 //! The look of every screen: type, paint, pictures and the few parts they are built from.
 //! `DESIGN.md` explains the choices.
 
-use super::game::Setup;
+use super::game::{Game, Screen};
 use super::glyphs::Glyph;
 use super::keys::relabel;
 use super::splash::Drafts;
@@ -10,15 +10,17 @@ use crate::sim::arms::{Belt, Cannon, Missile, Rail, Slug, Special};
 use crate::sim::field::Place;
 use crate::sim::fit::{Bay, Cooling, Plating};
 use crate::sim::ship::Ship;
-use crate::sim::spec::{Faction, ShipClass, spec};
-use bevy::asset::embedded_asset;
+use crate::sim::spec::{Faction, ShipClass};
+use bevy::asset::{RenderAssetUsages, embedded_asset};
+use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::ShaderRef;
 use bevy::text::FontFeatureTag;
-use bevy::ui::Pressed;
+use bevy::ui::{Pressed, UiGlobalTransform, UiSystems};
 use bevy::ui_widgets::Button;
+use bevy::window::PrimaryWindow;
 
 /// Text over space and over the metal of the battle.
 pub const TEXT: Color = Color::srgb(0.902, 0.898, 0.855);
@@ -95,9 +97,33 @@ impl Livery {
     }
 }
 
+impl Livery {
+    /// Graphite, for everything that is not a battle: the menus belong to no nation. The
+    /// accent is the light on the planet of the icon.
+    pub fn house() -> Self {
+        let hex = |value: u32| {
+            let [_, r, g, b] = value.to_be_bytes();
+            Color::srgb_u8(r, g, b)
+        };
+        Self {
+            field: hex(0x26_282B),
+            lift: hex(0x39_3C41),
+            deep: hex(0x10_1113),
+            edge: hex(0x5E_6267),
+            mark: hex(0xF0_A05A),
+            pale: hex(0xE6_E5DA),
+            soft: hex(0xB3_B6B7),
+            paint: hex(0x7D_2420),
+            band: hex(0xF0_A05A),
+        }
+    }
+}
+
 /// Console of the battle: how tall it is, and the bay left open for the ship.
 pub const CONSOLE: f32 = 238.0;
 const BAY: Vec4 = Vec4::new(CONSOLE, 136.0, 394.0, 336.0);
+/// How much of the console covers what is behind it. The bands and the rim stay solid.
+const GLASS: f32 = 0.76;
 
 /// Sheet of metal, drawn by `metal.wesl`.
 #[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
@@ -120,9 +146,10 @@ struct Sheet {
 impl Metal {
     fn new(livery: &Livery, bay: Vec4) -> Self {
         let ink = |color: Color| color.to_linear().to_vec4();
+        let cover = if bay == Vec4::ZERO { 1.0 } else { GLASS };
         Self {
             sheet: Sheet {
-                high: ink(livery.field.mix(&livery.lift, 0.45)),
+                high: ink(livery.field.mix(&livery.lift, 0.45)).with_w(cover),
                 middle: ink(livery.field),
                 low: ink(livery.field.mix(&livery.deep, 0.42)),
                 edge: ink(livery.edge),
@@ -140,22 +167,75 @@ impl UiMaterial for Metal {
     }
 }
 
+/// A page of the menu reaches the screen whole: it is built and filled in the same frame, and
+/// painted once its layout is known.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Drawing {
+    /// Spawns what is missing.
+    Build,
+    /// Writes the texts that follow something else.
+    Fill,
+}
+
+/// Whether the pointer is over something. What was spawned in this frame has not been told yet.
+pub fn is_under(
+    fresh: bool,
+    hovered: Hovered,
+    (node, place): (&ComputedNode, &UiGlobalTransform),
+    window: &Window,
+) -> bool {
+    if fresh {
+        let cursor = window.physical_cursor_position();
+        cursor.is_some_and(|at| node.contains_point(*place, at))
+    } else {
+        hovered.get()
+    }
+}
+
 pub struct UiKitPlugin;
 
 impl Plugin for UiKitPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "metal.wesl");
         app.add_plugins(UiMaterialPlugin::<Metal>::default())
+            .add_systems(OnExit(Screen::Menu), dress_for_battle)
+            .add_systems(OnEnter(Screen::Menu), dress_for_menu)
+            .configure_sets(Update, (Drawing::Build, Drawing::Fill).chain())
+            .add_systems(
+                PostUpdate,
+                paint_buttons
+                    .after(UiSystems::PostLayout)
+                    .run_if(resource_exists::<Style>),
+            )
             .add_systems(
                 Update,
-                (
-                    paint_buttons,
-                    paint_metal,
-                    super::plan::paint,
-                    super::plan::grow_traces,
-                ),
+                (paint_metal, super::plan::paint, super::plan::grow_traces),
             );
     }
+}
+
+/// In a battle everything is made of the metal of our nation, and outside of it, of the
+/// graphite of the game.
+fn dress_for_battle(mut style: ResMut<Style>, game: Res<Game>) {
+    style.livery = Livery::of(game.me().spec.faction);
+}
+
+fn dress_for_menu(mut style: ResMut<Style>) {
+    style.livery = Livery::house();
+}
+
+/// The icon of the game.
+fn badge() -> Image {
+    let bytes = include_bytes!("../../assets/icon.png");
+    Image::from_buffer(
+        bytes,
+        ImageType::Extension("png"),
+        CompressedImageFormats::NONE,
+        true,
+        ImageSampler::linear(),
+        RenderAssetUsages::RENDER_WORLD,
+    )
+    .unwrap_or_default()
 }
 
 /// Every sheet on screen wears the metal of the nation in use.
@@ -180,6 +260,7 @@ fn paint_metal(
 pub struct Style {
     body: Handle<Font>,
     label: Handle<Font>,
+    badge: Handle<Image>,
     sheet: Handle<Metal>,
     console: Handle<Metal>,
     glyphs: Vec<Handle<Image>>,
@@ -206,11 +287,10 @@ pub fn load_style(
     mut images: ResMut<Assets<Image>>,
     mut metals: ResMut<Assets<Metal>>,
     palette: Res<Palette>,
-    setup: Res<Setup>,
     mut drafts: ResMut<Drafts>,
 ) {
-    let body = include_bytes!("../../assets/fonts/NationalPark-Medium.ttf");
-    let label = include_bytes!("../../assets/fonts/NationalPark-SemiBold.ttf");
+    let body = include_bytes!("../../assets/fonts/IBMPlexSansCondensed-Medium.ttf");
+    let label = include_bytes!("../../assets/fonts/IBMPlexSansCondensed-SemiBold.ttf");
     let Drafts {
         glyphs,
         gear,
@@ -220,16 +300,18 @@ pub fn load_style(
     } = std::mem::take(&mut *drafts);
     let gear = gear.unwrap_or_default();
     commands.remove_resource::<Drafts>();
+    let badge = images.add(badge());
     let mut hang = |pictures: Vec<Image>| -> Vec<Handle<Image>> {
         pictures
             .into_iter()
             .map(|image| images.add(image))
             .collect()
     };
-    let livery = Livery::of(spec(setup.player).faction);
+    let livery = Livery::house();
     commands.insert_resource(Style {
         body: fonts.add(Font::from_bytes(body.to_vec())),
         label: fonts.add(Font::from_bytes(label.to_vec())),
+        badge,
         sheet: metals.add(Metal::new(&livery, Vec4::ZERO)),
         console: metals.add(Metal::new(&livery, BAY)),
         glyphs: hang(glyphs),
@@ -249,6 +331,37 @@ pub fn load_style(
         bays: hang(gear.bays),
         livery,
     });
+}
+
+#[cfg(test)]
+impl Style {
+    /// A look without a single picture, for checks of what is on a page.
+    pub fn bare() -> Self {
+        let none = || vec![Handle::default(); 256];
+        Self {
+            body: Handle::default(),
+            label: Handle::default(),
+            badge: Handle::default(),
+            sheet: Handle::default(),
+            console: Handle::default(),
+            glyphs: none(),
+            flags: Default::default(),
+            places: none(),
+            ships: none(),
+            crops: vec![Rect::default(); 256],
+            missiles: none(),
+            interceptors: none(),
+            rails: none(),
+            cannons: none(),
+            specials: none(),
+            slugs: none(),
+            belts: none(),
+            platings: none(),
+            coolings: none(),
+            bays: none(),
+            livery: Livery::house(),
+        }
+    }
 }
 
 impl Style {
@@ -295,6 +408,11 @@ impl Style {
 
     pub fn glyph_image(&self, glyph: Glyph) -> Handle<Image> {
         self.glyphs[glyph as usize].clone()
+    }
+
+    /// The icon of the game, square.
+    pub fn badge(&self, size: f32) -> impl Bundle + use<> {
+        photo(self.badge.clone(), size, size)
     }
 
     pub fn flag(&self, faction: Faction, width: f32) -> impl Bundle + use<> {
@@ -518,6 +636,11 @@ pub enum Tone {
     Danger,
 }
 
+/// Of one option among others: whether it is the one in force.
+pub fn tone_of(chosen: bool) -> Tone {
+    if chosen { Tone::Chosen } else { Tone::Plain }
+}
+
 /// Button painted by `paint_buttons`; attach the action with `observe`.
 #[derive(Component)]
 pub struct Clickable(pub Tone);
@@ -543,11 +666,18 @@ pub fn clickable(tone: Tone, node: Node) -> impl Bundle {
 
 fn paint_buttons(
     style: Res<Style>,
-    mut buttons: Query<(&Clickable, &Hovered, Has<Pressed>, &mut BackgroundColor)>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    mut buttons: Query<(
+        Ref<Clickable>,
+        &Hovered,
+        (&ComputedNode, &UiGlobalTransform),
+        Has<Pressed>,
+        &mut BackgroundColor,
+    )>,
 ) {
     let livery = &style.livery;
-    for (button, hovered, pressed, mut fill) in &mut buttons {
-        let lit = hovered.get();
+    for (button, hovered, place, pressed, mut fill) in &mut buttons {
+        let lit = is_under(button.is_added(), *hovered, place, &window);
         let paint = match button.0 {
             Tone::Primary if pressed => livery.pale.darker(0.12),
             Tone::Primary if lit => Color::WHITE,
@@ -612,9 +742,40 @@ pub fn speed(metres_per_second: f64) -> String {
     format!("{sign}{:.0} m/s", metres_per_second.abs())
 }
 
+/// Width of a line of text as the interface draws it, for checks of what fits where.
+#[cfg(test)]
+pub fn measure(words: &str, size: f32) -> f32 {
+    use ab_glyph::{Font as _, FontRef, PxScale, ScaleFont};
+    let bytes = include_bytes!("../../assets/fonts/IBMPlexSansCondensed-SemiBold.ttf");
+    let font = FontRef::try_from_slice(bytes).expect("a font");
+    // `ab_glyph` measures a font by its height, and the engine by its em.
+    let em = font.units_per_em().expect("an em");
+    let scaled = font.as_scaled(PxScale::from(size * font.height_unscaled() / em));
+    words
+        .chars()
+        .map(|letter| scaled.h_advance(font.glyph_id(letter)))
+        .sum()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_weights_have_every_letter_in_use() {
+        use ab_glyph::{Font as _, FontRef};
+        let fonts: [&[u8]; 2] = [
+            include_bytes!("../../assets/fonts/IBMPlexSansCondensed-Medium.ttf"),
+            include_bytes!("../../assets/fonts/IBMPlexSansCondensed-SemiBold.ttf"),
+        ];
+        for bytes in fonts {
+            let font = FontRef::try_from_slice(bytes).expect("a font");
+            for letter in "áàâãéêíóôõúçÁÂÃÉÍÓÔÚÇ0123456789\u{2206}\u{2212}×°~%+/,.:_".chars()
+            {
+                assert_ne!(font.glyph_id(letter).0, 0, "{letter}");
+            }
+        }
+    }
 
     /// Relative luminance, as in WCAG 2.
     fn contrast(a: Color, b: Color) -> f32 {
@@ -628,23 +789,33 @@ mod tests {
 
     #[test]
     fn every_livery_can_be_read() {
-        for faction in Faction::ALL {
-            let paint = Livery::of(faction);
+        let nations = Faction::ALL.map(Livery::of);
+        for paint in nations.into_iter().chain([Livery::house()]) {
             for ground in [paint.field, paint.lift, paint.deep] {
                 for ink in [paint.pale, paint.soft] {
-                    assert!(
-                        contrast(ink, ground) >= 4.5,
-                        "{faction:?}: {ink:?} on {ground:?}"
-                    );
+                    assert!(contrast(ink, ground) >= 4.5, "{ink:?} on {ground:?}");
                 }
             }
-            assert!(contrast(INK, paint.pale) >= 7.0, "{faction:?}");
-            assert!(contrast(paint.mark, paint.lift) >= 4.5, "{faction:?}");
+            assert!(contrast(INK, paint.pale) >= 7.0, "{paint:?}");
+            assert!(contrast(paint.mark, paint.lift) >= 4.5, "{paint:?}");
         }
         for ink in [TEXT, DIM, GOOD, WARN, BAD, FRIEND, FOE] {
             assert!(contrast(ink, PLATE.with_alpha(1.0)) >= 4.5, "{ink:?}");
         }
         assert!(contrast(INK, WARN) >= 4.5 && contrast(TEXT, HARM) >= 4.5);
+    }
+
+    #[test]
+    fn the_console_can_be_read_in_front_of_a_planet() {
+        // Lit cloud and sand are the brightest things that stay behind it for long.
+        let planet = Color::linear_rgb(0.35, 0.35, 0.35);
+        for paint in Faction::ALL.map(Livery::of) {
+            let seen = LinearRgba::from(planet).mix(&paint.field.to_linear(), GLASS);
+            for (ink, least) in [(TEXT, 4.5), (paint.soft, 3.0)] {
+                let found = contrast(ink, seen.into());
+                assert!(found >= least, "{ink:?}: {found:.1}");
+            }
+        }
     }
 
     #[test]

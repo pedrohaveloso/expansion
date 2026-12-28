@@ -5,12 +5,12 @@ use super::camera::MainCamera;
 use super::chronicle::{damage_lines, outcome_words};
 use super::game::Screen;
 use super::ghost::{HologramAssets, Inside, spawn_ghost};
-use super::menu::{CONTENT, Page, group_title, page_title_to, spawn_sheet};
+use super::menu::{CONTENT, Page, group_title, page_title, spawn_sheet};
 use super::sheet;
 use super::ships::Shipyard;
-use super::tree::{Browsing, Errand, Turntable};
+use super::tree::{Browsing, Turntable};
 use super::ui::{
-    BAD, DIM, GOOD, Style, TEXT, TRACK, Tone, WARN, clickable, column, distance, row, set_text,
+    BAD, DIM, GOOD, Style, TEXT, TRACK, WARN, clickable, column, distance, row, set_text, tone_of,
 };
 use crate::sim::ShipId;
 use crate::sim::arms::{Belt, Cannon, Method, Missile, Rail, Slug, Special};
@@ -122,12 +122,12 @@ pub fn is_open(page: Page) -> bool {
     matches!(page, Page::Analysis(_))
 }
 
-pub fn spawn_page(page: &mut ChildSpawnerCommands, f: &Style, stand: &Stand, errand: Errand) {
-    page_title_to(page, f, "Análise de proteção", Page::Tree(errand));
+pub fn spawn_page(page: &mut ChildSpawnerCommands, f: &Style, stand: &Stand) {
+    page_title(page, f, "Análise de proteção");
     let nation = stand.nation();
     page.spawn(row(2.0)).with_children(|tabs| {
         for faction in Faction::ALL {
-            let tone = tone(faction == nation);
+            let tone = tone_of(faction == nation);
             tabs.spawn((
                 clickable(
                     tone,
@@ -177,10 +177,6 @@ pub fn spawn_page(page: &mut ChildSpawnerCommands, f: &Style, stand: &Stand, err
     page.spawn(f.text(&words, 18.0, f.livery.soft));
 }
 
-fn tone(chosen: bool) -> Tone {
-    if chosen { Tone::Chosen } else { Tone::Plain }
-}
-
 /// Changes the stand and draws the page again.
 fn change(act: impl Fn(&mut Stand) + Send + Sync + 'static) -> impl Bundle {
     observe(
@@ -198,7 +194,7 @@ fn spawn_word(
     chosen: bool,
     act: impl Fn(&mut Stand) + Send + Sync + 'static,
 ) {
-    let tone = tone(chosen);
+    let tone = tone_of(chosen);
     line.spawn((
         clickable(
             tone,
@@ -213,11 +209,11 @@ fn spawn_word(
     .with_child(f.bold(word, 19.0, f.ink(tone)));
 }
 
+/// Width of a gun: seven across the page.
+const PICTURE: f32 = (CONTENT - 6.0 * 6.0) / 7.0 - 24.0;
+
 /// Every gun of a nation that can be tried, by kind.
 fn spawn_guns(page: &mut ChildSpawnerCommands, f: &Style, stand: &Stand, nation: Faction) {
-    /// Across the page.
-    const COUNT: f32 = 6.0;
-    let width = (CONTENT - (COUNT - 1.0) * 6.0) / COUNT;
     let mut shelf = |title: &str, guns: Vec<(Threat, (ImageNode, Node), f64)>| {
         page.spawn(column(7.0)).with_children(|block| {
             group_title(block, f, title);
@@ -230,12 +226,12 @@ fn spawn_guns(page: &mut ChildSpawnerCommands, f: &Style, stand: &Stand, nation:
             block.spawn(line).with_children(|line| {
                 for (threat, picture, bite) in guns {
                     let chosen = same_gun(stand.threat, threat);
-                    let tone = tone(chosen);
+                    let tone = tone_of(chosen);
                     line.spawn((
                         clickable(
                             tone,
                             Node {
-                                width: px(width),
+                                width: px(PICTURE + 24.0),
                                 height: px(106),
                                 flex_direction: FlexDirection::Column,
                                 ..default()
@@ -252,7 +248,7 @@ fn spawn_guns(page: &mut ChildSpawnerCommands, f: &Style, stand: &Stand, nation:
             });
         });
     };
-    let picture = width - 24.0;
+    let picture = PICTURE;
     let rails = Rail::ALL.into_iter().filter(|r| r.spec().faction == nation);
     shelf(
         "Railguns",
@@ -617,5 +613,24 @@ fn draw_path(page: Res<Page>, stand: Res<Stand>, mut gizmos: Gizmos<Path>) {
     for person in trial.ship.crew.iter().filter(|c| c.health == Health::Dead) {
         let at = Isometry3d::from_translation(person.position.as_vec3());
         gizmos.sphere(at, length / 90.0, BAD);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::view::ui::measure;
+
+    #[test]
+    fn every_gun_fits_its_place() {
+        let rails = Rail::ALL.map(|rail| rail.spec().name);
+        let missiles = Missile::ALL.map(|missile| missile.spec().name);
+        let cannons = Cannon::ALL.map(|cannon| cannon.spec().name);
+        let specials = Special::ALL.map(|special| special.spec().name);
+        let names = [&rails[..], &missiles, &cannons, &specials].concat();
+        for name in names {
+            let wide = measure(name, 18.0);
+            assert!(wide <= PICTURE + 24.0, "{name} is {wide:.0} wide");
+        }
     }
 }

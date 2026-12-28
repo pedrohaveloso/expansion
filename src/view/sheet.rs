@@ -10,7 +10,7 @@ use bevy::prelude::*;
 pub const ROMAN: [&str; 8] = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII"];
 
 /// Width of everything about a ship, on every page that shows one.
-pub const WIDTH: f32 = 690.0;
+pub const WIDTH: f32 = 684.0;
 
 /// Number with a decimal comma.
 pub fn figure(value: f64, decimals: usize) -> String {
@@ -158,8 +158,7 @@ struct Armament {
     facts: Figures,
 }
 
-const PICTURE: f32 = 128.0;
-const FACT: f32 = 78.0;
+const PICTURE: f32 = 112.0;
 
 fn armament(f: &Style, ship: &ShipSpec, shares: &[f32; 6]) -> Vec<Armament> {
     let arms = ship.arms;
@@ -239,32 +238,48 @@ fn armament(f: &Style, ship: &ShipSpec, shares: &[f32; 6]) -> Vec<Armament> {
 }
 
 fn spawn_armament(parent: &mut ChildSpawnerCommands, f: &Style, arm: Armament) {
-    parent.spawn(row(14.0)).with_children(|line| {
-        line.spawn(arm.picture);
-        line.spawn(Node {
-            flex_grow: 1.0,
-            ..column(2.0)
+    parent
+        .spawn(Node {
+            width: px(WIDTH),
+            ..row(16.0)
         })
-        .with_children(|words| {
-            words.spawn(f.bold(&arm.name, 20.0, TEXT));
-            if !arm.role.is_empty() {
-                words.spawn(f.text(arm.role, 18.0, DIM));
-            }
-            if let Some(share) = arm.share {
-                words.spawn(meter(150.0, 4.0, share, f.livery.mark, TRACK));
-            }
-        });
-        for (glyph, value) in arm.facts {
+        .with_children(|line| {
+            line.spawn(arm.picture);
             line.spawn(Node {
-                width: px(FACT),
-                ..column(3.0)
+                flex_grow: 1.0,
+                flex_basis: px(0),
+                ..column(1.0)
             })
-            .with_children(|fact| {
-                fact.spawn(f.glyph(glyph, 16.0, DIM));
-                fact.spawn(f.bold(&value, 18.0, TEXT));
+            .with_children(|words| {
+                words
+                    .spawn(Node {
+                        justify_content: JustifyContent::SpaceBetween,
+                        ..row(12.0)
+                    })
+                    .with_children(|head| {
+                        head.spawn(f.bold(&arm.name, 21.0, TEXT));
+                        if let Some(share) = arm.share {
+                            head.spawn(meter(120.0, 4.0, share, f.livery.mark, TRACK));
+                        }
+                    });
+                if !arm.role.is_empty() {
+                    words.spawn(f.paragraph(arm.role, 18.0, DIM));
+                }
+                words
+                    .spawn(Node {
+                        flex_wrap: FlexWrap::Wrap,
+                        ..row(20.0)
+                    })
+                    .with_children(|facts| {
+                        for (glyph, value) in arm.facts {
+                            facts.spawn(row(6.0)).with_children(|fact| {
+                                fact.spawn(f.glyph(glyph, 16.0, DIM));
+                                fact.spawn(f.text(&value, 19.0, TEXT));
+                            });
+                        }
+                    });
             });
-        }
-    });
+        });
 }
 
 /// Bar with a mark where the figure stood before, and by how much it changed.
@@ -317,18 +332,21 @@ pub fn spawn_details(
     let (shares, was) = (ratings(ship), ratings(base));
     let hull = [
         (
+            Glyph::Speed,
             "Aceleração",
             format!("{} g", figure(ship.max_g, 1)),
             0,
             difference(ship.max_g, base.max_g, 1),
         ),
         (
+            Glyph::Reload,
             "Giro",
             format!("{}°/s", figure(ship.turn_rate.to_degrees(), 0)),
             1,
             difference(ship.turn_rate.to_degrees(), base.turn_rate.to_degrees(), 0),
         ),
         (
+            Glyph::Armor,
             "Blindagem",
             format!("{} mm", figure(thickest(ship), 0)),
             2,
@@ -337,7 +355,7 @@ pub fn spawn_details(
     ];
     let cell = (width - 2.0 * 24.0) / 3.0;
     parent.spawn(row(24.0)).with_children(|line| {
-        for (name, value, at, change) in hull {
+        for (glyph, name, value, at, change) in hull {
             line.spawn(column(5.0)).with_children(|block| {
                 block
                     .spawn(Node {
@@ -347,7 +365,10 @@ pub fn spawn_details(
                         ..default()
                     })
                     .with_children(|words| {
-                        words.spawn(f.text(name, 18.0, DIM));
+                        words.spawn(row(7.0)).with_children(|title| {
+                            title.spawn(f.glyph(glyph, 17.0, DIM));
+                            title.spawn(f.text(name, 18.0, DIM));
+                        });
                         words.spawn(row(8.0)).with_children(|figures| {
                             if let Some((change, tint)) = change {
                                 figures.spawn(f.bold(&change, 18.0, tint));

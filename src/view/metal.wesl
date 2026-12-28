@@ -5,6 +5,7 @@ import bevy_ui_render::ui_vertex_output::UiVertexOutput;
 // middle and the bands of the hull painted along both slopes.
 
 struct Metal {
+    // Its last number is how much of what is behind the sheet covers.
     high: vec4<f32>,
     middle: vec4<f32>,
     low: vec4<f32>,
@@ -64,8 +65,10 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     let second = smoothstep(10.0 - soft, 10.0 + soft, out) * (1.0 - smoothstep(15.0 - soft, 15.0 + soft, out));
     color = over(first, metal.paint.rgb, color);
     color = over(second, metal.band.rgb, color);
-    color = over(1.0 - smoothstep(3.4 - soft, 3.4 + soft, depth), metal.edge.rgb, color);
+    let rim = 1.0 - smoothstep(3.4 - soft, 3.4 + soft, depth);
+    color = over(rim, metal.edge.rgb, color);
+    let cover = mix(metal.high.a, 1.0, max(max(first, second), rim));
     // A dark lip keeps the sheet apart from a bright planet behind it.
     let lip = smoothstep(-soft, 1.0, depth) * 0.6;
-    return vec4<f32>(mix(vec3<f32>(0.0), color, solid), max(solid, lip));
+    return vec4<f32>(mix(vec3<f32>(0.0), color, solid), mix(lip, cover, solid));
 }

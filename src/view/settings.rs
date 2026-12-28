@@ -3,7 +3,7 @@
 use super::camera::{MainCamera, TelescopeCamera};
 use super::game::Screen;
 use super::glyphs::Glyph;
-use super::ui::{Clickable, Style, Tone, clickable, column, row, set_text};
+use super::ui::{Clickable, Drawing, Style, Tone, clickable, column, row, set_text};
 use crate::store;
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
@@ -310,7 +310,7 @@ impl Plugin for SettingsPlugin {
                     apply,
                     fit_interface,
                     keep.run_if(resource_changed::<Settings>),
-                    show_values,
+                    show_values.in_set(Drawing::Fill),
                 ),
             )
             .add_systems(Last, hold_pace);
@@ -359,7 +359,8 @@ fn apply(
     if !settings.is_changed() {
         return;
     }
-    let mode = if settings.fullscreen && !options.windowed {
+    let placed = options.windowed || options.at.is_some();
+    let mode = if settings.fullscreen && !placed {
         WindowMode::BorderlessFullscreen(MonitorSelection::Primary)
     } else {
         WindowMode::Windowed

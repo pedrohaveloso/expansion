@@ -28,6 +28,8 @@ pub struct Career {
     pub battles: u32,
     /// Ship used last, picked again when the game opens.
     pub ship: ShipClass,
+    /// Nation last picked to fight against in a free battle.
+    pub foe: Faction,
     /// Munitions chosen for each class; the others go with the standard ones.
     loadouts: Vec<(ShipClass, Loadout)>,
     /// What the last battle earned, for the report.
@@ -42,6 +44,7 @@ impl Default for Career {
             owned: Faction::ALL.map(first_ship).into(),
             battles: 0,
             ship: first_ship(Faction::Earth),
+            foe: Faction::Venus,
             loadouts: Vec::new(),
             last: None,
         }
@@ -428,6 +431,7 @@ mod tests {
             research: [900, 50, 7],
             owned: ShipClass::ALL.into(),
             battles: 41,
+            foe: Faction::Earth,
             ship: ShipClass::Titan,
             loadouts: vec![(ShipClass::Adriatic, {
                 let mut loadout = Loadout::standard(ShipClass::Adriatic);

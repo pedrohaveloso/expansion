@@ -22,6 +22,10 @@ fn parse(mut args: impl Iterator<Item = String>) -> Options {
         };
         match arg.as_str() {
             "--windowed" => options.windowed = true,
+            "--at" => {
+                let mut pixels = || args.next().and_then(|value| value.parse().ok());
+                options.at = pixels().zip(pixels());
+            }
             "--demo" => options.demo = true,
             "--tour" => options.tour = true,
             "--pause" => options.pause = true,

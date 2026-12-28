@@ -59,7 +59,7 @@ mod world;
 mod wrecks;
 
 use crate::sim::fit::Fit;
-use crate::sim::spec::{ShipClass, spec};
+use crate::sim::spec::ShipClass;
 use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::prelude::*;
 use bevy::render::RenderPlugin;
@@ -78,6 +78,9 @@ use std::path::PathBuf;
 )]
 pub struct Options {
     pub windowed: bool,
+    /// Corner of the window on the desktop, in pixels: fills the monitor that starts there
+    /// instead of the main one.
+    pub at: Option<(i32, i32)>,
     /// Start a battle with the computer on every bridge.
     pub demo: bool,
     /// Save a frame after this many seconds, then quit.
@@ -151,7 +154,7 @@ impl Options {
 }
 
 pub fn run(options: Options) -> AppExit {
-    let mode = if options.windowed {
+    let mode = if options.windowed || options.at.is_some() {
         WindowMode::Windowed
     } else {
         WindowMode::BorderlessFullscreen(MonitorSelection::Primary)
@@ -161,14 +164,23 @@ pub fn run(options: Options) -> AppExit {
         name: Some("expansion".into()),
         resolution: WindowResolution::new(1920, 1080),
         present_mode: PresentMode::AutoVsync,
+        // Monitors are not known yet at this point, but the desktop has fixed coordinates.
+        position: options.at.map_or(WindowPosition::Automatic, |(x, y)| {
+            WindowPosition::At(IVec2::new(x, y))
+        }),
+        decorations: options.at.is_none(),
+        // Nobody plays a capture, and whoever is at the computer is typing somewhere else.
+        focused: !options.is_capture(),
         mode,
         ..default()
     };
     let classes = ShipClass::ALL;
+    let (ship, foe) = tree::last_choices();
     let mut setup = Setup {
         player: options
             .ship
-            .map_or_else(tree::last_ship, |ship| classes[ship % classes.len()]),
+            .map_or(ship, |ship| classes[ship % classes.len()]),
+        foe,
         ..default()
     };
     match options.preset {
@@ -186,7 +198,6 @@ pub fn run(options: Options) -> AppExit {
     }
     let places = crate::sim::field::Place::ALL;
     setup.place = places[options.place % places.len()];
-    let faction = spec(setup.player).faction;
     let (class, fit) = (setup.player, options.fit);
     let mut app = App::new();
     if options.film.is_some() {
@@ -282,7 +293,7 @@ pub fn run(options: Options) -> AppExit {
         ),
     );
 
-    splash::install(&mut app, faction);
+    splash::install(&mut app);
     app.run()
 }
 

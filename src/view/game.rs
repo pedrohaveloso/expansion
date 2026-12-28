@@ -255,6 +255,8 @@ pub struct Setup {
     pub loadout: Loadout,
     /// In `Faction::ALL` order.
     pub fleets: [Fleet; 3],
+    /// Nation that duels and squadrons are set up against; not ours.
+    pub foe: Faction,
     pub skill: f64,
     pub place: Place,
     /// Metres between sides at the start.
@@ -277,6 +279,7 @@ impl Default for Setup {
             player: ShipClass::Gibraltar,
             loadout: Loadout::standard(ShipClass::Gibraltar),
             fleets: Default::default(),
+            foe: Faction::Venus,
             skill: 0.2,
             place: Place::Saturn,
             distance: 16_000.0,
@@ -331,9 +334,35 @@ impl Setup {
         }
     }
 
-    /// Nations of the presets: our own, the next one and the one after.
+    /// Whoever the presets put on the other side. Taking a ship of that nation makes it ours,
+    /// and then it is the next one.
+    pub fn rival(&self) -> Faction {
+        if self.foe == self.faction() {
+            Faction::ALL[(self.faction() as usize + 1) % 3]
+        } else {
+            self.foe
+        }
+    }
+
+    /// Changes who the preset in use is fought against.
+    pub fn face(&mut self, nation: Faction) {
+        let (total, even) = (self.total(), self.is_even(2));
+        self.foe = nation;
+        if even && total == 2 {
+            self.apply_duel();
+        } else if even {
+            self.apply_even(2, total);
+        }
+    }
+
+    /// Nations of the presets: our own, the rival and the one left.
     fn nation(&self, shift: usize) -> Faction {
-        Faction::ALL[(self.faction() as usize + shift) % 3]
+        let (own, rival) = (self.faction(), self.rival());
+        match shift {
+            0 => own,
+            1 => rival,
+            _ => Faction::ALL[3 - own as usize - rival as usize],
+        }
     }
 
     /// Classes of a nation around the player's own rank, one per line.
@@ -396,11 +425,23 @@ impl Setup {
     }
 
     fn clear(&mut self) {
+        let before = self.own_side();
         for (index, fleet) in self.fleets.iter_mut().enumerate() {
             *fleet = Fleet {
                 side: index as u8,
                 ships: Vec::new(),
             };
+        }
+        self.keep_together(before);
+    }
+
+    /// Whoever was on our side stays on it when it gets another letter.
+    fn keep_together(&mut self, before: usize) {
+        let now = self.own_side() as u8;
+        for guest in &mut self.guests {
+            if usize::from(guest.side.min(2)) == before {
+                guest.side = now;
+            }
         }
     }
 
@@ -847,6 +888,31 @@ mod tests {
             side,
             loadout: Loadout::standard(class),
         }
+    }
+
+    #[test]
+    fn two_squadrons_fight_whoever_was_picked() {
+        let mut setup = Setup {
+            player: ShipClass::Ovda,
+            ..default()
+        };
+        setup.apply_even(2, 16);
+        let ships = |setup: &Setup| [0, 1, 2].map(|nation| setup.fleets[nation].ships.len());
+        // Venus against itself makes no sense: the next nation steps in.
+        assert_eq!((setup.rival(), ships(&setup)), (Faction::Saturn, [0, 7, 8]));
+        setup.face(Faction::Earth);
+        assert_eq!((setup.rival(), ships(&setup)), (Faction::Earth, [8, 7, 0]));
+        assert!(setup.is_even(2) && setup.total() == 16);
+        setup.apply_even(3, 9);
+        assert_eq!(ships(&setup), [3, 2, 3]);
+        setup.apply_duel();
+        setup.face(Faction::Saturn);
+        assert_eq!(ships(&setup), [0, 0, 1]);
+        // Fleets put together by hand stay as they are.
+        setup.change_count(ShipClass::Gibraltar, 1);
+        let before = ships(&setup);
+        setup.face(Faction::Earth);
+        assert_eq!(ships(&setup), before);
     }
 
     fn shared(mode: Mode, campaign: Option<Campaign>) -> Plan {

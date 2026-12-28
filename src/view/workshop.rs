@@ -7,7 +7,7 @@ use super::campaign::Journey;
 use super::game::Setup;
 use super::glyphs::Glyph;
 use super::hulls::swatch;
-use super::menu::Page;
+use super::menu::{Below, Page, go_back};
 use super::munitions::{Bench, change_stock, restock};
 use super::sheet::{ROMAN, figure, thickest, thousands};
 use super::tree::{Browsing, OnStage, Progress, Tried};
@@ -131,6 +131,16 @@ struct Heading {
     low: bool,
 }
 
+impl Heading {
+    fn words(&self) -> String {
+        if self.unit.is_empty() {
+            self.title.into()
+        } else {
+            format!("{} ({})", self.title, self.unit)
+        }
+    }
+}
+
 const fn more(title: &'static str, unit: &'static str) -> Heading {
     Heading {
         title,
@@ -162,33 +172,7 @@ const PICTURE: f32 = 118.0;
 fn table(f: &Style, class: ShipClass, slot: Slot, fit: Fit) -> (Vec<Heading>, Vec<Choice>) {
     let choice = choices(class);
     let options = fits(&choice, slot, fit);
-    let headings = match slot {
-        Slot::Rail => vec![
-            more("Perfura", "mm"),
-            more("Dano", ""),
-            less("Recarga", "s"),
-            more("Munição", ""),
-        ],
-        Slot::Cannon => vec![
-            more("Tiros por segundo", ""),
-            more("Perfura", "mm"),
-            more("Alcance", "km"),
-            more("Munição", ""),
-        ],
-        Slot::Special => vec![more("", ""), more("Perfura", "mm"), more("Alcance", "km")],
-        Slot::Plating => vec![
-            more("Contra railgun", "mm"),
-            more("Contra míssil", "mm"),
-            more("Contra canhão", "mm"),
-            less("Dano de laser", "%"),
-        ],
-        Slot::Cooling => vec![
-            more("Esfria", "%"),
-            less("Dano por acerto", "%"),
-            less("Quebra com um acerto", "%"),
-        ],
-        Slot::Bay | Slot::Magazine => vec![more("", "")],
-    };
+    let headings = headings(slot);
     let lines = options
         .into_iter()
         .map(|option| {
@@ -202,6 +186,40 @@ fn table(f: &Style, class: ShipClass, slot: Slot, fit: Fit) -> (Vec<Heading>, Ve
         })
         .collect();
     (headings, lines)
+}
+
+fn headings(slot: Slot) -> Vec<Heading> {
+    match slot {
+        Slot::Rail => vec![
+            more("Perfuração", "mm"),
+            more("Dano", ""),
+            less("Recarga", "s"),
+            more("Munição", ""),
+        ],
+        Slot::Cannon => vec![
+            more("Tiros por segundo", ""),
+            more("Perfuração", "mm"),
+            more("Alcance", "km"),
+            more("Munição", ""),
+        ],
+        Slot::Special => vec![
+            more("", ""),
+            more("Perfuração", "mm"),
+            more("Alcance", "km"),
+        ],
+        Slot::Plating => vec![
+            more("Contra railgun", "mm"),
+            more("Contra míssil", "mm"),
+            more("Contra canhão", "mm"),
+            less("Dano de laser", "%"),
+        ],
+        Slot::Cooling => vec![
+            more("Esfria", "%"),
+            less("Dano por acerto", "%"),
+            less("Risco de quebrar", "%"),
+        ],
+        Slot::Bay | Slot::Magazine => vec![more("", "")],
+    }
 }
 
 /// The ship as it is, with each of the parts that go in a slot.
@@ -343,7 +361,7 @@ pub fn spawn_column(
                 },
             ),
             children![f.glyph(Glyph::Back, 26.0, f.livery.pale)],
-            observe(move |_: On<Activate>, mut page: ResMut<Page>| *page = bench.origin()),
+            go_back(),
         ));
         head.spawn(column(0.0)).with_children(|words| {
             words
@@ -551,6 +569,7 @@ fn spawn_foot(
 /// A sheet of metal in the lower part of the page, beside the column.
 pub fn table_sheet(f: &Style) -> impl Bundle + use<> {
     (
+        Below,
         Node {
             position_type: PositionType::Absolute,
             left: px(COLUMN + GAP),
@@ -565,8 +584,9 @@ pub fn table_sheet(f: &Style) -> impl Bundle + use<> {
 
 /// Width of the first column of the table: picture and name.
 const WHO: f32 = 390.0;
-/// Width of a figure.
-const FIGURE: f32 = 176.0;
+/// Width of a figure, and what is left empty of it on the right.
+const FIGURE: f32 = 186.0;
+const PAD: f32 = 20.0;
 
 /// What fits in the slot chosen, side by side with what is there.
 pub fn spawn_table(
@@ -607,13 +627,13 @@ pub fn spawn_table(
                 for (column, heading) in headings.iter().enumerate() {
                     let worded = matches!(installed.get(column), Some(Cell::Words(_)));
                     head.spawn(cell_node(worded)).with_child(f.text(
-                        format!("{} {}", heading.title, heading.unit).trim(),
+                        &heading.words(),
                         18.0,
                         f.livery.soft,
                     ));
                 }
                 head.spawn(cell_node(false))
-                    .with_child(f.text("Peso t", 18.0, f.livery.soft));
+                    .with_child(f.text("Peso (t)", 18.0, f.livery.soft));
             });
         for line in lines {
             let chosen = line.fit == now;
@@ -675,7 +695,7 @@ fn cell_node(worded: bool) -> Node {
         width: if worded { auto() } else { px(FIGURE) },
         flex_grow: if worded { 1.0 } else { 0.0 },
         flex_basis: if worded { px(0) } else { auto() },
-        padding: UiRect::right(px(24)),
+        padding: UiRect::right(px(PAD)),
         flex_direction: FlexDirection::Column,
         row_gap: px(6),
         ..default()
@@ -752,8 +772,9 @@ pub fn spawn_figures(root: &mut ChildSpawnerCommands, f: &Style) {
     ));
 }
 
-/// Figures of the whole ship: name, unit, decimals, whether less is better, and how to read it.
+/// Figures of the whole ship: pictogram, name, unit, decimals, whether less is better, and how to read it.
 type Figure = (
+    Glyph,
     &'static str,
     &'static str,
     usize,
@@ -762,11 +783,17 @@ type Figure = (
 );
 
 const SHIP: [Figure; 5] = [
-    ("Aceleração", "g", 1, false, |ship| ship.max_g),
-    ("Giro", "°/s", 0, false, |ship| ship.turn_rate.to_degrees()),
-    ("Blindagem", "mm", 0, false, thickest),
-    ("Peso", "t", 0, true, |ship| ship.mass),
-    ("Δv", "km/s", 1, false, |ship| ship.delta_v / 1000.0),
+    (Glyph::Speed, "Aceleração", "g", 1, false, |ship| {
+        ship.max_g
+    }),
+    (Glyph::Reload, "Giro", "°/s", 0, false, |ship| {
+        ship.turn_rate.to_degrees()
+    }),
+    (Glyph::Armor, "Blindagem", "mm", 0, false, thickest),
+    (Glyph::Crate, "Peso", "t", 0, true, |ship| ship.mass),
+    (Glyph::Fuel, "∆v", "km/s", 1, false, |ship| {
+        ship.delta_v / 1000.0
+    }),
 ];
 
 /// Writes the figures of the ship again when the one on stage changes, with how much each one
@@ -802,7 +829,7 @@ pub fn refresh_sheet(
         .entity(sheet)
         .despawn_children()
         .with_children(|sheet| {
-            for (name, unit, decimals, low, read) in SHIP {
+            for (glyph, name, unit, decimals, low, read) in SHIP {
                 let (value, was) = (read(&ship), read(&base));
                 sheet
                     .spawn(Node {
@@ -817,7 +844,10 @@ pub fn refresh_sheet(
                             ..default()
                         };
                         block.spawn(line()).with_children(|line| {
-                            line.spawn(f.text(name, 19.0, f.livery.soft));
+                            line.spawn(row(9.0)).with_children(|title| {
+                                title.spawn(f.glyph(glyph, 19.0, f.livery.soft));
+                                title.spawn(f.text(name, 19.0, f.livery.soft));
+                            });
                             line.spawn(Node {
                                 align_items: AlignItems::Baseline,
                                 ..row(6.0)
@@ -1001,6 +1031,31 @@ mod tests {
                             assert!(value.is_finite() && value >= 0.0, "{class:?} {slot:?}");
                         }
                     }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_heading_fits_its_column() {
+        use crate::view::ui::measure;
+        for slot in Slot::ALL {
+            for heading in headings(slot) {
+                let wide = measure(&heading.words(), 18.0);
+                assert!(
+                    wide <= FIGURE - PAD,
+                    "{slot:?}: {} is {wide}",
+                    heading.words()
+                );
+            }
+        }
+        // The name and the picture of whatever goes on a line.
+        for class in ShipClass::ALL {
+            let choice = choices(class);
+            for slot in Slot::offered(class) {
+                for fit in fits(&choice, slot, Fit::default()) {
+                    let wide = measure(name(&choice, slot, fit), 22.0);
+                    assert!(wide <= WHO - 126.0 - 30.0, "{}", name(&choice, slot, fit));
                 }
             }
         }

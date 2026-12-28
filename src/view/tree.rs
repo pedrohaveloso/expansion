@@ -3,13 +3,15 @@
 
 use super::game::{MAX_SHIPS, Mode, Setup};
 use super::glyphs::{Glyph, of_branch};
-use super::menu::{CONTENT, PLATE_WIDTH, Page, page_title_to, spawn_sheet};
+use super::menu::{Below, CONTENT, MenuRoot, PLATE_WIDTH, Page, page_title, spawn_sheet};
 use super::munitions::{Bench, spawn_opener};
 use super::muster::spawn_count;
 use super::portraits::CARD as PICTURE;
 use super::quantity;
 use super::sheet::{self, ROMAN};
-use super::ui::{BAD, DIM, GOOD, Style, TEXT, Tone, WARN, clickable, row};
+use super::ui::{
+    BAD, DIM, Drawing, GOOD, Style, TEXT, Tone, WARN, clickable, is_under, row, tone_of,
+};
 use super::vistas::SIZE as VIEW;
 use crate::career::{Career, FILE, Gate};
 use crate::lineage::{self, COLUMNS, Era, Place, ROWS, parents};
@@ -20,6 +22,7 @@ use crate::store;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
+use bevy::ui::{UiGlobalTransform, UiSystems};
 use bevy::ui_widgets::{Activate, Button, observe};
 use bevy::window::PrimaryWindow;
 
@@ -81,9 +84,10 @@ impl Progress {
     }
 }
 
-/// Ship used the last time the game was open.
-pub fn last_ship() -> ShipClass {
-    store::load::<Career>(FILE).unwrap_or_default().ship
+/// Ship used the last time the game was open, and the nation it was sent against.
+pub fn last_choices() -> (ShipClass, Faction) {
+    let career = store::load::<Career>(FILE).unwrap_or_default();
+    (career.ship, career.foe)
 }
 
 /// Ship being looked at on the tree. It only becomes ours when asked to.
@@ -250,8 +254,20 @@ impl Plugin for TreePlugin {
             )
             .add_systems(
                 Update,
-                (light_cells, anticipate, turn_wheel, spin)
+                move_choice
+                    .in_set(Drawing::Build)
+                    .after(super::menu::show_page)
                     .run_if(in_state(super::game::Screen::Menu)),
+            )
+            .add_systems(
+                PostUpdate,
+                light_cells
+                    .after(UiSystems::PostLayout)
+                    .run_if(in_state(super::game::Screen::Menu)),
+            )
+            .add_systems(
+                Update,
+                (anticipate, turn_wheel, spin).run_if(in_state(super::game::Screen::Menu)),
             );
     }
 }
@@ -302,18 +318,94 @@ fn set_stage(
     stage.set_if_neq(OnStage { class, fit });
 }
 
+/// What the board and the notes beside it are drawn from.
+#[derive(Clone, Copy)]
+pub struct Show<'a> {
+    pub career: &'a Career,
+    pub setup: &'a Setup,
+    pub errand: Errand,
+    /// Any ship may be taken, researched or not.
+    pub free: bool,
+}
+
+impl Show<'_> {
+    /// How many of a class the fleet has, while choosing one.
+    fn count(&self, class: ShipClass) -> usize {
+        if self.errand == Errand::Fleet {
+            self.setup.count(class)
+        } else {
+            0
+        }
+    }
+}
+
+/// The sheet that holds the ships of a nation and the lines between them.
+#[derive(Component)]
+struct Board;
+
+/// A stretch of the line that leads to a ship.
+#[derive(Component)]
+struct Link(ShipClass);
+
+/// Looking at another ship of the same nation changes two cards, the lines to them and the
+/// notes. The rest of the page stays as it is.
+fn move_choice(
+    mut commands: Commands,
+    page: Res<Page>,
+    style: Res<Style>,
+    (career, setup, online): (Res<Progress>, Res<Setup>, Res<super::online::Online>),
+    browsing: Res<Browsing>,
+    board: Option<Single<Entity, With<Board>>>,
+    root: Option<Single<Entity, With<MenuRoot>>>,
+    (cells, links): (Query<(Entity, &Cell)>, Query<(Entity, &Link)>),
+    notes: Query<Entity, With<Below>>,
+    mut shown: Local<Option<ShipClass>>,
+) {
+    let now = browsing.0;
+    let before = shown.replace(now);
+    let Page::Tree(errand) = *page else {
+        return;
+    };
+    let (Some(before), Some(board), Some(root)) = (before, board, root) else {
+        return;
+    };
+    if page.is_changed() || before == now {
+        return;
+    }
+    let show = Show {
+        career: &career.0,
+        setup: &setup,
+        errand,
+        free: errand.is_free(online.is_open_choice()),
+    };
+    let moved = [before, now];
+    let cells = cells.iter().filter(|(_, cell)| moved.contains(&cell.class));
+    let links = links.iter().filter(|(_, link)| moved.contains(&link.0));
+    let gone = (cells.map(|(entity, _)| entity))
+        .chain(links.map(|(entity, _)| entity))
+        .chain(&notes);
+    for entity in gone {
+        commands.entity(entity).despawn();
+    }
+    commands.entity(*board).with_children(|sheet| {
+        for place in moved.into_iter().filter_map(lineage::place) {
+            spawn_links(sheet, &style, show, place, now);
+            spawn_card(sheet, &style, show, place, place.class == now);
+        }
+    });
+    commands
+        .entity(*root)
+        .with_children(|root| spawn_notes(root, &style, show, now));
+}
+
 pub fn spawn_page(
     page: &mut ChildSpawnerCommands,
     f: &Style,
-    career: &Career,
-    setup: &Setup,
+    show: Show,
     browsing: ShipClass,
-    errand: Errand,
-    open_room: bool,
     scroll: f32,
 ) {
-    let free = errand.is_free(open_room);
-    let title = match errand {
+    let title = match show.errand {
         Errand::Browse => "Naves",
         Errand::Fleet => "Adicionar naves",
         _ => "Escolher nave",
@@ -325,9 +417,10 @@ pub fn spawn_page(
         ..default()
     })
     .with_children(|line| {
-        page_title_to(line, f, title, errand.origin());
-        line.spawn(row(2.0))
-            .with_children(|tabs| spawn_nations(tabs, f, career, browsing.faction(), free));
+        page_title(line, f, title);
+        line.spawn(row(2.0)).with_children(|tabs| {
+            spawn_nations(tabs, f, show.career, browsing.faction(), show.free);
+        });
     });
     page.spawn((
         Scroll,
@@ -343,7 +436,7 @@ pub fn spawn_page(
         },
     ))
     .with_children(|tree| {
-        spawn_board(tree, f, career, setup, browsing, errand, free);
+        spawn_board(tree, f, show, browsing);
     });
 }
 
@@ -355,11 +448,7 @@ fn spawn_nations(
     free: bool,
 ) {
     for faction in Faction::ALL {
-        let tone = if faction == nation {
-            Tone::Chosen
-        } else {
-            Tone::Plain
-        };
+        let tone = tone_of(faction == nation);
         tabs.spawn((
             clickable(
                 tone,
@@ -431,23 +520,18 @@ fn block(left: f32, top: f32, width: f32, height: f32) -> Node {
 
 /// The board of a nation: eras from the oldest down, and the ships of each with the lines
 /// that tell what became of them.
-fn spawn_board(
-    tree: &mut ChildSpawnerCommands,
-    f: &Style,
-    career: &Career,
-    setup: &Setup,
-    browsing: ShipClass,
-    errand: Errand,
-    free: bool,
-) {
+fn spawn_board(tree: &mut ChildSpawnerCommands, f: &Style, show: Show, browsing: ShipClass) {
     let faction = browsing.faction();
     let board = lineage::board(faction);
-    tree.spawn(Node {
-        width: px(CONTENT),
-        height: px(top(faction, ROWS - 1) + CARD.y + 12.0),
-        flex_shrink: 0.0,
-        ..default()
-    })
+    tree.spawn((
+        Board,
+        Node {
+            width: px(CONTENT),
+            height: px(top(faction, ROWS - 1) + CARD.y + 12.0),
+            flex_shrink: 0.0,
+            ..default()
+        },
+    ))
     .with_children(|sheet| {
         let eras = lineage::eras(faction);
         for (index, era) in eras.iter().enumerate() {
@@ -457,23 +541,26 @@ fn spawn_board(
             spawn_era(sheet, f, *era, skies(faction)[index], from, until);
         }
         for place in board {
-            for parent in place.parents {
-                if let Some(parent) = lineage::place(*parent) {
-                    let open = free || career.owns(parent.class);
-                    spawn_link(sheet, f, parent, place, open, place.class == browsing);
-                }
-            }
+            spawn_links(sheet, f, show, place, browsing);
         }
         for place in board {
-            let class = place.class;
-            let count = if errand == Errand::Fleet {
-                setup.count(class)
-            } else {
-                0
-            };
-            spawn_card(sheet, f, career, place, class == browsing, free, count);
+            spawn_card(sheet, f, show, place, place.class == browsing);
         }
     });
+}
+
+/// The lines that lead to a ship, one from each it came from.
+fn spawn_links(
+    sheet: &mut ChildSpawnerCommands,
+    f: &Style,
+    show: Show,
+    place: &Place,
+    browsing: ShipClass,
+) {
+    for parent in place.parents.iter().copied().filter_map(lineage::place) {
+        let open = show.free || show.career.owns(parent.class);
+        spawn_link(sheet, f, parent, place, open, place.class == browsing);
+    }
 }
 
 /// Band of an era: its sky, fading behind the ships, with its name and years on top.
@@ -541,6 +628,7 @@ fn spawn_link(
         let low = a.min(b) - thick / 2.0;
         let size = (a - b).abs() + thick;
         sheet.spawn((
+            Link(to.class),
             block(low.x, low.y, size.x, size.y),
             BackgroundColor(color),
             // Open ways are drawn over closed ones where they share a stretch.
@@ -572,17 +660,16 @@ fn spawn_link(
 fn spawn_card(
     sheet: &mut ChildSpawnerCommands,
     f: &Style,
-    career: &Career,
+    show: Show,
     place: &Place,
     chosen: bool,
-    free: bool,
-    count: usize,
 ) {
     let class = place.class;
+    let (free, count) = (show.free, show.count(class));
     let gate = if free {
         Gate::Owned
     } else {
-        career.gate(class)
+        show.career.gate(class)
     };
     let paint = &f.livery;
     // Ships still out of reach stay in the shadows.
@@ -624,12 +711,7 @@ fn spawn_card(
             },
             BorderColor::all(paint.mark),
             BackgroundColor(paint.field),
-            observe(
-                move |_: On<Activate>, mut browsing: ResMut<Browsing>, mut page: ResMut<Page>| {
-                    browsing.0 = class;
-                    page.set_changed();
-                },
-            ),
+            observe(move |_: On<Activate>, mut browsing: ResMut<Browsing>| browsing.0 = class),
         ))
         .with_children(|card| {
             let edge = if ready { 0.0 } else { 3.0 };
@@ -725,12 +807,21 @@ fn turn_wheel(
     }
 }
 
-fn light_cells(style: Res<Style>, mut cells: Query<(&Cell, &Hovered, &mut BackgroundColor)>) {
+fn light_cells(
+    style: Res<Style>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    mut cells: Query<(
+        Ref<Cell>,
+        &Hovered,
+        (&ComputedNode, &UiGlobalTransform),
+        &mut BackgroundColor,
+    )>,
+) {
     let paint = &style.livery;
-    for (cell, hovered, mut fill) in &mut cells {
+    for (cell, hovered, place, mut fill) in &mut cells {
         let color = if cell.chosen {
             paint.pale
-        } else if hovered.get() {
+        } else if is_under(cell.is_added(), *hovered, place, &window) {
             paint.lift.lighter(0.08)
         } else if matches!(cell.gate, Gate::Owned) {
             paint.lift
@@ -742,16 +833,13 @@ fn light_cells(style: Res<Style>, mut cells: Query<(&Cell, &Hovered, &mut Backgr
 }
 
 /// Notes on the ship being looked at, beside the tree, and what can be done about it.
-pub fn spawn_notes(
-    root: &mut ChildSpawnerCommands,
-    f: &Style,
-    career: &Career,
-    setup: &Setup,
-    class: ShipClass,
-    errand: Errand,
-    open_room: bool,
-) {
-    let free = errand.is_free(open_room);
+pub fn spawn_notes(root: &mut ChildSpawnerCommands, f: &Style, show: Show, class: ShipClass) {
+    let Show {
+        career,
+        setup,
+        errand,
+        free,
+    } = show;
     spawn_sheet(root, f).with_children(|notes| {
         sheet::spawn_name(notes, f, class);
         if let Some(place) = lineage::place(class) {
@@ -875,4 +963,90 @@ fn spawn_counter(line: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, clas
         20.0,
         if full { BAD } else { TEXT },
     ));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::view::online::Online;
+    use bevy::ecs::system::RunSystemOnce;
+
+    /// Everything drawn, in no order: cards, lines, and every word on the page.
+    fn drawn(world: &mut World) -> Vec<String> {
+        let mut all = Vec::new();
+        for cell in world.query::<&Cell>().iter(world) {
+            all.push(format!("{:?} {:?} {}", cell.class, cell.gate, cell.chosen));
+        }
+        for (link, node, fill) in world
+            .query::<(&Link, &Node, &BackgroundColor)>()
+            .iter(world)
+        {
+            let place = (node.left, node.top, node.width, node.height);
+            all.push(format!("{:?} {place:?} {fill:?}", link.0));
+        }
+        for text in world.query::<&Text>().iter(world) {
+            all.push(text.0.clone());
+        }
+        all.push(format!(
+            "{} notes",
+            world.query::<&Below>().iter(world).count()
+        ));
+        all.sort();
+        all
+    }
+
+    /// A page opened on a ship, as it is drawn from nothing.
+    fn opened(class: ShipClass) -> World {
+        let mut world = World::new();
+        world.insert_resource(Style::bare());
+        world.insert_resource(Setup::default());
+        world.insert_resource(Online::default());
+        world.insert_resource(Progress(Career::default()));
+        world.insert_resource(Browsing(class));
+        world.insert_resource(Page::Tree(Errand::Browse));
+        let draw = |mut commands: Commands,
+                    f: Res<Style>,
+                    career: Res<Progress>,
+                    setup: Res<Setup>,
+                    browsing: Res<Browsing>| {
+            let show = Show {
+                career: &career.0,
+                setup: &setup,
+                errand: Errand::Browse,
+                free: false,
+            };
+            commands
+                .spawn((MenuRoot, Node::default()))
+                .with_children(|root| {
+                    spawn_board(root, &f, show, browsing.0);
+                    spawn_notes(root, &f, show, browsing.0);
+                });
+        };
+        world.run_system_once(draw).expect("drawn");
+        world
+    }
+
+    #[test]
+    fn looking_at_another_ship_leaves_the_page_as_if_drawn_again() {
+        let mut world = opened(ShipClass::Gibraltar);
+        let move_on = world.register_system(move_choice);
+        world.clear_trackers();
+        world.run_system(move_on).expect("runs");
+        let kept: Vec<Entity> = world
+            .query::<(Entity, &Cell)>()
+            .iter(&world)
+            .map(|(entity, _)| entity)
+            .collect();
+        for class in [ShipClass::Baltic, ShipClass::Hudson, ShipClass::Atlantic] {
+            world.clear_trackers();
+            world.resource_mut::<Browsing>().0 = class;
+            world.run_system(move_on).expect("runs");
+            assert_eq!(drawn(&mut world), drawn(&mut opened(class)), "{class:?}");
+        }
+        let still = kept
+            .iter()
+            .filter(|cell| world.get_entity(**cell).is_ok())
+            .count();
+        assert_eq!(still, kept.len() - 4, "the other cards were not touched");
+    }
 }

@@ -6,9 +6,10 @@ use super::campaign::Journey;
 use super::game::{Game, Mode, Plan, Screen, Setup, launch};
 use super::lessons::LESSONS;
 use super::menu::Page;
+use super::tree::{Browsing, Errand};
 use crate::campaign::{Campaign, Phase, Stop};
 use crate::sim::scenario::OPERATIONS;
-use crate::sim::spec::Faction;
+use crate::sim::spec::{Faction, ShipClass};
 use bevy::prelude::*;
 
 #[derive(Debug, Clone, Copy)]
@@ -17,6 +18,8 @@ enum Leg {
     Launch(Mode),
     Pause(bool),
     Replay,
+    /// Looks at another ship on the tree.
+    Look(ShipClass),
     /// Shows the battle again from its tape, if there was time to record anything.
     Rerun,
     /// Ends the battle on the spot and waits for the report.
@@ -42,6 +45,8 @@ impl Plugin for TourPlugin {
         for page in 0..Page::COUNT {
             legs.push(Leg::Page(Page::numbered(page)));
         }
+        legs.push(Leg::Page(Page::Tree(Errand::Browse)));
+        legs.extend([ShipClass::Bering, ShipClass::Atlantic, ShipClass::Hudson].map(Leg::Look));
         let mut modes = vec![Mode::Custom, Mode::Career, Mode::Survival];
         modes.extend((0..OPERATIONS.len()).map(Mode::Operation));
         modes.extend((0..LESSONS.len()).map(Mode::Lesson));
@@ -78,7 +83,7 @@ fn travel(
     plan: Option<Res<Plan>>,
     game: Option<ResMut<Game>>,
     mut itinerary: ResMut<Itinerary>,
-    mut page: ResMut<Page>,
+    (mut page, mut browsing): (ResMut<Page>, ResMut<Browsing>),
     mut journey: ResMut<Journey>,
     mut next: ResMut<NextState<Screen>>,
     mut exit: MessageWriter<AppExit>,
@@ -122,6 +127,7 @@ fn travel(
                 game.conclude();
             }
         }
+        Leg::Look(class) => browsing.0 = class,
         Leg::Menu => next.set(Screen::Menu),
         Leg::Voyage => {
             let campaign = journey

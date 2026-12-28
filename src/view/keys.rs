@@ -4,7 +4,7 @@
 //! in use.
 
 use super::game::Screen;
-use super::menu::{CONTENT, Page, page_title_to};
+use super::menu::{CONTENT, Page, page_title};
 use super::ui::{Style, Tone, clickable, column, row};
 use crate::store;
 use bevy::ecs::message::MessageMutator;
@@ -51,8 +51,7 @@ const COLUMNS: [&[Action]; 3] = [
         (KeyCode::KeyH, "H", "Sistema a atingir"),
         (KeyCode::KeyR, "R", "Modo dos canhões"),
         (KeyCode::KeyV, "V", "Soltar iscas"),
-        (KeyCode::KeyT, "T", "Próximo alvo"),
-        (KeyCode::Tab, "Tab", "Alvo na mira"),
+        (KeyCode::KeyT, "T", "Alvo na mira, ou o próximo"),
         (KeyCode::KeyN, "N", "Quadro de avarias"),
         (KeyCode::KeyL, "L", "Radiadores"),
         (KeyCode::KeyK, "K", "Ar da cabine"),
@@ -68,7 +67,7 @@ const COLUMNS: [&[Action]; 3] = [
         (KeyCode::F4, "F4", "Quem recebe a ordem"),
         (KeyCode::F3, "F3", "Distância da esquadra"),
         (KeyCode::F2, "F2", "Formação"),
-        (KeyCode::Digit5, "5", "Esquadrilhas"),
+        (KeyCode::Digit5, "5", "Caças e ordens"),
         (KeyCode::Digit6, "6", "Um caça de cada vez"),
         (KeyCode::KeyU, "U", "Recolher caças"),
         (KeyCode::KeyO, "O", "Ver pelo caça"),
@@ -76,6 +75,7 @@ const COLUMNS: [&[Action]; 3] = [
         (KeyCode::KeyQ, "Q", "Pausa tática"),
         (KeyCode::Comma, ",", "Tempo mais lento"),
         (KeyCode::Period, ".", "Tempo mais rápido"),
+        (KeyCode::Tab, "Tab", "Placar"),
         (KeyCode::F1, "F1", "Lista de teclas"),
         (KeyCode::AltLeft, "Alt", "Nomes na tela"),
     ],
@@ -385,7 +385,7 @@ fn fly_by_stick(
 
 /// Every action with its key. Clicking one waits for the next key pressed.
 pub fn spawn_page(page: &mut ChildSpawnerCommands, f: &Style, map: &Keymap, waiting: Waiting) {
-    page_title_to(page, f, "Teclas", Page::Settings);
+    page_title(page, f, "Teclas");
     let width = (CONTENT - 2.0 * 26.0) / 3.0;
     page.spawn(Node {
         column_gap: px(26),

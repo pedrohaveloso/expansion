@@ -5,7 +5,7 @@ use super::glyphs::{Glyph, of_module, of_refit, of_stop};
 use super::menu::{CONTENT, Page, page_title};
 use super::munitions::Bench;
 use super::portraits::close_up;
-use super::ui::{BAD, GOOD, Style, Tone, WARN, clickable, column, meter, row};
+use super::ui::{BAD, GOOD, Style, Tone, WARN, clickable, column, meter, row, tone_of};
 use crate::boarding::Haul;
 use crate::campaign::{
     Campaign, FILE, HUNTED, MAX_SQUADRON, Phase, REFIT_PRICE, SECTORS, SIGNALS, ShipRecord, Stop,
@@ -134,11 +134,7 @@ fn spawn_intro(page: &mut ChildSpawnerCommands, f: &Style, opening: &Opening) {
     ));
     page.spawn(row(2.0)).with_children(|line| {
         for (level, label) in [(0u8, "Tranquila"), (1, "Normal"), (2, "Implacável")] {
-            let tone = if level == hardness {
-                Tone::Chosen
-            } else {
-                Tone::Plain
-            };
+            let tone = tone_of(level == hardness);
             line.spawn((
                 clickable(
                     tone,
