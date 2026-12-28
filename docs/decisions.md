@@ -514,6 +514,10 @@ A linha na planta mostra o lado da nave que foi atingido, e com a câmera solta 
 
 Cada nave era modelada de novo a cada abertura, e o cálculo das sombras ocupa vários núcleos. As texturas já ficavam em disco, e os modelos passaram a ficar também. Eles valem só para a mesma compilação, porque dependem de arquivos demais para listar quais, e um modelo velho em cima de regras novas mostraria uma nave que não existe mais. O limite é de 1 GB, e saem primeiro os que ninguém usa há mais tempo.
 
+## 2026-12-28: o jogo não vai para o navegador
+
+Uma versão para navegador foi avaliada e descartada. Lá o Bevy usa uma linha de execução só, as partidas passariam sempre por um servidor intermediário e o WebGPU ainda falta em parte dos navegadores.
+
 ## 2026-12-28: nada visível fica no plano da chapa
 
 As bocas dos lançadores tinham a tampa no ponto exato de montagem, que costuma coincidir com a chapa. A placa de vídeo não sabe qual das duas está na frente, e elas piscavam. Tudo o que se vê da boca agora fica alguns centímetros para fora.

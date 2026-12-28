@@ -455,6 +455,8 @@ A Aurora só existe na operação "Uma só ogiva". Ela detona a 4 km do alvo e a
 
 Asteroides param tiros, mísseis e canhões, então servem de cobertura (`src/sim/field.rs`). Mísseis e capitães automáticos contornam as rochas. Bater a menos de 6 m/s só arranha; acima de 260 m/s a nave se parte.
 
+Naves também batem umas nas outras, aliadas ou não. A mais pesada sofre menos, porque a velocidade do choque é dividida pela massa. No meio disso, quebram as peças perto do ponto atingido, e a tripulação pode se ferir. Caças não batem em naves do próprio lado.
+
 ## Recuar
 
 Uma nave em retirada escapa quando fica a 22 km de todos os inimigos. Capitães automáticos recuam quando perdem as armas ou mais de dois terços da tripulação, exceto quem defende uma estação.
