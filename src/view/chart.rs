@@ -2,16 +2,24 @@
 //! outside, with rings at the level of our ship. Click and drag to send the ship somewhere; the
 //! drag sets the height.
 
-use super::camera::{Assist, Helm, MainCamera, Trigger, send_flight};
+use super::camera::{
+    Assist, Errand, Helm, MainCamera, Trigger, give, order_craft, send_flight, send_on,
+};
 use super::console::tag;
+use super::flights::has_wing;
 use super::game::{Game, Hold, Screen, step_battle};
-use super::ui::{CONSOLE, FRIEND, Style, TEXT, WARN, distance, set_text, side_color};
+use super::online::Online;
+use super::squad::{self, Table, followers};
+use super::ui::{CONSOLE, FRIEND, INK, Style, TEXT, WARN, distance, set_text, side_color};
 use super::world::BEACON_LAYER;
-use crate::sim::ESCAPE_RANGE;
+use crate::sim::ai::{Order, Word};
+use crate::sim::hangar::{FLIGHTS, Sortie};
 use crate::sim::navigation::{stopping_distance, thrust};
+use crate::sim::{ESCAPE_RANGE, ShipId};
 use bevy::camera::visibility::RenderLayers;
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::math::DVec3;
+use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::window::{CursorIcon, PrimaryWindow, SystemCursorIcon};
 
@@ -30,6 +38,8 @@ pub struct Chart {
     turning: Option<(f32, f32)>,
     /// Real seconds since it opened.
     age: f32,
+    /// The table of the squadron takes the right side.
+    commanding: bool,
 }
 
 /// Field of view of the camera over the map.
@@ -48,6 +58,7 @@ impl Default for Chart {
             stopped_time: false,
             turning: None,
             age: 0.0,
+            commanding: false,
         }
     }
 }
@@ -70,7 +81,12 @@ impl Chart {
         let ease = 1.0 - (1.0 - (self.age / OPENING).min(1.0)).powi(3);
         let distance = self.distance * (0.25 + 0.75 * ease);
         let aside = distance * (FOV / 2.0).tan() * CONSOLE / 1080.0;
-        let eye = turn * (Vec3::Z * distance - Vec3::Y * aside);
+        let beside = if self.commanding {
+            distance * (FOV / 2.0).tan() * (squad::TABLE + 20.0) / 1080.0
+        } else {
+            0.0
+        };
+        let eye = turn * (Vec3::Z * distance - Vec3::Y * aside + Vec3::X * beside);
         Transform::from_translation(eye).with_rotation(turn)
     }
 
@@ -135,6 +151,13 @@ struct RingLabel(usize);
 #[derive(Component)]
 struct GoalLabel;
 
+/// Beside the pointer, what a click would tell the ships that were chosen.
+#[derive(Component)]
+struct ClickLabel;
+
+#[derive(Component)]
+struct ClickWords;
+
 fn open(mut commands: Commands, mut chart: ResMut<Chart>, style: Res<Style>) {
     *chart = Chart::default();
     let f = &*style;
@@ -172,9 +195,23 @@ fn open(mut commands: Commands, mut chart: ResMut<Chart>, style: Res<Style>) {
                     ..default()
                 },
             ));
+            shade
+                .spawn((
+                    ClickLabel,
+                    Visibility::Hidden,
+                    Node {
+                        position_type: PositionType::Absolute,
+                        padding: UiRect::axes(px(8), px(2)),
+                        ..default()
+                    },
+                    BackgroundColor(TEXT),
+                ))
+                .with_child((f.bold("", 18.0, INK), ClickWords));
             for (line, words) in [
                 "Clique: ir até o ponto",
                 "Arraste: altura",
+                "Clique em aliada: escolher para a ordem",
+                "Shift: escolher mais de uma",
                 "Botão direito: girar",
                 "{C} Ver de cima ou de lado",
                 "{Q} Soltar o tempo",
@@ -205,6 +242,10 @@ fn spacing(distance: f32) -> f32 {
 fn toggle(keys: Res<ButtonInput<KeyCode>>, mut chart: ResMut<Chart>, mut game: ResMut<Game>) {
     let blocked = game.hold.menu || game.reported || game.is_out();
     let close = blocked || keys.just_pressed(KeyCode::KeyM);
+    let commanding = chart.open && (has_wing(&game) || !followers(&game).is_empty());
+    if chart.commanding != commanding {
+        chart.commanding = commanding;
+    }
     if chart.open && close {
         chart.close(&mut game.hold);
     } else if !chart.open && !blocked && keys.just_pressed(KeyCode::KeyM) {
@@ -263,11 +304,57 @@ fn on_plane(origin: Vec3, dir: Vec3, height: f32) -> Option<Vec3> {
     (dir.y.abs() > 0.02 && along > 0.0).then(|| origin + dir * along)
 }
 
+/// What is under the pointer on the map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Under {
+    Ours,
+    Friend(ShipId),
+    Foe(ShipId),
+    /// Nothing but space, or the interface over it.
+    Space,
+    Table,
+}
+
+/// Ship closest to the pointer, when it is close enough to be the one meant.
+fn under(
+    game: &Game,
+    cursor: Option<Vec2>,
+    camera: (&Camera, &GlobalTransform),
+    table: bool,
+) -> Under {
+    let (camera, view) = camera;
+    let Some(cursor) = cursor.filter(|_| !table) else {
+        return Under::Table;
+    };
+    let me = game.me();
+    let near = game
+        .battle
+        .ships
+        .iter()
+        .filter(|ship| ship.is_effective())
+        .filter_map(|ship| {
+            let at = camera.world_to_viewport(view, game.place(game.position(ship)));
+            Some((at.ok()?.distance(cursor), ship))
+        })
+        .filter(|(gap, _)| *gap < NEAR)
+        .min_by(|a, b| a.0.total_cmp(&b.0));
+    match near {
+        None => Under::Space,
+        Some((_, ship)) if ship.id == me.id => Under::Ours,
+        Some((_, ship)) if ship.team == me.team => Under::Friend(ship.id),
+        Some((_, ship)) => Under::Foe(ship.id),
+    }
+}
+
+/// A click chooses ships, tells the ones chosen what to do, or sends our own somewhere.
 fn place_order(
     mouse: Res<ButtonInput<MouseButton>>,
+    keys: Res<ButtonInput<KeyCode>>,
     motion: Res<AccumulatedMouseMotion>,
     window: Single<&Window, With<PrimaryWindow>>,
     camera: Single<(&Camera, &GlobalTransform), With<MainCamera>>,
+    tables: Query<&Hovered, With<Table>>,
+    online: Res<Online>,
     mut chart: ResMut<Chart>,
     mut game: ResMut<Game>,
     mut helm: ResMut<Helm>,
@@ -279,34 +366,49 @@ fn place_order(
     let Some(cursor) = window.cursor_position() else {
         return;
     };
+    let commanding = !helm.wing.chosen.is_empty();
     if mouse.just_pressed(MouseButton::Left) {
-        // Clicking a ship selects it instead, or sends a flight to it.
-        let sending = helm.trigger == Trigger::Wing;
-        let near = game
-            .battle
-            .ships
-            .iter()
-            .filter(|ship| ship.team != game.me().team || sending)
-            .filter(|ship| ship.is_effective())
-            .filter_map(|ship| {
-                let at = camera
-                    .world_to_viewport(view, game.place(game.position(ship)))
-                    .ok()?;
-                Some((at.distance(cursor), ship.id))
-            })
-            .min_by(|a, b| a.0.total_cmp(&b.0));
-        if let Some((_, id)) = near.filter(|(gap, _)| *gap < NEAR) {
-            if sending {
+        let table = tables.iter().any(Hovered::get);
+        let spot = under(&game, Some(cursor), (camera, view), table);
+        // With a flight in hand, whoever is clicked is where it goes.
+        let flight = helm.trigger == Trigger::Wing;
+        match spot {
+            Under::Table => return,
+            Under::Foe(id) | Under::Friend(id) if flight => {
                 send_flight(&mut game, &helm, id);
-            } else {
-                game.target = Some(id);
+                return;
             }
-            return;
+            Under::Ours if flight => {
+                send_on(&mut game, helm.hand, Errand::Guard, DVec3::ZERO);
+                return;
+            }
+            Under::Ours => {
+                helm.wing.chosen.clear();
+                return;
+            }
+            Under::Friend(id) => {
+                let guided = followers(&game).contains(&id);
+                let add = keys.pressed(KeyCode::ShiftLeft);
+                if guided {
+                    helm.wing.pick(id, add);
+                }
+                return;
+            }
+            Under::Foe(id) => {
+                game.target = Some(id);
+                if commanding {
+                    let word = Word::Go(Order::Focus(id));
+                    give(word, &mut game, &mut helm.wing, &online);
+                }
+                return;
+            }
+            Under::Space => {
+                let ray = camera.viewport_to_world(view, cursor).ok();
+                chart.pick = ray
+                    .and_then(|ray| on_plane(ray.origin, *ray.direction, 0.0))
+                    .map(|point| (point, 0.0));
+            }
         }
-        let ray = camera.viewport_to_world(view, cursor).ok();
-        chart.pick = ray
-            .and_then(|ray| on_plane(ray.origin, *ray.direction, 0.0))
-            .map(|point| (point, 0.0));
     }
     let distance = chart.distance;
     if let Some((_, height)) = &mut chart.pick {
@@ -316,7 +418,14 @@ fn place_order(
         && let Some((point, height)) = chart.pick.take()
     {
         let goal = game.origin + (point + Vec3::Y * height).as_dvec3();
-        helm.set_course(Assist::Travel(goal));
+        if helm.trigger == Trigger::Wing {
+            order_craft(&mut game, helm.hand, Sortie::Patrol(goal));
+        } else if commanding {
+            let word = Word::Go(Order::Hold(goal));
+            give(word, &mut game, &mut helm.wing, &online);
+        } else {
+            helm.set_course(Assist::Travel(goal));
+        }
     }
 }
 
@@ -372,6 +481,66 @@ fn draw_trip(gizmos: &mut Gizmos, game: &Game, helm: &Helm, goal: Vec3, dash: f3
     gizmos.sphere(Isometry3d::from_translation(turn), dash * 0.35, color);
 }
 
+/// Where each flight outside was sent, as a line from the middle of it.
+fn draw_flights(gizmos: &mut Gizmos, game: &Game, helm: &Helm, dash: f32) {
+    let me = game.me();
+    for flight in 0..FLIGHTS.len() {
+        let out = game.battle.ships.iter().filter(|ship| {
+            ship.is_effective()
+                && ship.berth.is_some_and(|berth| {
+                    berth.carrier == me.id && usize::from(berth.flight) == flight && !berth.docked
+                })
+        });
+        let places: Vec<Vec3> = out.map(|ship| game.place(game.position(ship))).collect();
+        if places.is_empty() {
+            continue;
+        }
+        let from = places.iter().sum::<Vec3>() / places.len() as f32;
+        let chosen = helm.trigger == Trigger::Wing && helm.hand.holds(flight);
+        let ink = faint(
+            if chosen { TEXT } else { FRIEND },
+            if chosen { 0.95 } else { 0.4 },
+        );
+        let to = match game.battle.errand(me.id, flight as u8) {
+            Sortie::Strike(mark) | Sortie::Escort(mark) => {
+                game.place(game.position(game.battle.ship(mark)))
+            }
+            Sortie::Patrol(place) => {
+                let place = game.place(place);
+                stem(gizmos, place, dash, ink);
+                place
+            }
+            Sortie::Hold => continue,
+        };
+        dashed(gizmos, from, to, dash, ink);
+    }
+}
+
+/// What each ship of the squadron was told, as a line to whoever or wherever it is about.
+fn draw_orders(gizmos: &mut Gizmos, game: &Game, helm: &Helm, dash: f32) {
+    for id in followers(game) {
+        let from = game.place(game.position(game.battle.ship(id)));
+        let chosen = helm.wing.chosen.contains(&id);
+        let ink = faint(
+            if chosen { TEXT } else { FRIEND },
+            if chosen { 0.95 } else { 0.4 },
+        );
+        let to = match helm.wing.standing_of(id).order {
+            Order::Focus(prey) if game.battle.ship(prey).is_effective() => {
+                game.place(game.position(game.battle.ship(prey)))
+            }
+            Order::Cover(ward) => game.place(game.position(game.battle.ship(ward))),
+            Order::Hold(place) => {
+                let place = game.place(place);
+                stem(gizmos, place, dash, ink);
+                place
+            }
+            Order::Focus(_) | Order::Free | Order::Withdraw | Order::Transit(_) => continue,
+        };
+        dashed(gizmos, from, to, dash, ink);
+    }
+}
+
 fn draw(game: Res<Game>, helm: Res<Helm>, chart: Res<Chart>, mut gizmos: Gizmos) {
     let me = game.me();
     if game.is_out() {
@@ -401,6 +570,8 @@ fn draw(game: Res<Game>, helm: Res<Helm>, chart: Res<Chart>, mut gizmos: Gizmos)
     for way in [Vec3::X, Vec3::Z] {
         gizmos.line(-way * edge, way * edge, faint(TEXT, 0.12));
     }
+    draw_orders(&mut gizmos, &game, &helm, dash);
+    draw_flights(&mut gizmos, &game, &helm, dash);
     if me.controls.retreat {
         gizmos
             .circle(flat(Vec3::ZERO), ESCAPE_RANGE as f32, faint(WARN, 0.8))
@@ -445,7 +616,13 @@ fn draw(game: Res<Game>, helm: Res<Helm>, chart: Res<Chart>, mut gizmos: Gizmos)
     }
     if let Some((point, height)) = chart.pick {
         let goal = point + Vec3::Y * height;
-        draw_trip(&mut gizmos, &game, &helm, goal, dash, WARN);
+        if helm.wing.chosen.is_empty() {
+            draw_trip(&mut gizmos, &game, &helm, goal, dash, WARN);
+        }
+        for id in &helm.wing.chosen {
+            let from = game.place(game.position(game.battle.ship(*id)));
+            dashed(&mut gizmos, from, goal, dash, WARN);
+        }
         stem(&mut gizmos, goal, dash, WARN);
     }
 }
@@ -498,37 +675,60 @@ fn write_labels(
     (node.left, node.top) = (px(at.x + 16.0), px(at.y - 12.0));
 }
 
-/// The pointer says what a click would do.
+/// The pointer and the words beside it say what a click would do.
 fn point_cursor(
     mut commands: Commands,
     chart: Res<Chart>,
     game: Res<Game>,
+    helm: Res<Helm>,
+    scale: Res<UiScale>,
     mouse: Res<ButtonInput<MouseButton>>,
     camera: Single<(&Camera, &GlobalTransform), With<MainCamera>>,
     window: Single<(Entity, &Window), With<PrimaryWindow>>,
+    tables: Query<&Hovered, With<Table>>,
+    mut label: Single<(&mut Node, &mut Visibility), With<ClickLabel>>,
+    mut words: Single<&mut Text, With<ClickWords>>,
     mut worn: Local<Option<SystemCursorIcon>>,
 ) {
     let (entity, window) = *window;
-    let (camera, view) = *camera;
+    let cursor = window.cursor_position();
+    let table = tables.iter().any(Hovered::get);
+    let spot = under(&game, cursor, *camera, table);
     let wanted = chart.open.then(|| {
-        let over = window.cursor_position().is_some_and(|cursor| {
-            game.battle.ships.iter().any(|ship| {
-                let at = camera.world_to_viewport(view, game.place(game.position(ship)));
-                ship.id != game.player
-                    && ship.is_effective()
-                    && at.is_ok_and(|at| at.distance(cursor) < NEAR)
-            })
-        });
         if mouse.pressed(MouseButton::Right) {
             SystemCursorIcon::Grabbing
         } else if chart.pick.is_some() {
             SystemCursorIcon::NsResize
-        } else if over {
-            SystemCursorIcon::Pointer
         } else {
-            SystemCursorIcon::Crosshair
+            match spot {
+                Under::Ours | Under::Friend(_) | Under::Foe(_) => SystemCursorIcon::Pointer,
+                Under::Space => SystemCursorIcon::Crosshair,
+                Under::Table => SystemCursorIcon::Default,
+            }
         }
     });
+    let craft = helm.trigger == Trigger::Wing;
+    let commanding = craft || !helm.wing.chosen.is_empty();
+    let deed = match spot {
+        _ if !commanding || !chart.open || chart.pick.is_some() => String::new(),
+        Under::Friend(id) if craft => format!("Proteger {}", game.call(id)),
+        Under::Ours if craft => "Proteger a nossa nave".into(),
+        Under::Space if craft => "Patrulhar este ponto".into(),
+        Under::Foe(id) => format!("Atacar {}", game.call(id)),
+        Under::Space => "Defender este ponto".into(),
+        Under::Ours => "Voltar para a nossa nave".into(),
+        Under::Friend(_) | Under::Table => String::new(),
+    };
+    let (node, visibility) = &mut *label;
+    visibility.set_if_neq(if deed.is_empty() {
+        Visibility::Hidden
+    } else {
+        Visibility::Inherited
+    });
+    if let Some(at) = cursor.map(|at| at / scale.0) {
+        (node.left, node.top) = (px(at.x + 18.0), px(at.y + 16.0));
+    }
+    set_text(&mut words, deed);
     if *worn == wanted {
         return;
     }

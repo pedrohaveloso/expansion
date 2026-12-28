@@ -129,13 +129,19 @@ fn rim(farthest: f32) -> f32 {
         .unwrap_or(48_000.0)
 }
 
-/// Where a contact is drawn: position on the dish and length of its stem, in pixels.
+/// Farthest from the middle that anything is drawn.
+const EDGE: f32 = SIZE / 2.0 - 8.0;
+
+/// Where a contact is drawn: position on the dish and length of its stem, in pixels. What is
+/// past the rim shrinks towards the middle whole, so that neither end of it leaves the dish.
 fn project(offset: Vec3, reach: f32) -> (Vec2, f32) {
-    let radius = SIZE / 2.0 - 8.0;
-    let flat = Vec2::new(offset.x, -offset.z) / reach * radius;
-    let height = (offset.y / reach * radius).clamp(-radius * 0.5, radius * 0.5);
-    let flat = flat.clamp_length_max(radius);
-    (Vec2::new(flat.x, -flat.y - height), height)
+    let scale = EDGE / reach;
+    let foot = Vec2::new(offset.x, offset.z) * scale;
+    let height = offset.y * scale;
+    let tip = foot - Vec2::Y * height;
+    let far = foot.length().max(tip.length());
+    let fit = (EDGE / far.max(1e-3)).min(1.0);
+    (tip * fit, height * fit)
 }
 
 fn sweep(
@@ -240,10 +246,16 @@ mod tests {
 
     #[test]
     fn far_contacts_stay_on_the_dish() {
-        for offset in [Vec3::splat(9.0e5), Vec3::NEG_ONE * 9.0e5, Vec3::Y * 9.0e5] {
-            let (at, height) = project(offset, 6000.0);
-            assert!(at.length() < SIZE, "{at}");
-            assert!(height.abs() < SIZE / 2.0);
+        let sides = [-1.0f32, -0.3, 0.0, 0.3, 1.0];
+        for size in [5.0e3, 7.0e3, 9.0e5] {
+            for (x, y) in sides.iter().flat_map(|x| sides.map(|y| (*x, y))) {
+                for z in sides {
+                    let (tip, height) = project(Vec3::new(x, y, z) * size, 6000.0);
+                    let foot = tip + Vec2::Y * height;
+                    assert!(tip.length() <= EDGE + 0.01, "{x} {y} {z}: {tip}");
+                    assert!(foot.length() <= EDGE + 0.01, "{x} {y} {z}: {foot}");
+                }
+            }
         }
     }
 }

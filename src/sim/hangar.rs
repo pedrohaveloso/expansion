@@ -3,6 +3,8 @@
 
 use super::ai::Pilot;
 use super::math::look_rotation;
+use super::mission::FARTHEST;
+use super::packing::short;
 use super::ship::{Core, Health, Ship};
 use super::spec::{ModuleKind, Mount, spec};
 use super::stores::Loadout;
@@ -11,7 +13,7 @@ use bevy::math::DVec3;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
-/// Seconds between two craft leaving the same ship.
+/// Seconds between two craft leaving by the same door.
 const LAUNCH_GAP: f64 = 0.9;
 /// Seconds a craft spends being served, and how many more for everything that broke.
 pub const TURNAROUND: f64 = 14.0;
@@ -40,21 +42,24 @@ pub struct Berth {
 }
 
 /// What a flight was told to do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub enum Sortie {
     /// Stay in the hangar, or come back to it.
     #[default]
     Hold,
     Strike(ShipId),
     Escort(ShipId),
+    /// Go to a place and fight whoever comes near it.
+    Patrol(#[serde(with = "short")] DVec3),
 }
 
 impl Sortie {
-    /// The same order, or `Hold` when it names a ship that does not exist.
+    /// The same order, or `Hold` when it names a ship or a place that does not exist.
     #[must_use]
     pub fn checked(self, ships: usize) -> Self {
         match self {
             Self::Strike(ship) | Self::Escort(ship) if ship.0 >= ships => Self::Hold,
+            Self::Patrol(place) if !place.is_finite() || place.length() > FARTHEST => Self::Hold,
             other => other,
         }
     }
@@ -240,6 +245,7 @@ impl Battle {
         match order {
             Sortie::Escort(ward) if there(ward) => Sortie::Escort(ward),
             Sortie::Escort(_) | Sortie::Hold => Sortie::Hold,
+            Sortie::Patrol(place) => Sortie::Patrol(place),
             Sortie::Strike(mark) if there(mark) => Sortie::Strike(mark),
             Sortie::Strike(_) => self
                 .ships
@@ -374,26 +380,36 @@ impl Battle {
             return;
         }
         let id = carrier.id;
-        let next = self.ships.iter().position(|ship| {
+        let waiting = |ship: &&Ship| {
             ship.berth.is_some_and(|berth| {
                 berth.carrier == id
                     && berth.docked
                     && berth.turnaround <= 0.0
                     && self.duty(berth) != Sortie::Hold
             }) && !ship.destroyed
-        });
-        let Some(next) = next else { return };
+        };
         let carrier = &self.ships[index];
-        let bays = &carrier.spec.bays;
-        // Doors take turns, and one whose hangar is gone stays shut.
-        let door = (0..bays.len())
-            .map(|shift| bays[(next + shift) % bays.len()])
-            .find(|bay| carrier.modules[bay.module].output() > 0.0);
-        let Some(door) = door else { return };
-        let (pos, vel, out) = carrier.doorway(&door);
+        // One by each door at a time; a door whose hangar is gone stays shut.
+        let open = |door: &&Mount| carrier.modules[door.module].output() > 0.0;
+        let doors = carrier.spec.bays.iter().filter(open).copied();
+        let next = self.ships.iter().filter(waiting).map(|ship| ship.id.0);
+        let leaving: Vec<(usize, Mount)> = next.zip(doors).collect();
+        if leaving.is_empty() {
+            return;
+        }
+        self.ships[index].catapult = LAUNCH_GAP / output;
+        for (craft, door) in leaving {
+            self.catapult_craft(index, craft, &door);
+        }
+    }
+
+    /// Sends one craft out by a door.
+    fn catapult_craft(&mut self, index: usize, next: usize, door: &Mount) {
+        let carrier = &self.ships[index];
+        let id = carrier.id;
+        let (pos, vel, out) = carrier.doorway(door);
         let rot = look_rotation(out, carrier.rot * DVec3::Y);
         let safety = carrier.safety;
-        self.ships[index].catapult = LAUNCH_GAP / output;
         let ship = &mut self.ships[next];
         // It starts behind the door and slides out of it, nose first.
         ship.pos = pos - out * ship.spec.length * 0.6;
@@ -446,6 +462,37 @@ mod tests {
         run(&mut battle, 8.0);
         assert_eq!(battle.muster(deck, 0).out, 3);
         assert_eq!(battle.muster(deck, 1).ready, 3, "the other flight stayed");
+    }
+
+    #[test]
+    fn every_door_lets_somebody_out_at_once() {
+        let (mut battle, deck, prey) = field();
+        let doors = battle.ship(deck).spec.bays.len();
+        assert!(doors > 1, "{doors}");
+        battle.ships[deck.0].controls.flights = [Sortie::Strike(prey); 2];
+        battle.step();
+        let out = |battle: &Battle| battle.muster(deck, 0).out + battle.muster(deck, 1).out;
+        assert_eq!(out(&battle), doors);
+        run(&mut battle, LAUNCH_GAP * (6 / doors) as f64 + 0.5);
+        assert_eq!(out(&battle), 6, "the whole wing is out");
+    }
+
+    #[test]
+    fn a_patrol_goes_to_its_place_and_stays_around() {
+        let (mut battle, deck, prey) = field();
+        battle.ships[prey.0].pos = DVec3::NEG_Z * 90_000.0;
+        let post = DVec3::new(6_000.0, 0.0, 0.0);
+        battle.ships[deck.0].controls.flights[0] = Sortie::Patrol(post);
+        run(&mut battle, 40.0);
+        let near = battle.ships[2..5]
+            .iter()
+            .filter(|craft| craft.pos.distance(post) < 3_000.0)
+            .count();
+        assert_eq!(near, 3, "nobody else to chase");
+        for nowhere in [DVec3::NAN, DVec3::X * 1e12] {
+            assert_eq!(Sortie::Patrol(nowhere).checked(9), Sortie::Hold);
+        }
+        assert_eq!(Sortie::Patrol(post).checked(1), Sortie::Patrol(post));
     }
 
     #[test]

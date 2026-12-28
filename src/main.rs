@@ -32,6 +32,8 @@ fn parse(mut args: impl Iterator<Item = String>) -> Options {
             "--keys" => options.keys = true,
             "--chart" => options.chart = true,
             "--board" => options.board = true,
+            "--scores" => options.scores = true,
+            "--weapon" => options.weapon = number(),
             "--host" => options.host = true,
             "--guests" => options.guests = number(),
             "--seed" => options.seed = Some(number() as u64),

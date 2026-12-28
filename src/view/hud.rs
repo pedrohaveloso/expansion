@@ -299,10 +299,10 @@ fn spawn_hud(
             })
             .with_children(|side| {
                 spawn_log(side, f);
-                super::flights::spawn(side, f, &game.battle, me);
             });
             console::spawn(root, f, &telescope, me);
-            super::squad::spawn(root, f);
+            super::squad::spawn(root, f, me);
+            super::flights::spawn_wheel(root, f);
             root.spawn(middle(Node {
                 top: px(RIM),
                 ..default()
@@ -339,8 +339,16 @@ fn spawn_log(side: &mut ChildSpawnerCommands, f: &Style) {
                 LogLine(line),
                 Node {
                     display: Display::None,
+                    padding: UiRect::new(px(8), px(46), px(1), px(1)),
+                    margin: UiRect::left(px(-8)),
                     ..row(9.0)
                 },
+                // Fades out, so it is a shade and not a box.
+                BackgroundGradient::from(LinearGradient::to_right(vec![
+                    ColorStop::new(Color::BLACK.with_alpha(0.62), percent(0)),
+                    ColorStop::new(Color::BLACK.with_alpha(0.5), percent(70)),
+                    ColorStop::new(Color::NONE, percent(100)),
+                ])),
                 children![
                     (f.glyph(Glyph::Fire, 19.0, TEXT), LogMark(line)),
                     (f.text("", 20.0, TEXT), shadow(), LogText(line))
@@ -379,8 +387,7 @@ const EVERY_KEY: [(&str, &[(&str, &str)]); 4] = [
             ("H", "sistema do alvo a atingir"),
             ("R", "modo dos canhões automáticos"),
             ("V", "soltar iscas"),
-            ("T", "próximo alvo"),
-            ("Tab", "alvo na mira"),
+            ("T", "alvo na mira; de novo, o próximo"),
             ("Botão direito", "mira telescópica"),
         ],
     ),
@@ -399,11 +406,12 @@ const EVERY_KEY: [(&str, &[(&str, &str)]); 4] = [
         "Comandar",
         &[
             ("Alt", "segure para ver o nome de tudo na tela"),
+            ("Tab", "segure para ver o placar"),
             ("M", "mapa"),
             ("F5 a F8", "ordens à esquadra"),
             ("F2 F3", "formação e distância da esquadra"),
             ("F4", "ordem para todas ou para uma nave"),
-            ("5", "esquadrilha Alfa ou Bravo"),
+            ("5", "caças: tocar troca quem ouve, segurar dá ordens"),
             ("6", "um caça de cada vez"),
             ("Clique", "com 5 ou 6: atacar ou proteger quem está na mira"),
             ("U", "recolher a esquadrilha ou o caça"),
@@ -1146,7 +1154,12 @@ fn place_markers(
             Marker::Ship(slot) => others.get(slot).map(|ship| {
                 let range = ship.pos.distance(eye);
                 quality = game.track(ship.id).quality;
-                let base = side_color(ship, me.team);
+                // Whoever listens to the next order stands out from the others.
+                let base = if helm.wing.chosen.contains(&ship.id) {
+                    TEXT
+                } else {
+                    side_color(ship, me.team)
+                };
                 let selected = game.target == Some(ship.id);
                 // A swarm would bury the screen in names.
                 let small = ship.berth.is_some();

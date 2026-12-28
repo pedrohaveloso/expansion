@@ -135,7 +135,7 @@ fn why(kind: ModuleKind) -> &'static str {
         ModuleKind::Quarters => "Mantém o ar da cabine e ajuda a tripulação a se recuperar.",
         ModuleKind::Reactor => "Alimenta o motor e as armas. Se falhar, pode explodir.",
         ModuleKind::Drive => "Empurra a nave.",
-        ModuleKind::Tank => "Leva o propelente. Furado, a nave perde Δv.",
+        ModuleKind::Tank => "Leva o propelente. Furado, a nave perde ∆v.",
         ModuleKind::Magazine => "Guarda os mísseis e os projéteis. Pode explodir.",
         ModuleKind::Sensors => "Sem eles, os canhões e a railgun perdem precisão.",
         ModuleKind::Thrusters => "Viram a nave e a empurram de lado.",

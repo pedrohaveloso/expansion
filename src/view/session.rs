@@ -6,15 +6,11 @@ use super::glyphs::Glyph;
 use super::menu::Page;
 use super::munitions::Bench;
 use super::online::{Companion, Online, spawn_companions};
-use super::portraits::close_up;
 use super::settings::spawn_form;
 use super::tree::Errand;
-use super::ui::{
-    BAD, Clickable, GOOD, Style, TEXT, Tone, WARN, clickable, column, row, side_color,
-};
+use super::ui::{BAD, Clickable, GOOD, Style, Tone, WARN, clickable, column, row};
 use crate::sim::damage::Weapon;
-use crate::sim::hangar::FLIGHTS;
-use crate::sim::mission::{Fate, Tally};
+use crate::sim::mission::Fate;
 use crate::sim::scenario::OPERATIONS;
 use crate::sim::ship::{Health, Ship};
 use crate::sim::spec::Faction;
@@ -298,7 +294,7 @@ fn open_report(
                     },
                 ))
                 .with_children(|ships| {
-                    spawn_scoreboard(ships, f, &game.battle, game.me().team);
+                    super::scores::spawn(ships, f, game, super::chronicle::WIDTH);
                 });
                 spawn_ways_out(page, f, game);
             });
@@ -527,127 +523,6 @@ pub fn ending(battle: &Battle, id: ShipId) -> String {
         Fate::Disabled => format!("{name} ficou à deriva, sem motor nem armas{hand}."),
         Fate::Withdrew => format!("{name} deixou a batalha."),
     }
-}
-
-fn outcome(ship: &Ship, tally: &Tally) -> (&'static str, Color) {
-    match tally.fate {
-        Some((Fate::ReactorExploded, _)) => ("Reator explodiu", BAD),
-        Some((Fate::MagazineExploded, _)) => ("Paiol detonou", BAD),
-        Some((Fate::Collision, _)) => ("Colisão", BAD),
-        Some((Fate::CargoExploded, _)) => ("Carga explodiu", BAD),
-        Some((Fate::CrewLost, _)) => ("Sem tripulação", BAD),
-        Some((Fate::Disabled, _)) => ("À deriva", BAD),
-        Some((Fate::Withdrew, _)) => ("Recuou", WARN),
-        None if ship.modules.iter().any(|m| m.integrity < 0.3) => ("Avariada", WARN),
-        None => ("Em condições", GOOD),
-    }
-}
-
-const COLUMNS: [(Option<Glyph>, &str, f32); 7] = [
-    (None, "", 86.0),
-    (None, "Nave", 330.0),
-    (None, "Situação", 190.0),
-    (Some(Glyph::Skull), "Abates", 110.0),
-    (Some(Glyph::Railgun), "Railgun", 120.0),
-    (Some(Glyph::Missiles), "Mísseis", 120.0),
-    (Some(Glyph::Turret), "Interceptados", 130.0),
-];
-
-fn spawn_scoreboard(page: &mut ChildSpawnerCommands, f: &Style, battle: &Battle, ours: u8) {
-    /// More would not fit on a 1080-line screen.
-    const LIMIT: usize = 16;
-    let paint = &f.livery;
-    // Whoever did the most comes first, our side on top.
-    let mut order: Vec<usize> = (0..battle.ships.len())
-        // What craft did is written beside their carrier.
-        .filter(|&index| battle.ships[index].berth.is_none())
-        .collect();
-    order.sort_by_key(|&index| {
-        let tally = &battle.tallies[index];
-        let deeds = tally.kills.len() * 100 + (tally.slugs_hit + tally.torpedoes_hit) as usize;
-        (battle.ships[index].team != ours, std::cmp::Reverse(deeds))
-    });
-    let hidden = order.len().saturating_sub(LIMIT);
-    // Large battles get lower rows, so the whole table still fits.
-    let height = if order.len() > 8 { 30.0 } else { 44.0 };
-    page.spawn(column(2.0)).with_children(|table| {
-        table
-            .spawn(Node {
-                padding: UiRect::horizontal(px(10)),
-                height: px(28),
-                ..row(0.0)
-            })
-            .with_children(|head| {
-                for (glyph, title, width) in COLUMNS {
-                    head.spawn(Node {
-                        width: px(width),
-                        ..row(6.0)
-                    })
-                    .with_children(|cell| {
-                        if let Some(glyph) = glyph {
-                            cell.spawn(f.glyph(glyph, 17.0, paint.soft));
-                        }
-                        cell.spawn(f.text(title, 18.0, paint.soft));
-                    });
-                }
-            });
-        for index in order.into_iter().take(LIMIT) {
-            let (ship, tally) = (&battle.ships[index], &battle.tallies[index]);
-            let (state, tint) = outcome(ship, tally);
-            let side = side_color(ship, ours);
-            let share = |hit: u32, fired: u32| (format!("{hit}/{fired}"), TEXT);
-            let cells = [
-                (state.to_string(), tint),
-                (tally.kills.len().to_string(), TEXT),
-                share(tally.slugs_hit, tally.slugs_fired),
-                share(tally.torpedoes_hit, tally.torpedoes_fired),
-                (tally.torpedoes_stopped.to_string(), TEXT),
-            ];
-            table
-                .spawn((
-                    Node {
-                        padding: UiRect::horizontal(px(10)),
-                        height: px(height),
-                        ..row(0.0)
-                    },
-                    BackgroundColor(paint.deep),
-                ))
-                .with_children(|line| {
-                    line.spawn(Node {
-                        width: px(COLUMNS[0].2),
-                        ..default()
-                    })
-                    .with_child(close_up(f, ship.spec.class, height * 1.7));
-                    line.spawn(Node {
-                        width: px(COLUMNS[1].2),
-                        ..row(10.0)
-                    })
-                    .with_children(|name| {
-                        name.spawn(f.bold(&ship.name, 20.0, side));
-                        name.spawn(f.text(ship.spec.name, 18.0, paint.soft));
-                        if ship.spec.wing > 0 {
-                            let lost: usize = (0..FLIGHTS.len())
-                                .map(|flight| battle.muster(ship.id, flight).lost)
-                                .sum();
-                            let left = ship.spec.wing - lost.min(ship.spec.wing);
-                            name.spawn(f.glyph(Glyph::Craft, 15.0, paint.soft));
-                            let words = format!("{left}/{}", ship.spec.wing);
-                            name.spawn(f.bold(&words, 18.0, paint.soft));
-                        }
-                    });
-                    for ((text, tint), (_, _, width)) in cells.into_iter().zip(&COLUMNS[2..]) {
-                        line.spawn(Node {
-                            width: px(*width),
-                            ..default()
-                        })
-                        .with_child(f.bold(&text, 19.0, tint));
-                    }
-                });
-        }
-        if hidden > 0 {
-            table.spawn(f.text(&format!("e mais {hidden}"), 18.0, paint.soft));
-        }
-    });
 }
 
 #[cfg(test)]

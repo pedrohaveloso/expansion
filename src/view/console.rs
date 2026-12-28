@@ -2,7 +2,7 @@
 //! the target on the right, and between them the speed, the weapons and the switches. The
 //! ship in the world stays in the bay cut out of its middle.
 
-use super::camera::{Helm, TELESCOPE_SIZE, TelescopeImage, Trigger, has};
+use super::camera::{Hand, Helm, TELESCOPE_SIZE, TelescopeImage, Trigger, has};
 use super::chronicle::weight;
 use super::game::{Game, Mode, Screen, step_battle};
 use super::glyphs::Glyph;
@@ -49,7 +49,7 @@ enum Reading {
     Speed,
     Load,
     Target,
-    /// Class of the target, or the part of it we aim at.
+    /// Class of the target.
     About,
     Crew,
     Watched,
@@ -168,8 +168,9 @@ struct Slot(Item);
 #[derive(Component)]
 struct SlotEdge(Item);
 
+/// Picture of a weapon, and how tall it is for its width.
 #[derive(Component)]
-struct SlotImage(Item);
+struct SlotImage(Item, f32);
 
 /// Small picture of how a weapon is set: the slug, the mode of the cannons, the course.
 #[derive(Component)]
@@ -180,6 +181,8 @@ enum SlotText {
     Key(Item),
     /// Interceptors ready to leave by themselves.
     Interceptors,
+    /// Which craft listen.
+    Hand,
     Count(Item),
 }
 
@@ -207,7 +210,7 @@ impl Plugin for ConsolePlugin {
                 update_readings,
                 update_people,
                 update_gauges,
-                (update_slots, update_switches),
+                (open_slot, update_slots, update_switches),
                 update_panels,
                 aim_picture,
             )
@@ -403,16 +406,16 @@ fn spawn_theirs(wing: &mut ChildSpawnerCommands, f: &Style, telescope: &Telescop
             ));
         });
     // The picture is a little wider than its frame.
-    let tall = 240.0 * TELESCOPE_SIZE.y as f32 / TELESCOPE_SIZE.x as f32;
+    let wide = 150.0 * TELESCOPE_SIZE.x as f32 / TELESCOPE_SIZE.y as f32;
     wing.spawn(well(
         f,
         Node {
             overflow: Overflow::clip(),
-            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
             ..sized(304.0, 14.0, 240.0, 150.0)
         },
     ))
-    .with_child((Telescope, photo(telescope.0.clone(), 240.0, tall)));
+    .with_child((Telescope, photo(telescope.0.clone(), wide, 150.0)));
     super::reach::spawn(wing, f, Vec2::new(42.0, 190.0));
     wing.spawn(tag(f, 46.0, 134.0, "{H} Parte mirada"));
     wing.spawn(tag(f, 308.0, 134.0, "Luneta"));
@@ -431,14 +434,8 @@ fn spawn_center(middle: &mut ChildSpawnerCommands, f: &Style, me: &Ship) {
             },
         ))
         .with_children(|bar| {
-            bar.spawn(Node {
-                align_items: AlignItems::Baseline,
-                ..at(34.0, 140.0)
-            })
-            .with_children(|line| {
-                line.spawn((f.bold("", 42.0, TEXT), Reading::Speed));
-                line.spawn(f.text(" m/s", 18.0, f.livery.soft));
-            });
+            bar.spawn((f.bold("", 42.0, TEXT), Reading::Speed))
+                .insert(at(34.0, 140.0));
             bar.spawn((f.text("", 19.0, f.livery.soft), Reading::Load))
                 .insert(at(36.0, 194.0));
             bar.spawn(well(f, sized(152.0, 150.0, 11.0, 76.0)))
@@ -462,30 +459,34 @@ fn spawn_center(middle: &mut ChildSpawnerCommands, f: &Style, me: &Ship) {
                 .into_iter()
                 .filter(|item| item.trigger().is_some() && item.is_aboard(me))
                 .collect();
-            let step = 378.0 / weapons.len().max(3) as f32;
             for (index, item) in weapons.iter().enumerate() {
-                let left = 174.0 + index as f32 * step;
-                spawn_slot(bar, f, me, *item, left, step - 2.0);
+                spawn_slot(bar, f, me, *item, index);
                 // Names of narrow slots take turns on two lines.
                 let top = if weapons.len() > 3 && index % 2 == 1 {
                     72.0
                 } else {
                     104.0
                 };
-                bar.spawn(tag(f, left, top, item.name()));
+                bar.spawn((tag(f, SHELF.0, top, item.name()), SlotName(index)));
             }
             let switches: Vec<Item> = Item::ALL
                 .into_iter()
                 .filter(|item| item.trigger().is_none() && item.is_aboard(me))
                 .collect();
             let across = switches.len().div_ceil(2);
-            let step = 104.0 / across as f32;
+            // The count of the decoys, first of all, needs more room than a picture.
+            let first = if across > 2 { 48.0 } else { 50.0 };
+            let rest = (100.0 - first) / (across - 1).max(1) as f32;
             for (index, item) in switches.iter().enumerate() {
-                let left = 560.0 + (index % across) as f32 * step;
+                // Short of the bands painted along the slope.
+                let (left, width) = match index % across {
+                    0 => (540.0, first),
+                    nth => (540.0 + first + (nth - 1) as f32 * rest, rest),
+                };
                 let top = 144.0 + (index / across) as f32 * 45.0;
-                spawn_switch(bar, f, *item, me, (left, top, step - 2.0));
+                spawn_switch(bar, f, *item, me, (left, top, width - 2.0));
                 let words = format!("{{{}}} {}", item.key(), item.name());
-                bar.spawn(tag(f, 574.0, 112.0 - 31.0 * index as f32, &words));
+                bar.spawn(tag(f, 556.0, 112.0 - 31.0 * index as f32, &words));
             }
         });
 }
@@ -506,7 +507,7 @@ fn spawn_watching(middle: &mut ChildSpawnerCommands, f: &Style) {
             line.spawn((f.bold("", 24.0, FRIEND), Reading::Watched));
             line.spawn(row(26.0)).with_children(|keys| {
                 for (key, reading) in [
-                    ("Tab", None),
+                    ("T", None),
                     ("C", Some(Reading::Camera)),
                     ("Enter", Some(Reading::Leave)),
                 ] {
@@ -547,54 +548,76 @@ impl Item {
     }
 }
 
-fn spawn_slot(
-    bar: &mut ChildSpawnerCommands,
-    f: &Style,
-    me: &Ship,
-    item: Item,
-    left: f32,
-    width: f32,
-) {
-    let arms = me.spec.arms;
-    // How these two are set goes in the upper corner.
-    let corner = if matches!(item, Item::Pdc | Item::Torpedo) {
-        18.0
-    } else {
-        0.0
+/// Room for the weapons, and where it begins.
+const SHELF: (f32, f32) = (170.0, 366.0);
+
+/// Left edge and width of every weapon: the one in hand opens and the others close up.
+fn spans(count: usize, held: usize) -> Vec<(f32, f32)> {
+    let closed = match count {
+        0..=3 => 88.0,
+        4 => 72.0,
+        _ => 64.0,
     };
-    let across = (width - 28.0 - corner).min(96.0);
+    let open = SHELF.1 - closed * count.saturating_sub(1) as f32;
+    let mut left = SHELF.0;
+    let mut spans = Vec::new();
+    for index in 0..count {
+        let width = if index == held { open } else { closed };
+        spans.push((left, width - 2.0));
+        left += width;
+    }
+    spans
+}
+
+/// Place of a slot among those of the ship.
+#[derive(Component)]
+struct SlotPlace(usize);
+
+/// Its name, over it while Alt is held.
+#[derive(Component)]
+struct SlotName(usize);
+
+/// What a slot only tells while its weapon is in hand.
+#[derive(Component)]
+struct SlotDetail(Item);
+
+fn spawn_slot(bar: &mut ChildSpawnerCommands, f: &Style, me: &Ship, item: Item, place: usize) {
+    let arms = me.spec.arms;
     let (image, size) = match item {
-        Item::Railgun => f.rail(arms.rail, across),
-        Item::Pdc => f.cannon(arms.cannon, across),
-        Item::Torpedo => f.missile(arms.missile, across),
-        Item::Special => f.special(arms.special.unwrap_or(Special::Farol), across),
+        Item::Railgun => f.rail(arms.rail, 100.0),
+        Item::Pdc => f.cannon(arms.cannon, 100.0),
+        Item::Torpedo => f.missile(arms.missile, 100.0),
+        Item::Special => f.special(arms.special.unwrap_or(Special::Farol), 100.0),
         Item::Wing | Item::Decoy | Item::Radiator | Item::Cabin | Item::Power | Item::Bay => {
-            close_up(f, wing_class(me, 0), across)
+            close_up(f, wing_class(me, 0), 100.0)
         }
+    };
+    let shape = if let (Val::Px(wide), Val::Px(tall)) = (size.width, size.height) {
+        tall / wide.max(1.0)
+    } else {
+        0.3
     };
     bar.spawn((
         Slot(item),
+        SlotPlace(place),
         Node {
             overflow: Overflow::clip(),
-            ..sized(left, 144.0, width, 86.0)
+            ..sized(SHELF.0, 144.0, 60.0, 86.0)
         },
         BackgroundColor(Color::NONE),
     ))
     .with_children(|slot| {
         slot.spawn((
             SlotEdge(item),
-            sized(0.0, 0.0, width, 2.0),
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100),
+                height: px(2),
+                ..default()
+            },
             BackgroundColor(Color::NONE),
         ));
-        slot.spawn((
-            SlotImage(item),
-            image,
-            Node {
-                width: size.width,
-                height: size.height,
-                ..at(24.0, 9.0)
-            },
-        ));
+        slot.spawn((SlotImage(item, shape), image, at(24.0, 9.0)));
         slot.spawn((
             f.bold(&say(&format!("{{{}}}", item.key())), 18.0, DIM),
             SlotText::Key(item),
@@ -602,21 +625,21 @@ fn spawn_slot(
         .insert(at(8.0, 4.0));
         slot.spawn(Node {
             position_type: PositionType::Absolute,
-            right: px(8),
+            right: px(7),
             bottom: px(5),
             ..default()
         })
-        .with_child((
-            f.bold("", if width > 100.0 { 24.0 } else { 20.0 }, TEXT),
-            SlotText::Count(item),
-        ));
-        spawn_setting(slot, f, me, item, width);
+        .with_child((f.bold("", 20.0, TEXT), SlotText::Count(item)));
+        spawn_setting(slot, f, me, item);
         let lots = lots(me, item);
         if lots.len() > 1 {
-            slot.spawn(Node {
-                column_gap: px(3),
-                ..at(8.0, 30.0)
-            })
+            slot.spawn((
+                SlotDetail(item),
+                Node {
+                    column_gap: px(3),
+                    ..at(8.0, 32.0)
+                },
+            ))
             .with_children(|dots| {
                 for lot in 0..lots.len() {
                     dots.spawn((
@@ -654,23 +677,30 @@ fn spawn_slot(
     });
 }
 
-/// Lower left of a weapon: what is loaded or how it is set, and a lamp for every gun.
-fn spawn_setting(slot: &mut ChildSpawnerCommands, f: &Style, me: &Ship, item: Item, width: f32) {
-    let across = (width * 0.5).min(62.0);
+/// How a weapon is set, and what else there is to know about it once it is in hand: the slug,
+/// a lamp for every gun, the interceptors or whoever listens in the hangar.
+fn spawn_setting(slot: &mut ChildSpawnerCommands, f: &Style, me: &Ship, item: Item) {
+    let foot = |left: f32, bottom: f32| Node {
+        position_type: PositionType::Absolute,
+        left: px(left),
+        bottom: px(bottom),
+        ..row(3.0)
+    };
     match item {
         Item::Railgun => {
-            let (image, size) = f.slug(me.slug(), across);
+            let (image, size) = f.slug(me.slug(), 62.0);
             slot.spawn((
                 SlotSetting(item),
+                SlotDetail(item),
                 image,
                 Node {
-                    position_type: PositionType::Absolute,
-                    left: px(5),
-                    bottom: px(9),
-                    ..size
+                    width: size.width,
+                    height: size.height,
+                    ..foot(5.0, 9.0)
                 },
             ));
         }
+        // Whether the cannons fire by themselves matters with any weapon in hand.
         Item::Pdc | Item::Torpedo => {
             slot.spawn((
                 SlotSetting(item),
@@ -685,46 +715,33 @@ fn spawn_setting(slot: &mut ChildSpawnerCommands, f: &Style, me: &Ship, item: It
                 ..default()
             });
         }
-        Item::Special
-        | Item::Wing
-        | Item::Decoy
-        | Item::Radiator
-        | Item::Cabin
-        | Item::Power
-        | Item::Bay => {}
+        Item::Wing => {
+            slot.spawn((SlotDetail(item), foot(8.0, 6.0)))
+                .with_child((f.bold("", 18.0, TEXT), SlotText::Hand));
+        }
+        Item::Special | Item::Decoy | Item::Radiator | Item::Cabin | Item::Power | Item::Bay => {}
     }
-    // In a narrow slot the interceptors take the place of the lamps.
-    let narrow = width < 110.0;
-    let guarded = item == Item::Pdc && me.interceptors > 0;
-    if guarded {
-        slot.spawn(Node {
+    if item == Item::Pdc && me.interceptors > 0 {
+        slot.spawn((SlotDetail(item), foot(7.0, 6.0)))
+            .with_children(|line| {
+                line.spawn(f.glyph(Glyph::Interceptor, 14.0, FRIEND));
+                line.spawn((f.bold("", 18.0, FRIEND), SlotText::Interceptors));
+            });
+    }
+    // A single gun is already in the picture.
+    let count = units(me, item);
+    if count < 2 {
+        return;
+    }
+    slot.spawn((
+        SlotDetail(item),
+        Node {
             column_gap: px(2),
-            align_items: AlignItems::Center,
-            position_type: PositionType::Absolute,
-            left: px(7),
-            bottom: px(if narrow { 27.0 } else { 5.0 }),
-            ..default()
-        })
-        .with_children(|line| {
-            line.spawn(f.glyph(Glyph::Interceptor, 14.0, FRIEND));
-            line.spawn((f.bold("", 18.0, FRIEND), SlotText::Interceptors));
-        });
-    }
-    slot.spawn(Node {
-        position_type: PositionType::Absolute,
-        left: px(8),
-        bottom: px(30),
-        column_gap: px(2),
-        row_gap: px(2),
-        flex_wrap: FlexWrap::WrapReverse,
-        max_width: px(width - 16.0),
-        ..default()
-    })
+            ..foot(8.0, 32.0)
+        },
+    ))
     .with_children(|lamps| {
-        // A single gun is already in the picture.
-        let count = units(me, item);
-        let shown = count > 1 && !(narrow && guarded);
-        for unit in 0..if shown { count } else { 0 } {
+        for unit in 0..count {
             lamps.spawn((
                 SlotLamp(item, unit),
                 Node {
@@ -738,6 +755,69 @@ fn spawn_setting(slot: &mut ChildSpawnerCommands, f: &Style, me: &Ship, item: It
             ));
         }
     });
+}
+
+/// Opens the weapon in hand and closes the others.
+fn open_slot(
+    helm: Res<Helm>,
+    mut slots: Query<(&Slot, &SlotPlace, &mut Node)>,
+    mut details: Query<(&SlotDetail, &mut Node), Without<Slot>>,
+    mut images: Query<(&SlotImage, &mut Node), (Without<Slot>, Without<SlotDetail>)>,
+    mut names: Query<
+        (&SlotName, &mut Node),
+        (Without<Slot>, Without<SlotDetail>, Without<SlotImage>),
+    >,
+) {
+    let count = slots.iter().len();
+    let held = slots
+        .iter()
+        .find(|(slot, ..)| is_selected(&helm, slot.0))
+        .map_or(count, |(_, place, _)| place.0);
+    let spans = spans(count, held.min(count.saturating_sub(1)));
+    let fit = |node: &mut Mut<Node>, left: f32, width: f32| {
+        if node.left != px(left) || node.width != px(width) {
+            (node.left, node.width) = (px(left), px(width));
+        }
+    };
+    for (_, place, mut node) in &mut slots {
+        if let Some((left, width)) = spans.get(place.0) {
+            fit(&mut node, *left, *width);
+        }
+    }
+    for (name, mut node) in &mut names {
+        if let Some((left, _)) = spans.get(name.0)
+            && node.left != px(*left)
+        {
+            node.left = px(*left);
+        }
+    }
+    for (detail, mut node) in &mut details {
+        let display = if is_selected(&helm, detail.0) {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+    }
+    for (image, mut node) in &mut images {
+        let place = slots
+            .iter()
+            .find(|(slot, ..)| slot.0 == image.0)
+            .map_or(0, |(_, place, _)| place.0);
+        let width = spans.get(place).map_or(60.0, |span| span.1);
+        // Closed, the picture goes under the key and takes the whole width.
+        let (left, top, wide) = if is_selected(&helm, image.0) {
+            (26.0, 9.0, (width - 52.0).min(100.0))
+        } else {
+            (5.0, 31.0, width - 10.0)
+        };
+        if node.top != px(top) || node.width != px(wide) {
+            (node.top, node.height) = (px(top), px(wide * image.1));
+            fit(&mut node, left, wide);
+        }
+    }
 }
 
 /// Something that is on or off, with a count for what is spent.
@@ -775,11 +855,50 @@ fn spawn_switch(
         BackgroundColor(Color::NONE),
     ))
     .with_children(|switch| {
-        switch.spawn((f.glyph(glyph, 24.0, TEXT), SwitchMark(item)));
-        if matches!(item, Item::Decoy) || item == Item::Bay && me.spec.fit.bay == Bay::Phantoms {
+        let counted = matches!(item, Item::Decoy);
+        let size = if counted || width < 30.0 { 20.0 } else { 24.0 };
+        switch.spawn((f.glyph(glyph, size, TEXT), SwitchMark(item)));
+        if counted || item == Item::Bay && me.spec.fit.bay == Bay::Phantoms {
             switch.spawn((f.bold("", 18.0, TEXT), SlotText::Count(item)));
         }
+        if fills(me, item) {
+            switch.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(0),
+                    bottom: px(0),
+                    width: percent(100),
+                    height: px(3),
+                    ..default()
+                },
+                BackgroundColor(TRACK),
+                children![(
+                    SlotLoad(item),
+                    Node {
+                        height: percent(100),
+                        width: percent(0),
+                        ..default()
+                    },
+                    BackgroundColor(TEXT),
+                )],
+            ));
+        }
     });
+}
+
+/// Whether a switch takes its time, and shows how far it is.
+fn fills(me: &Ship, item: Item) -> bool {
+    match item {
+        Item::Decoy | Item::Radiator => true,
+        Item::Bay => me.spec.fit.bay == Bay::Sink,
+        Item::Cabin
+        | Item::Power
+        | Item::Railgun
+        | Item::Pdc
+        | Item::Torpedo
+        | Item::Special
+        | Item::Wing => false,
+    }
 }
 
 /// How many separate units a slot stands for.
@@ -998,8 +1117,6 @@ fn update_slots(
     mut dots: Query<(&SlotLot, &mut BackgroundColor)>,
 ) {
     let me = game.me();
-    let flight = helm.flight.min(1);
-    let muster = game.battle.muster(me.id, flight);
     for (slot, mut fill) in &mut plates {
         let held = is_selected(&helm, slot.0);
         fill.set_if_neq(BackgroundColor(if held {
@@ -1024,7 +1141,7 @@ fn update_slots(
         // The picture is of the missile that would leave next, or of the flight in hand.
         let next = match slot.0 {
             Item::Torpedo => Some(style.missile(me.missile(), 1.0).0),
-            Item::Wing => Some(close_up(&style, wing_class(me, helm.flight), 1.0).0),
+            Item::Wing => Some(close_up(&style, wing_class(me, helm.hand.flight()), 1.0).0),
             _ => None,
         };
         if let Some(next) = next
@@ -1062,9 +1179,20 @@ fn update_slots(
         let (item, content) = match *kind {
             SlotText::Key(item) => (item, None),
             SlotText::Interceptors => (Item::Pdc, Some(me.interceptors.to_string())),
+            SlotText::Hand => {
+                let words = match helm.hand {
+                    Hand::Everybody => "Todos".into(),
+                    hand => super::flights::call_hand(&game, hand),
+                };
+                (Item::Wing, Some(words))
+            }
             SlotText::Count(Item::Wing) => {
-                let left = muster.ready + muster.out + muster.turning;
-                (Item::Wing, Some(left.to_string()))
+                let flights = (0..2).filter(|flight| helm.hand.holds(*flight));
+                let left = flights.map(|flight| {
+                    let muster = game.battle.muster(me.id, flight);
+                    muster.ready + muster.out + muster.turning
+                });
+                (Item::Wing, Some(left.sum::<usize>().to_string()))
             }
             SlotText::Count(item) => (item, Some(slot_reading(me, item).0)),
         };
@@ -1076,7 +1204,7 @@ fn update_slots(
             SlotText::Key(_) if is_selected(&helm, item) => TEXT,
             SlotText::Count(_) if !usable => BAD,
             SlotText::Interceptors if me.interceptors > 0 => FRIEND,
-            SlotText::Count(_) => TEXT,
+            SlotText::Count(_) | SlotText::Hand => TEXT,
             SlotText::Interceptors | SlotText::Key(_) => DIM,
         };
         color.set_if_neq(TextColor(tint));
@@ -1099,6 +1227,8 @@ fn update_slots(
 enum Stand {
     Off,
     On,
+    /// Not again yet.
+    Waiting,
     /// This key solves what is wrong right now.
     Wanted,
     Broken,
@@ -1114,6 +1244,7 @@ fn stand(me: &Ship, item: Item) -> Stand {
         Item::Power if me.main_power() <= 0.0 => Stand::Broken,
         Item::Bay if me.spec.fit.bay == Bay::Sink => on(me.sunk < SINK_ROOM * 0.98),
         Item::Bay => on(me.phantoms > 0),
+        Item::Decoy if me.decoys > 0 && me.decoy_cooldown > 0.0 => Stand::Waiting,
         Item::Decoy => on(me.decoys > 0),
         Item::Power | Item::Railgun | Item::Pdc | Item::Torpedo | Item::Special | Item::Wing => {
             Stand::On
@@ -1137,7 +1268,7 @@ fn update_switches(
         let paint = match stand(me, switch.0) {
             Stand::Wanted if lit => WARN,
             Stand::On => style.livery.lift,
-            Stand::Off | Stand::Wanted | Stand::Broken => Color::NONE,
+            Stand::Off | Stand::Waiting | Stand::Wanted | Stand::Broken => Color::NONE,
         };
         fill.set_if_neq(BackgroundColor(paint));
     }
@@ -1146,7 +1277,7 @@ fn update_switches(
             Stand::Wanted if lit => INK,
             Stand::Wanted => WARN,
             Stand::On => TEXT,
-            Stand::Off => TEXT.with_alpha(0.35),
+            Stand::Off | Stand::Waiting => TEXT.with_alpha(0.35),
             Stand::Broken => BAD,
         };
         if image.color != tint {
@@ -1257,7 +1388,7 @@ fn update_readings(
             Reading::Name => (subject.name.clone(), side_color(subject, me.team)),
             Reading::Speed => (format!("{:.0}", me.vel.length()), TEXT),
             Reading::Load => (
-                format!("{:.1} g", me.acc.length() / G).replace('.', ","),
+                format!("m/s  {:.1} g", me.acc.length() / G).replace('.', ","),
                 color.0,
             ),
             Reading::Crew => {
@@ -1271,18 +1402,25 @@ fn update_readings(
                 let fit = me.crew.len() - dead - hurt;
                 (format!("{fit}/{}", me.crew.len()), tint)
             }
+            // A new aim takes the place of the name for a moment.
+            Reading::Target if target.is_some() && aimed.1 > 0.0 => {
+                let part = part.map_or("Centro da nave", ModuleKind::name);
+                (part.into(), TEXT)
+            }
             Reading::Target => target.map_or((String::new(), FOE), |target| {
                 (game.call(target.id), side_color(target, me.team))
             }),
             Reading::About => {
-                let known = target.filter(|target| game.track(target.id).known != Known::Contact);
-                match known {
-                    None => (String::new(), DIM),
-                    Some(_) if aimed.1 > 0.0 => {
-                        (part.map_or("Centro", ModuleKind::name).into(), TEXT)
-                    }
-                    Some(target) => (target.spec.name.into(), DIM),
-                }
+                let known = target
+                    .filter(|target| game.track(target.id).known != Known::Contact)
+                    // Beside a long name there is no room for it.
+                    .filter(|target| {
+                        let long = |words: &str| words.chars().count();
+                        let both = long(&game.call(target.id)) + long(target.spec.name);
+                        aimed.1 <= 0.0 && both <= 20
+                    });
+                let name = known.map_or("", |target| target.spec.name);
+                (name.into(), DIM)
             }
             Reading::Watched => match helm.drone {
                 Some(drone) => (format!("Câmera a {}", speed(drone.pace)), TEXT),
@@ -1513,5 +1651,32 @@ fn trace_hits(
             continue;
         };
         plan::trace(&mut commands, &traces, plan, &shown.layout, impact, false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::view::ui::measure;
+
+    #[test]
+    fn the_weapon_in_hand_opens_and_the_others_still_fit() {
+        // The rounds of every cannon of the largest ships.
+        let rounds = measure("52000", 20.0) + 7.0;
+        for count in 3..=5 {
+            for held in 0..count {
+                let spans = spans(count, held);
+                assert_eq!(spans.len(), count);
+                let end = spans.last().map_or(0.0, |(left, width)| left + width);
+                assert!((end - (SHELF.0 + SHELF.1 - 2.0)).abs() < 0.1, "{end}");
+                for pair in spans.windows(2) {
+                    assert!((pair[0].0 + pair[0].1 + 2.0 - pair[1].0).abs() < 0.1);
+                }
+                for (index, (_, width)) in spans.iter().enumerate() {
+                    let least = if index == held { 105.0 } else { rounds };
+                    assert!(*width > least, "{count} weapons, {index}: {width}");
+                }
+            }
+        }
     }
 }

@@ -22,7 +22,7 @@ struct Dash(usize);
 #[derive(Component)]
 struct Pin;
 
-#[derive(Component, Clone, Copy)]
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 enum Label {
     Sure,
     Most,
@@ -106,7 +106,7 @@ pub fn spawn(wing: &mut ChildSpawnerCommands, f: &Style, at: Vec2) {
 }
 
 /// Room for the words of one label.
-const LABEL: f32 = 130.0;
+const LABEL: f32 = 160.0;
 
 #[derive(Component)]
 struct LabelText(Label);
@@ -120,21 +120,39 @@ fn full(reach: &Reach) -> f64 {
         .unwrap_or(end)
 }
 
-fn label(reach: &Reach, which: Label) -> (String, f64) {
-    let far = reach.distance > reach.most;
+/// Words of the labels and the middle of each one along the ruler, in pixels. When two of
+/// them would touch, the one that matters less is left out.
+fn labels(reach: &Reach) -> Vec<(Label, String, f32)> {
+    /// Room between two labels.
+    const GAP: f32 = 14.0;
+    let along = |metres: f64| (metres / full(reach)).min(1.0) as f32 * WIDTH;
     let km = |metres: f64| format!("{:.0} km", metres / 1000.0);
-    match which {
-        Label::Sure if far => (String::new(), 0.0),
-        Label::Sure => (km(reach.sure), reach.sure),
-        // Too close to the other one to be told apart.
-        Label::Most if !far && reach.most - reach.sure < full(reach) * 0.14 => (String::new(), 0.0),
-        Label::Most => (km(reach.most), reach.most),
-        Label::Short if reach.envelope == Envelope::Beyond => (
-            format!("faltam {}", distance(reach.distance - reach.most)),
-            reach.distance,
-        ),
-        Label::Short => (String::new(), 0.0),
+    let mut wanted = Vec::new();
+    if reach.envelope == Envelope::Beyond {
+        let words = format!("faltam {}", distance(reach.distance - reach.most));
+        wanted.push((Label::Short, words, reach.distance));
+        wanted.push((Label::Most, km(reach.most), reach.most));
+    } else {
+        wanted.push((Label::Sure, km(reach.sure), reach.sure));
+        wanted.push((Label::Most, km(reach.most), reach.most));
     }
+    let mut placed: Vec<(Label, String, f32)> = Vec::new();
+    for (label, words, metres) in wanted {
+        let half = wide(&words) / 2.0;
+        let middle = along(metres).clamp(half, WIDTH - half);
+        let clear = placed
+            .iter()
+            .all(|(_, other, at)| (at - middle).abs() >= half + wide(other) / 2.0 + GAP);
+        if clear {
+            placed.push((label, words, middle));
+        }
+    }
+    placed
+}
+
+/// About how much room some words of 18 px take.
+fn wide(words: &str) -> f32 {
+    words.chars().count() as f32 * 10.2
 }
 
 fn update(
@@ -142,7 +160,7 @@ fn update(
     mut ruler: Single<&mut Visibility, With<Ruler>>,
     mut dashes: Query<(&Dash, &mut Node, &mut BackgroundColor), (Without<Pin>, Without<Label>)>,
     mut pin: Single<(&mut Node, &mut BackgroundColor), (With<Pin>, Without<Label>)>,
-    mut labels: Query<(&Label, &mut Node), Without<Pin>>,
+    mut places: Query<(&Label, &mut Node), Without<Pin>>,
     mut texts: Query<(&LabelText, &mut Text, &mut TextColor)>,
 ) {
     let reach = current(&game);
@@ -178,16 +196,21 @@ fn update(
         node.left = left;
     }
     fill.set_if_neq(BackgroundColor(if far { FOE } else { TEXT }));
-    for (which, mut node) in &mut labels {
-        let middle = along(label(&reach, *which).1);
-        let left = px((middle - LABEL / 2.0).clamp(-LABEL * 0.3, WIDTH - LABEL * 0.8));
+    let shown = labels(&reach);
+    let find = |label: Label| shown.iter().find(|(other, ..)| *other == label);
+    for (which, mut node) in &mut places {
+        let Some((.., middle)) = find(*which) else {
+            continue;
+        };
+        let left = px(middle - LABEL / 2.0);
         if node.left != left {
             node.left = left;
         }
     }
     for (which, mut text, mut color) in &mut texts {
-        set_text(&mut text, label(&reach, which.0).0);
-        if matches!(which.0, Label::Short) {
+        let words = find(which.0).map_or(String::new(), |(_, words, _)| words.clone());
+        set_text(&mut text, words);
+        if which.0 == Label::Short {
             color.set_if_neq(TextColor(FOE));
         }
     }
@@ -205,12 +228,53 @@ mod tests {
             most: 28_600.0,
             sure: 21_000.0,
         };
+        let words = |reach: &Reach, label: Label| {
+            let shown = labels(reach);
+            let found = shown.into_iter().find(|(other, ..)| *other == label);
+            found.map(|(_, words, _)| words)
+        };
         let far = reach(31_000.0, Envelope::Beyond);
-        assert_eq!(label(&far, Label::Short).0, "faltam 2,4 km");
-        assert_eq!(label(&far, Label::Sure).0, "");
+        assert_eq!(words(&far, Label::Short).as_deref(), Some("faltam 2,4 km"));
+        assert_eq!(words(&far, Label::Sure), None);
         let near = reach(12_000.0, Envelope::Sure);
-        assert_eq!(label(&near, Label::Short).0, "");
-        assert_eq!(label(&near, Label::Sure).0, "21 km");
+        assert_eq!(words(&near, Label::Short), None);
+        assert_eq!(words(&near, Label::Sure).as_deref(), Some("21 km"));
         assert!(full(&near) >= near.most && full(&far) >= far.distance);
+    }
+
+    #[test]
+    fn no_two_labels_of_the_ruler_touch() {
+        for step in 1..400 {
+            let distance = f64::from(step) * 500.0;
+            for (sure, most) in [
+                (10_800.0, 10_900.0),
+                (21_000.0, 28_600.0),
+                (3_000.0, 55_000.0),
+            ] {
+                let reach = Reach {
+                    envelope: if distance > most {
+                        Envelope::Beyond
+                    } else {
+                        Envelope::Sure
+                    },
+                    distance,
+                    most,
+                    sure,
+                };
+                let shown = labels(&reach);
+                assert_ne!(shown.len(), 0, "{distance}: no words");
+                for (index, (_, one, at)) in shown.iter().enumerate() {
+                    let half = wide(one) / 2.0;
+                    assert!(
+                        at - half >= -0.1 && at + half <= WIDTH + 0.1,
+                        "{distance}: {one}"
+                    );
+                    for (_, other, beside) in &shown[index + 1..] {
+                        let gap = (at - beside).abs() - half - wide(other) / 2.0;
+                        assert!(gap > 0.0, "{distance}: {one} and {other}");
+                    }
+                }
+            }
+        }
     }
 }

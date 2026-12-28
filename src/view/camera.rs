@@ -86,8 +86,8 @@ impl Standing {
 /// What the squadron was told, all together and ship by ship.
 #[derive(Debug, Clone, Default)]
 pub struct Wing {
-    /// Who listens to the next order; everybody when `None`.
-    pub to: Option<ShipId>,
+    /// Who listens to the next order; everybody when there is nobody here.
+    pub chosen: Vec<ShipId>,
     common: Standing,
     own: Vec<(ShipId, Standing)>,
 }
@@ -95,27 +95,56 @@ pub struct Wing {
 impl Wing {
     /// Orders of whoever is listening.
     pub fn standing(&self) -> Standing {
-        self.to
-            .and_then(|to| self.own.iter().find(|(id, _)| *id == to))
-            .map_or(self.common, |(_, standing)| *standing)
+        self.chosen
+            .first()
+            .map_or(self.common, |id| self.standing_of(*id))
     }
 
-    /// Writes an order down and says who it is for.
-    fn tell(&mut self, word: Word) -> Command {
-        if let Some(to) = self.to {
-            if !self.own.iter().any(|(id, _)| *id == to) {
-                self.own.push((to, self.common));
+    /// Orders of one ship.
+    pub fn standing_of(&self, ship: ShipId) -> Standing {
+        let own = self.own.iter().find(|(id, _)| *id == ship);
+        own.map_or(self.common, |(_, standing)| *standing)
+    }
+
+    /// Makes a ship the one that listens, or adds it to the others that do. Picking it again
+    /// takes it out.
+    pub fn pick(&mut self, ship: ShipId, add: bool) {
+        let listening = self.chosen.contains(&ship);
+        let alone = self.chosen.len() == 1;
+        if !add {
+            self.chosen.clear();
+            if !(listening && alone) {
+                self.chosen.push(ship);
             }
-            for (_, standing) in self.own.iter_mut().filter(|(id, _)| *id == to) {
-                standing.hear(word);
-            }
+        } else if listening {
+            self.chosen.retain(|id| *id != ship);
         } else {
+            self.chosen.push(ship);
+        }
+    }
+
+    /// Writes an order down and says who it is for, one command for each listener.
+    fn tell(&mut self, word: Word) -> Vec<Command> {
+        if self.chosen.is_empty() {
             self.common.hear(word);
             for (_, standing) in &mut self.own {
                 standing.hear(word);
             }
+            return vec![Command { to: None, word }];
         }
-        Command { to: self.to, word }
+        for to in &self.chosen {
+            if !self.own.iter().any(|(id, _)| id == to) {
+                self.own.push((*to, self.common));
+            }
+            for (_, standing) in self.own.iter_mut().filter(|(id, _)| id == to) {
+                standing.hear(word);
+            }
+        }
+        let commands = self.chosen.iter().map(|to| Command {
+            to: Some(*to),
+            word,
+        });
+        commands.collect()
     }
 }
 
@@ -130,15 +159,17 @@ pub struct Helm {
     pub zoom: bool,
     magnification: f32,
     pub trigger: Trigger,
-    /// Flight that the next order goes to, and the place aboard of the one craft it is for
-    /// when it is not for all of them.
-    pub flight: usize,
-    pub craft: Option<u8>,
+    /// Craft that the next order goes to.
+    pub hand: Hand,
+    /// Orders for them, open around the crosshair while the key is held.
+    wheel: Option<Wheel>,
     pub assist: Assist,
     /// Power used while W or S is held: 1 is cruise, 2 is everything the frame can take.
     pub throttle: f64,
-    /// Shift was pressed again at the cruise mark, unlocking the rest of the range.
+    /// Shift was held or pressed again at the cruise mark, unlocking the rest of the range.
     past_detent: bool,
+    /// Seconds Shift has been held at the cruise mark.
+    rested: f64,
     /// Direction the nose was last told to hold.
     heading: Vec3,
     /// Where W or S last pointed the ship.
@@ -149,6 +180,8 @@ pub struct Helm {
     aside: Option<(Vec3, Vec3)>,
     /// Real seconds since W was last pressed, to spot a double press.
     since_w: f32,
+    /// The same for T, which goes on to the next enemy when it is pressed again.
+    since_t: f32,
     /// The list of every key is open.
     pub help: bool,
     /// A camera on its own, for whoever has no ship left.
@@ -168,21 +201,124 @@ impl Default for Helm {
             zoom: false,
             magnification: 8.0,
             trigger: Trigger::Railgun,
-            flight: 0,
-            craft: None,
+            hand: Hand::default(),
+            wheel: None,
             assist: Assist::None,
             throttle: 0.6,
             past_detent: false,
+            rested: 0.0,
             heading: Vec3::Z,
             course: Vec3::Z,
             cruise: false,
             aside: None,
             since_w: f32::INFINITY,
+            since_t: f32::INFINITY,
             help: false,
             drone: None,
             wing: Wing::default(),
             jamming: false,
         }
+    }
+}
+
+/// Whom of the craft an order is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Hand {
+    #[default]
+    Everybody,
+    Flight(usize),
+    /// One craft, by its place aboard.
+    One {
+        flight: usize,
+        place: u8,
+    },
+}
+
+impl Hand {
+    pub fn holds(self, flight: usize) -> bool {
+        match self {
+            Self::Everybody => true,
+            Self::Flight(one) | Self::One { flight: one, .. } => one == flight,
+        }
+    }
+
+    fn place(self) -> Option<u8> {
+        match self {
+            Self::One { place, .. } => Some(place),
+            Self::Everybody | Self::Flight(_) => None,
+        }
+    }
+
+    /// Everybody, then each flight.
+    fn next(self) -> Self {
+        match self {
+            Self::Everybody => Self::Flight(0),
+            Self::Flight(0) => Self::Flight(1),
+            Self::Flight(_) | Self::One { .. } => Self::Everybody,
+        }
+    }
+
+    /// Flight whose craft stand for whoever is in hand.
+    pub fn flight(self) -> usize {
+        match self {
+            Self::Everybody => 0,
+            Self::Flight(flight) | Self::One { flight, .. } => flight,
+        }
+    }
+}
+
+/// What the craft can be told without pointing at anything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Errand {
+    Attack,
+    Guard,
+    Return,
+    Patrol,
+}
+
+impl Errand {
+    pub const ALL: [Self; 4] = [Self::Attack, Self::Guard, Self::Patrol, Self::Return];
+
+    /// Where it stands around the crosshair, with Y down like the mouse.
+    pub fn way(self) -> Vec2 {
+        match self {
+            Self::Attack => Vec2::NEG_Y,
+            Self::Guard => Vec2::X,
+            Self::Return => Vec2::Y,
+            Self::Patrol => Vec2::NEG_X,
+        }
+    }
+
+    /// The one the hand leans to, if it leans enough to tell.
+    pub fn toward(lean: Vec2) -> Option<Self> {
+        if lean.length() < Wheel::RIM * 0.35 {
+            return None;
+        }
+        let along = |errand: &Self| errand.way().dot(lean);
+        Self::ALL
+            .into_iter()
+            .max_by(|a, b| along(a).total_cmp(&along(b)))
+    }
+}
+
+/// The orders around the crosshair, from the moment the key goes down.
+#[derive(Debug, Clone, Copy)]
+struct Wheel {
+    held: f32,
+    /// How far the mouse went since they opened.
+    lean: Vec2,
+    /// The craft were already in hand, so a tap changes who listens.
+    known: bool,
+}
+
+impl Wheel {
+    /// Seconds that tell holding from tapping.
+    const HOLD: f32 = 0.2;
+    /// Mouse travel at which leaning more changes nothing.
+    const RIM: f32 = 90.0;
+
+    fn is_open(&self) -> bool {
+        self.held > Self::HOLD
     }
 }
 
@@ -194,6 +330,10 @@ pub struct Drone {
     /// Speed with a key held, m/s; the wheel changes it.
     pub pace: f64,
 }
+
+/// How far above the ship the camera flies, by how far behind it is. It decides how low the
+/// ship sits on the screen: clear of the crosshair above and of the console below.
+const RISE: f32 = 0.225;
 
 impl Helm {
     /// From the seat of a craft back to our own ship.
@@ -207,13 +347,42 @@ impl Helm {
     /// Where the camera is behind a ship of a given length.
     fn behind(&self, length: f32) -> Vec3 {
         let radius = length * 0.62 * self.distance;
-        self.up * radius * 0.27 - self.look * radius
+        self.up * radius * RISE - self.look * radius
     }
 
     /// Hands the ship to the flight computer.
     pub fn set_course(&mut self, assist: Assist) {
         self.assist = assist;
         self.cruise = false;
+    }
+
+    /// How far the hand leans while the orders for the craft are open.
+    pub fn wheel_lean(&self) -> Option<Vec2> {
+        self.wheel.filter(Wheel::is_open).map(|wheel| wheel.lean)
+    }
+
+    /// Weapon in hand for pictures: by its key, or 6 for the orders of the craft, open.
+    pub fn take(&mut self, number: usize) {
+        self.trigger = match number {
+            1 => Trigger::Railgun,
+            2 => Trigger::Pdc,
+            3 => Trigger::Torpedo,
+            4 => Trigger::Special,
+            5 | 6 => Trigger::Wing,
+            _ => return,
+        };
+        self.wheel = (number == 6).then_some(Wheel {
+            held: 1.0,
+            lean: Vec2::new(60.0, 0.0),
+            known: true,
+        });
+    }
+
+    /// The table speaks to the ships again, and not to the craft.
+    pub fn address_ships(&mut self) {
+        if self.trigger == Trigger::Wing {
+            self.trigger = Trigger::Railgun;
+        }
     }
 
     /// Looking around without steering.
@@ -391,6 +560,11 @@ fn look(
     } else {
         1.0
     };
+    if let Some(wheel) = helm.wheel.as_mut().filter(|wheel| wheel.is_open()) {
+        // The hand is choosing an order; the view waits.
+        wheel.lean = (wheel.lean + motion.delta).clamp_length_max(Wheel::RIM);
+        return;
+    }
     let mut turn = motion.delta * SENSITIVITY * slow * f32::from(settings.sensitivity) / 10.0;
     if settings.invert_y {
         turn.y = -turn.y;
@@ -450,18 +624,18 @@ fn command(
         game.toggle_autopilot();
     }
     command_craft(&keys, game, &mut helm, chart.open || board.open);
+    let reading = chart.open || board.open;
+    hold_wheel(&keys, time.delta_secs(), game, &mut helm, reading);
+    helm.since_t += time.delta_secs();
     if keys.just_pressed(KeyCode::KeyT) {
-        game.target = next_target(game, game.target);
-    }
-    if keys.just_pressed(KeyCode::Tab) {
-        game.target = target_near(game, helm.look.as_dvec3()).or(game.target);
+        game.target = pick_target(game, helm.look.as_dvec3(), helm.since_t < CYCLE);
+        helm.since_t = 0.0;
     }
     for (key, trigger) in [
         (KeyCode::Digit1, Trigger::Railgun),
         (KeyCode::Digit2, Trigger::Pdc),
         (KeyCode::Digit3, Trigger::Torpedo),
         (KeyCode::Digit4, Trigger::Special),
-        (KeyCode::Digit5, Trigger::Wing),
     ] {
         if keys.just_pressed(key) {
             take_up(game, &mut helm, trigger);
@@ -597,7 +771,7 @@ fn command(
     controls.eject_core = keys.pressed(KeyCode::KeyB);
     flip_switches(&keys, controls);
     let wing = helm.trigger == Trigger::Wing || game.is_aside();
-    if wing && aiming && mouse.just_pressed(MouseButton::Left) {
+    if wing && aiming && helm.wheel.is_none() && mouse.just_pressed(MouseButton::Left) {
         let mark = ship_in_sight(game, helm.look.as_dvec3()).or(target);
         if let Some(mark) = mark {
             send_flight(game, &helm, mark);
@@ -605,7 +779,8 @@ fn command(
     }
 
     if keys.just_pressed(KeyCode::F4) {
-        helm.wing.to = next_captain(game, helm.wing.to);
+        let next = next_captain(game, helm.wing.chosen.first().copied());
+        helm.wing.chosen = next.into_iter().collect();
     }
     let now = helm.wing.standing();
     let shapes = Formation::ALL;
@@ -630,7 +805,13 @@ fn command(
     .find(|(key, _)| keys.just_pressed(*key))
     .and_then(|(_, word)| word);
     if let Some(word) = word {
-        let command = helm.wing.tell(word);
+        give(word, game, &mut helm.wing, &online);
+    }
+}
+
+/// Tells the squadron something, through the network when somebody else decides the battle.
+pub fn give(word: Word, game: &mut Game, wing: &mut Wing, online: &Online) {
+    for command in wing.tell(word) {
         if game.battle.is_replica() {
             online.order(command);
         } else {
@@ -655,7 +836,7 @@ fn next_captain(game: &Game, current: Option<ShipId>) -> Option<ShipId> {
 
 /// Following the others after losing our ship, or flying among them with a camera of our own.
 fn spectate(keys: &ButtonInput<KeyCode>, dt: f64, game: &mut Game, helm: &mut Helm) {
-    if keys.just_pressed(KeyCode::Tab) {
+    if keys.just_pressed(KeyCode::KeyT) {
         // From the free camera it goes back to the ship it left before moving to another.
         if helm.drone.take().is_none() {
             game.watch_next();
@@ -691,11 +872,18 @@ fn spectate(keys: &ButtonInput<KeyCode>, dt: f64, game: &mut Game, helm: &mut He
 }
 
 fn set_power(keys: &ButtonInput<KeyCode>, dt: f64, helm: &mut Helm) {
+    /// Long enough to let go at the cruise mark, short enough not to feel stuck.
+    const REST: f64 = 0.35;
     let step = dt * 0.8;
     if keys.pressed(KeyCode::ShiftLeft) {
-        // Rest at the cruise mark; a second press goes past it.
+        // Rests at the cruise mark, then goes past it. A new press does not wait.
         if keys.just_pressed(KeyCode::ShiftLeft) {
             helm.past_detent = helm.throttle >= 1.0;
+            helm.rested = 0.0;
+        }
+        if helm.throttle >= 1.0 {
+            helm.rested += dt;
+            helm.past_detent |= helm.rested > REST;
         }
         let limit = if helm.past_detent { 2.0 } else { 1.0 };
         helm.throttle = (helm.throttle + step).min(limit);
@@ -830,8 +1018,8 @@ fn take_up(game: &mut Game, helm: &mut Helm, trigger: Trigger) {
     match trigger {
         Trigger::Railgun => me.controls.slug = next_lot(&me.slugs, me.controls.slug),
         Trigger::Torpedo => me.controls.missile = next_lot(&me.torpedoes, me.controls.missile),
-        Trigger::Wing => (helm.flight, helm.craft) = (1 - helm.flight.min(1), None),
-        Trigger::Pdc | Trigger::Special => {}
+        // The craft have a key that does more than this.
+        Trigger::Pdc | Trigger::Special | Trigger::Wing => {}
     }
 }
 
@@ -844,53 +1032,64 @@ fn next_lot<T>(store: &Store<T>, pick: u8) -> u8 {
         .map_or(pick, |lot| lot as u8)
 }
 
-/// Craft of the flight in hand that can still take orders, in their order aboard.
-fn hands(game: &Game, flight: usize) -> Vec<(u8, ShipId)> {
+/// Craft in hand, or that could be, still able to take orders: flight, place aboard and ship.
+fn hands(game: &Game, hand: Hand) -> Vec<(usize, u8, ShipId)> {
     let mut hands = Vec::new();
     for ship in &game.battle.ships {
         let lost = ship.destroyed || ship.withdrawn || ship.alive_crew() == 0;
         if let Some(berth) = ship.berth
             && berth.carrier == game.player
-            && usize::from(berth.flight) == flight
+            && hand.holds(usize::from(berth.flight))
             && !lost
         {
-            hands.push((berth.place, ship.id));
+            hands.push((usize::from(berth.flight), berth.place, ship.id));
         }
     }
     hands
 }
 
-/// Keys that pick one craft out of its flight, call it home or look through its windows.
+/// Keys of whoever has a hangar: one craft at a time, back home, and the view from one of them.
 fn command_craft(keys: &ButtonInput<KeyCode>, game: &mut Game, helm: &mut Helm, busy: bool) {
-    let hands = hands(game, helm.flight);
-    let known = |place: u8| hands.iter().position(|hand| hand.0 == place);
+    let hands = hands(game, helm.hand);
+    let known = |place: u8| hands.iter().position(|one| one.1 == place);
     // Lost while it was the one in hand: the order is for the whole flight again.
-    helm.craft = helm.craft.filter(|place| known(*place).is_some());
+    if let Hand::One { flight, place } = helm.hand
+        && known(place).is_none()
+    {
+        helm.hand = Hand::Flight(flight);
+    }
     if keys.just_pressed(KeyCode::Digit6) && !hands.is_empty() {
         helm.trigger = Trigger::Wing;
-        let next = helm.craft.and_then(known).map_or(0, |at| at + 1);
-        helm.craft = hands.get(next).map(|hand| hand.0);
+        let at = helm.hand.place().and_then(known).map_or(0, |at| at + 1);
+        helm.hand = match (hands.get(at), helm.hand) {
+            (Some((flight, place, _)), _) => Hand::One {
+                flight: *flight,
+                place: *place,
+            },
+            (None, Hand::One { flight, .. }) => Hand::Flight(flight),
+            (None, whole) => whole,
+        };
     }
     if keys.just_pressed(KeyCode::KeyU) {
-        order_flight(game, helm, Sortie::Hold);
+        order_craft(game, helm.hand, Sortie::Hold);
     }
     let flies = |id: ShipId| {
         let craft = game.battle.ship(id);
         craft.is_effective() && !craft.is_docked()
     };
-    let seat = |place: u8| known(place).map(|at| hands[at].1).filter(|id| flies(*id));
+    let seat = |place: u8| known(place).map(|at| hands[at].2).filter(|id| flies(*id));
     let target = if game.is_aside() {
         // It stays until it is over: asked to, back in the hangar, lost, or something to read.
         let over = busy || keys.just_pressed(KeyCode::KeyO) || !flies(game.watched().id);
-        let picked = helm.craft.filter(|_| keys.just_pressed(KeyCode::Digit6));
+        let picked = (helm.hand.place()).filter(|_| keys.just_pressed(KeyCode::Digit6));
         if over {
             Some(game.player)
         } else {
             picked.and_then(seat)
         }
     } else if keys.just_pressed(KeyCode::KeyO) && !busy {
-        let first = hands.iter().map(|hand| hand.1).find(|id| flies(*id));
-        helm.craft.map_or(first, seat)
+        let first = hands.iter().map(|one| one.2).find(|id| flies(*id));
+        helm.hand.place().map_or(first, seat)
     } else {
         None
     };
@@ -906,23 +1105,90 @@ fn command_craft(keys: &ButtonInput<KeyCode>, game: &mut Game, helm: &mut Helm, 
     game.watch(target);
 }
 
-/// Gives an order to the craft in hand, or to its whole flight.
-fn order_flight(game: &mut Game, helm: &Helm, order: Sortie) {
-    let places: Vec<usize> = hands(game, helm.flight)
+/// The key of the craft: a tap changes who listens, and holding it opens the orders around
+/// the crosshair. Moving the view picks one, and letting go gives it.
+fn hold_wheel(keys: &ButtonInput<KeyCode>, dt: f32, game: &mut Game, helm: &mut Helm, busy: bool) {
+    if !has(game.me(), Trigger::Wing) {
+        return;
+    }
+    if keys.just_pressed(KeyCode::Digit5) {
+        let known = helm.trigger == Trigger::Wing;
+        helm.trigger = Trigger::Wing;
+        helm.wheel = Some(Wheel {
+            held: 0.0,
+            lean: Vec2::ZERO,
+            known,
+        });
+    }
+    if keys.pressed(KeyCode::Digit5) {
+        if let Some(wheel) = helm.wheel.as_mut().filter(|_| !busy) {
+            wheel.held += dt;
+        }
+        return;
+    }
+    let Some(wheel) = helm.wheel.take() else {
+        return;
+    };
+    if wheel.is_open() {
+        if let Some(errand) = Errand::toward(wheel.lean) {
+            let ahead = helm.look.as_dvec3() * PATROL;
+            send_on(game, helm.hand, errand, ahead);
+        }
+    } else if wheel.known {
+        helm.hand = helm.hand.next();
+    }
+}
+
+/// How far ahead the craft patrol when told to with the view, metres.
+const PATROL: f64 = 5_000.0;
+
+/// Gives one of the four orders. `ahead` is from our ship to the place to patrol.
+pub fn send_on(game: &mut Game, hand: Hand, errand: Errand, ahead: DVec3) {
+    let me = game.me();
+    let order = match errand {
+        Errand::Attack => {
+            let foes = game.battle.ships.iter();
+            let nearest = foes
+                .filter(|ship| ship.is_foe_of(me.team) && ship.holds_field())
+                .min_by(|a, b| {
+                    let gap = |ship: &Ship| ship.pos.distance_squared(me.pos);
+                    gap(a).total_cmp(&gap(b))
+                });
+            let aimed = game.target.filter(|id| {
+                let ship = game.battle.ship(*id);
+                ship.is_effective() && ship.is_foe_of(me.team)
+            });
+            let Some(mark) = aimed.or(nearest.map(|ship| ship.id)) else {
+                return;
+            };
+            Sortie::Strike(mark)
+        }
+        Errand::Guard => Sortie::Escort(me.id),
+        Errand::Patrol => Sortie::Patrol(me.pos + ahead),
+        Errand::Return => Sortie::Hold,
+    };
+    order_craft(game, hand, order);
+}
+
+/// Gives an order to the craft in hand. One to a whole flight takes back what any of them had
+/// been told alone.
+pub fn order_craft(game: &mut Game, hand: Hand, order: Sortie) {
+    let places: Vec<usize> = hands(game, hand)
         .iter()
-        .map(|hand| usize::from(hand.0))
+        .map(|one| usize::from(one.1))
         .collect();
     let controls = &mut game.battle.ships[game.player.0].controls;
-    if let Some(place) = helm.craft {
+    if let Some(place) = hand.place() {
         if let Some(own) = controls.solo.get_mut(usize::from(place)) {
             *own = Some(order);
         }
         return;
     }
-    if let Some(flight) = controls.flights.get_mut(helm.flight) {
-        *flight = order;
+    for (flight, now) in controls.flights.iter_mut().enumerate() {
+        if hand.holds(flight) {
+            *now = order;
+        }
     }
-    // An order to everybody is also for whoever had another.
     for place in places {
         if let Some(own) = controls.solo.get_mut(place) {
             *own = None;
@@ -930,7 +1196,7 @@ fn order_flight(game: &mut Game, helm: &Helm, order: Sortie) {
     }
 }
 
-/// Orders the flight in hand to attack a ship, or to stay with a friend.
+/// Sends the craft in hand to a ship: against it, or to look after it if it is ours.
 pub fn send_flight(game: &mut Game, helm: &Helm, mark: ShipId) {
     let ours = game.battle.ship(mark).team == game.me().team;
     let sortie = if ours {
@@ -938,7 +1204,7 @@ pub fn send_flight(game: &mut Game, helm: &Helm, mark: ShipId) {
     } else {
         Sortie::Strike(mark)
     };
-    order_flight(game, helm, sortie);
+    order_craft(game, helm.hand, sortie);
 }
 
 /// Enemy or friend close to the middle of the screen. Our own craft do not count.
@@ -987,6 +1253,15 @@ fn assisted_pdc_aim(game: &Game, look: DVec3) -> DVec3 {
     best.1
 }
 
+/// Presses of T closer than this go through the enemies one by one.
+const CYCLE: f32 = 1.6;
+
+/// The enemy we are looking at, or the next one when T is pressed again right away.
+fn pick_target(game: &Game, look: DVec3, again: bool) -> Option<ShipId> {
+    let seen = target_near(game, look).filter(|id| !again && Some(*id) != game.target);
+    seen.or_else(|| next_target(game, game.target))
+}
+
 fn next_target(game: &Game, current: Option<ShipId>) -> Option<ShipId> {
     let team = game.me().team;
     // Craft wait until every ship had its turn.
@@ -1002,7 +1277,9 @@ fn next_target(game: &Game, current: Option<ShipId>) -> Option<ShipId> {
     enemies.get(next).or(enemies.first()).copied()
 }
 
+/// Enemy closest to the middle of the screen, if there is one anywhere near it.
 fn target_near(game: &Game, look: DVec3) -> Option<ShipId> {
+    const NEAR: f64 = 0.16;
     let me = game.me();
     let angle = |id: &ShipId| {
         let offset = game.battle.ship(*id).pos - me.pos;
@@ -1013,6 +1290,7 @@ fn target_near(game: &Game, look: DVec3) -> Option<ShipId> {
         .iter()
         .filter(|ship| ship.is_foe_of(me.team) && ship.is_effective())
         .map(|ship| ship.id)
+        .filter(|id| angle(id) < NEAR)
         .min_by(|a, b| angle(a).total_cmp(&angle(b)))
 }
 
@@ -1320,7 +1598,7 @@ mod tests {
             let mut events = Vec::new();
             battle.ships[0].blow_up(crate::sim::Loss::Magazine, &mut events);
         }
-        session.hold(&[KeyCode::Tab], DT);
+        session.hold(&[KeyCode::KeyT], DT);
         assert_eq!(session.0.resource::<Game>().subject().name, "Aliada");
         assert!(session.0.resource::<Helm>().drone.is_none());
         // Off the ship, and forward for as long as the key is down.
@@ -1332,7 +1610,7 @@ mod tests {
         assert!(flown.y > 300.0 && flown.y > flown.x.abs(), "flew {flown}");
         // The keys of the lost ship do nothing to anybody else.
         assert_eq!(session.0.resource::<Game>().subject().name, "Aliada");
-        session.hold(&[KeyCode::Tab], DT);
+        session.hold(&[KeyCode::KeyT], DT);
         assert!(session.0.resource::<Helm>().drone.is_none());
         assert_eq!(session.0.resource::<Game>().subject().name, "Aliada");
     }
@@ -1347,8 +1625,14 @@ mod tests {
     fn one_craft_is_picked_sent_watched_and_called_back() {
         let mut session = deck();
         session.hold(&[KeyCode::Digit6], DT);
-        let picked = session.0.resource::<Helm>().craft;
-        assert_eq!(picked, Some(0));
+        let picked = session.0.resource::<Helm>().hand;
+        assert_eq!(
+            picked,
+            Hand::One {
+                flight: 0,
+                place: 0
+            }
+        );
         let enemy = ShipId(1);
         {
             let world = &mut session.0;
@@ -1383,9 +1667,65 @@ mod tests {
         session.hold(&[KeyCode::KeyO], DT);
         assert!(!session.0.resource::<Game>().is_aside());
         // An order to the flight also takes back what one of them was told.
-        session.0.resource_mut::<Helm>().craft = None;
+        session.0.resource_mut::<Helm>().hand = Hand::Flight(0);
         session.hold(&[KeyCode::KeyU], DT);
         assert_eq!(session.me().controls.solo[0], None);
+    }
+
+    #[test]
+    fn a_tap_changes_who_listens_and_holding_gives_an_order() {
+        let mut session = deck();
+        let hand = |session: &Session| session.0.resource::<Helm>().hand;
+        assert_eq!(hand(&session), Hand::Everybody);
+        // The first tap only takes the craft in hand.
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            session.hold(&[KeyCode::Digit5], DT * 3.0);
+            session.hold(&[], DT * 2.0);
+            seen.push(hand(&session));
+        }
+        let (alfa, bravo) = (Hand::Flight(0), Hand::Flight(1));
+        assert_eq!(seen, [Hand::Everybody, alfa, bravo, Hand::Everybody]);
+        assert_eq!(session.me().controls.flights, [Sortie::Hold; 2]);
+        // Held and let go without choosing: nobody moves, and nobody else listens.
+        session.hold(&[KeyCode::Digit5], 0.5);
+        assert!(session.0.resource::<Helm>().wheel_lean().is_some());
+        session.hold(&[], DT * 2.0);
+        assert_eq!(hand(&session), Hand::Everybody);
+        assert_eq!(session.me().controls.flights, [Sortie::Hold; 2]);
+        // Leaning up sends both flights against the only enemy there is.
+        let before = session.0.resource::<Helm>().look;
+        session.hold(&[KeyCode::Digit5], 0.5);
+        if let Some(wheel) = &mut session.0.resource_mut::<Helm>().wheel {
+            wheel.lean = Vec2::new(8.0, -70.0);
+        }
+        session.hold(&[], DT * 2.0);
+        assert_eq!(
+            session.me().controls.flights,
+            [Sortie::Strike(ShipId(1)); 2]
+        );
+        assert_eq!(session.0.resource::<Helm>().look, before, "the view waited");
+    }
+
+    #[test]
+    fn a_hand_leans_to_the_nearest_order() {
+        let toward = |x: f32, y: f32| Errand::toward(Vec2::new(x, y));
+        assert_eq!(toward(3.0, -60.0), Some(Errand::Attack));
+        assert_eq!(toward(70.0, 20.0), Some(Errand::Guard));
+        assert_eq!(toward(-70.0, 20.0), Some(Errand::Patrol));
+        assert_eq!(toward(10.0, 80.0), Some(Errand::Return));
+        assert_eq!(toward(4.0, 6.0), None, "too little to tell");
+    }
+
+    #[test]
+    fn a_patrol_starts_ahead_of_the_view() {
+        let mut session = deck();
+        let ahead = DVec3::new(0.0, 0.0, 5_000.0);
+        let from = session.me().pos;
+        let mut game = session.0.resource_mut::<Game>();
+        send_on(&mut game, Hand::Flight(1), Errand::Patrol, ahead);
+        let flights = session.me().controls.flights;
+        assert_eq!(flights, [Sortie::Hold, Sortie::Patrol(from + ahead)]);
     }
 
     #[test]
@@ -1460,13 +1800,19 @@ mod tests {
     }
 
     #[test]
-    fn shift_rests_at_the_cruise_mark_until_pressed_again() {
+    fn shift_rests_at_the_cruise_mark_and_then_goes_past_it() {
         let mut session = Session::new(ShipClass::Gibraltar);
         let throttle = |session: &Session| session.0.resource::<Helm>().throttle;
-        session.hold(&[KeyCode::ShiftLeft], 5.0);
-        assert!((throttle(&session) - 1.0).abs() < 1e-9);
-        session.hold(&[KeyCode::ShiftLeft], 5.0);
-        assert!((throttle(&session) - 2.0).abs() < 1e-9);
+        session.hold(&[KeyCode::ShiftLeft], 0.7);
+        assert!((throttle(&session) - 1.0).abs() < 1e-9, "it rests there");
+        session.hold(&[KeyCode::ShiftLeft], 0.3);
+        assert!(throttle(&session) > 1.1, "a new press goes on at once");
+        session.hold(&[KeyCode::KeyZ], 9.0);
+        session.hold(&[KeyCode::ShiftLeft], 4.0);
+        assert!(
+            (throttle(&session) - 2.0).abs() < 1e-9,
+            "one press is enough"
+        );
         session.hold(&[KeyCode::KeyZ], 9.0);
         assert!(throttle(&session) < 0.1);
     }

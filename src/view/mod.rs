@@ -39,6 +39,7 @@ mod records;
 pub mod reel;
 mod rocks;
 mod ruins;
+mod scores;
 mod session;
 mod settings;
 mod sharpness;
@@ -117,6 +118,10 @@ pub struct Options {
     pub chart: bool,
     /// Open the damage control board as soon as the battle starts.
     pub board: bool,
+    /// Keep the table of who did what open.
+    pub scores: bool,
+    /// Weapon in hand, from 1 to 5, or 6 for the orders of the craft.
+    pub weapon: usize,
     /// Open a room at once; with `--demo`, start when `guests` people arrive.
     pub host: bool,
     pub guests: usize,
@@ -262,6 +267,7 @@ pub fn run(options: Options) -> AppExit {
             hud::HudPlugin,
             console::ConsolePlugin,
             squad::SquadPlugin,
+            scores::ScoresPlugin,
             flights::FlightsPlugin,
             reach::ReachPlugin,
             damage::DamagePlugin,
@@ -331,6 +337,7 @@ fn stage(
     if options.keys {
         helm.help = true;
     }
+    helm.take(options.weapon);
     if options.pause && !game.hold.loading {
         game.hold.menu = true;
     }

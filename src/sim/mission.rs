@@ -90,6 +90,9 @@ pub struct Director {
     calm: f64,
 }
 
+/// Farthest from the middle of the field that a ship may be sent, metres.
+pub(super) const FARTHEST: f64 = 1e6;
+
 impl Battle {
     /// Outcome so far, from the point of view of the objective.
     pub fn verdict(&self) -> Verdict {
@@ -333,6 +336,7 @@ impl Battle {
         to && match command.word {
             Word::Go(Order::Focus(ship) | Order::Cover(ship)) => ship.0 < ships,
             Word::Go(Order::Free | Order::Withdraw) | Word::Keep(_) | Word::Form(_) => true,
+            Word::Go(Order::Hold(place)) => place.is_finite() && place.length() < FARTHEST,
             // Only cargo ships travel, and only the scenario sends them.
             Word::Go(Order::Transit(_)) => false,
         }
@@ -457,11 +461,44 @@ mod tests {
             (None, Word::Go(Order::Focus(ShipId(99))), false),
             (None, Word::Go(Order::Cover(ShipId(99))), false),
             (None, Word::Go(Order::Transit(DVec3::X)), false),
+            (None, Word::Go(Order::Hold(DVec3::X * 9_000.0)), true),
+            (None, Word::Go(Order::Hold(DVec3::X * f64::NAN)), false),
+            (None, Word::Go(Order::Hold(DVec3::X * 1e12)), false),
             (None, Word::Form(Formation::Wall), true),
         ] {
             let command = Command { to, word };
             assert_eq!(battle.allows(lead, command), fine, "{command:?}");
         }
+    }
+
+    #[test]
+    fn a_ship_sent_to_a_point_goes_there_and_stays() {
+        let mut battle = squadron();
+        battle.rocks.clear();
+        battle.lock_weapons(900.0);
+        for ship in [ShipId(0), ShipId(4)] {
+            battle.set_pilot(ship, None);
+            battle.ships[ship.0].vel = DVec3::ZERO;
+        }
+        let place = battle.ships[1].pos + DVec3::new(0.0, 6_000.0, 0.0);
+        let command = Command {
+            to: Some(ShipId(1)),
+            word: Word::Go(Order::Hold(place)),
+        };
+        assert!(battle.allows(ShipId(0), command));
+        battle.order_wing(ShipId(0), command);
+        for _ in 0..(75.0 / DT) as usize {
+            battle.step();
+        }
+        for _ in 0..4 {
+            for _ in 0..(5.0 / DT) as usize {
+                battle.step();
+            }
+            let gap = battle.ships[1].pos.distance(place);
+            assert!(gap < 3_500.0, "{gap:.0} m away");
+        }
+        // The others were not told anything.
+        assert!(battle.ships[2].pos.distance(place) > 3_500.0);
     }
 
     #[test]

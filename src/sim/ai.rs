@@ -22,6 +22,8 @@ pub enum Order {
     Focus(ShipId),
     /// Stay close to a ship and engage whatever threatens it.
     Cover(ShipId),
+    /// Go to a point and fight from there.
+    Hold(DVec3),
     /// Leave the fight.
     Withdraw,
     /// Fly along a direction and leave when possible; for cargo ships.
@@ -43,7 +45,7 @@ impl Stance {
     pub fn name(self) -> &'static str {
         match self {
             Self::Near => "de perto",
-            Self::Usual => "distância livre",
+            Self::Usual => "normal",
             Self::Far => "de longe",
         }
     }
@@ -56,6 +58,9 @@ impl Stance {
         }
     }
 }
+
+/// How far from the point it was sent to a ship may wander while it fights, metres.
+const NEAR_POST: f64 = 1_600.0;
 
 /// Places the squadron keeps around its leader.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -204,6 +209,7 @@ impl Pilot {
             self.order = match sortie {
                 Sortie::Strike(target) => Order::Focus(target),
                 Sortie::Escort(ward) => Order::Cover(ward),
+                Sortie::Patrol(place) => Order::Hold(place),
                 Sortie::Hold => Order::Free,
             };
         }
@@ -228,7 +234,7 @@ impl Pilot {
                 controls.drop_decoy = danger < 5.0;
                 return controls;
             }
-            Order::Free | Order::Focus(_) | Order::Cover(_) => {}
+            Order::Free | Order::Focus(_) | Order::Cover(_) | Order::Hold(_) => {}
         }
         if me.is_broken() && !self.stands_ground && me.output(ModuleKind::Drive) > 0.0 {
             return self.flee(battle, me, controls);
@@ -236,6 +242,7 @@ impl Pilot {
         self.target = match self.order {
             Order::Focus(target) if battle.ship(target).is_effective() => Some(target),
             Order::Cover(ward) => nearest_threat(battle, me, battle.ship(ward).pos),
+            Order::Hold(place) => nearest_threat(battle, me, place),
             Order::Free | Order::Focus(_) | Order::Withdraw | Order::Transit(_) => {
                 pick_target(battle, me, self.target)
             }
@@ -289,6 +296,13 @@ impl Pilot {
                 wanted = gap * 0.09;
                 wanted = wanted.clamp_length_max(420.0);
                 frame = ward.vel;
+            }
+        }
+        if let Order::Hold(place) = self.order {
+            let gap = place - me.pos;
+            if gap.length() > NEAR_POST {
+                wanted = (gap * 0.07).clamp_length_max(480.0);
+                frame = DVec3::ZERO;
             }
         }
         if let Some((gap, leader)) = self.station(battle, me, sight) {
