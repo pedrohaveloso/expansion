@@ -929,7 +929,7 @@ static CANNONS: [CannonSpec; 15] = [
         penetration: 40.0,
         damage: 0.85,
         range: 4600.0,
-        ..cannon("Mariposa 22 mm", Faction::Venus, "Vira num piscar de olhos")
+        ..cannon("Mariposa 22 mm", Faction::Venus, "Vira muito rápido")
     },
     CannonSpec {
         speed: 3600.0,

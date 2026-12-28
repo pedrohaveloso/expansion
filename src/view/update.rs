@@ -111,7 +111,7 @@ fn raise_curtain(
                 justify_content: JustifyContent::Center,
                 ..default()
             },
-            BackgroundColor(f.livery.field),
+            f.plate(),
             GlobalZIndex(50),
         ))
         .with_children(|screen| {
@@ -148,7 +148,7 @@ fn raise_curtain(
                                     height: percent(100),
                                     ..default()
                                 },
-                                BackgroundColor(f.livery.mark),
+                                BackgroundColor(f.livery.pale),
                                 Reading::Bar,
                             )],
                         ));

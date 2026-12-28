@@ -10,15 +10,15 @@ use bevy::prelude::*;
 pub const ROMAN: [&str; 8] = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII"];
 
 /// Width of everything about a ship, on every page that shows one.
-pub const WIDTH: f32 = 704.0;
+pub const WIDTH: f32 = 690.0;
 
 /// Number with a decimal comma.
-fn figure(value: f64, decimals: usize) -> String {
+pub fn figure(value: f64, decimals: usize) -> String {
     format!("{value:.decimals$}").replace('.', ",")
 }
 
 /// Whole number with a point between the thousands.
-fn thousands(value: f64) -> String {
+pub fn thousands(value: f64) -> String {
     let whole = value.round() as u64;
     if whole >= 1_000 {
         format!("{}.{:03}", whole / 1_000, whole % 1_000)
@@ -56,7 +56,7 @@ fn ratings(ship: &ShipSpec) -> [f32; 6] {
     std::array::from_fn(|index| (own[index] / best[index]) as f32)
 }
 
-fn thickest(ship: &ShipSpec) -> f64 {
+pub fn thickest(ship: &ShipSpec) -> f64 {
     ship.hull
         .iter()
         .map(|volume| volume.armor_mm)
@@ -122,19 +122,28 @@ pub fn spawn_name(parent: &mut ChildSpawnerCommands, f: &Style, class: ShipClass
     });
 }
 
-/// The weapons as pictures with their names, for screens that only introduce the ship.
-pub fn spawn_arms(parent: &mut ChildSpawnerCommands, f: &Style, class: ShipClass) {
-    let arms = spec(class).arms;
-    parent.spawn(row(26.0)).with_children(|line| {
-        let mut show = |picture: (ImageNode, Node), name: &str| {
-            line.spawn(column(4.0)).with_children(|weapon| {
-                weapon.spawn(picture);
-                weapon.spawn(f.text(name, 18.0, DIM));
+/// The weapons as pictures with how many there are, for screens that only introduce the ship.
+pub fn spawn_arms(parent: &mut ChildSpawnerCommands, f: &Style, ship: &ShipSpec) {
+    let arms = ship.arms;
+    parent.spawn(row(14.0)).with_children(|line| {
+        for (picture, count) in [
+            (f.rail(arms.rail, 168.0), ship.railguns.len() as u32),
+            (f.missile(arms.missile, 168.0), ship.torpedoes),
+            (f.cannon(arms.cannon, 168.0), ship.pdcs.len() as u32),
+        ] {
+            line.spawn((
+                Node {
+                    padding: UiRect::new(px(14), px(14), px(12), px(6)),
+                    align_items: AlignItems::FlexEnd,
+                    ..column(2.0)
+                },
+                BackgroundColor(f.livery.deep),
+            ))
+            .with_children(|well| {
+                well.spawn(picture);
+                well.spawn(f.bold(&count.to_string(), 22.0, f.livery.pale));
             });
-        };
-        show(f.rail(arms.rail, 180.0), arms.rail.spec().name);
-        show(f.missile(arms.missile, 180.0), arms.missile.spec().name);
-        show(f.cannon(arms.cannon, 180.0), arms.cannon.spec().name);
+        }
     });
 }
 
@@ -142,22 +151,23 @@ pub fn spawn_arms(parent: &mut ChildSpawnerCommands, f: &Style, class: ShipClass
 struct Armament {
     picture: (ImageNode, Node),
     name: String,
-    role: String,
+    /// Said only when the figures do not tell it.
+    role: &'static str,
     /// How it compares with the best there is.
     share: Option<f32>,
     facts: Figures,
 }
 
 const PICTURE: f32 = 128.0;
-const FACT: f32 = 60.0;
+const FACT: f32 = 78.0;
 
 fn armament(f: &Style, ship: &ShipSpec, shares: &[f32; 6]) -> Vec<Armament> {
     let arms = ship.arms;
     // Turrets go without saying; a gun that needs the whole ship to aim does not.
     let gun_role = if ship.has_turrets() {
-        arms.rail.spec().role.to_string()
+        ""
     } else {
-        format!("Fixa na proa. {}", arms.rail.spec().role)
+        "Fixa na proa"
     };
     let [guns, missiles, defence] = figures(ship);
     let mut lines = vec![
@@ -171,14 +181,14 @@ fn armament(f: &Style, ship: &ShipSpec, shares: &[f32; 6]) -> Vec<Armament> {
         Armament {
             picture: f.missile(arms.missile, PICTURE),
             name: format!("Míssil {}", arms.missile.spec().name),
-            role: arms.missile.spec().role.to_string(),
+            role: "",
             share: Some(shares[4]),
             facts: missiles,
         },
         Armament {
             picture: f.cannon(arms.cannon, PICTURE),
             name: format!("{} × {}", ship.pdcs.len(), arms.cannon.spec().name),
-            role: arms.cannon.spec().role.to_string(),
+            role: "",
             share: Some(shares[5]),
             facts: defence,
         },
@@ -211,7 +221,7 @@ fn armament(f: &Style, ship: &ShipSpec, shares: &[f32; 6]) -> Vec<Armament> {
         lines.push(Armament {
             picture: f.special(special, PICTURE),
             name: format!("{count} × {}", weapon.name),
-            role: weapon.role.to_string(),
+            role: weapon.role,
             share: None,
             facts,
         });
@@ -220,7 +230,7 @@ fn armament(f: &Style, ship: &ShipSpec, shares: &[f32; 6]) -> Vec<Armament> {
         lines.push(Armament {
             picture: close_up(f, ShipClass::craft(ship.faction)[0], PICTURE),
             name: format!("{} caças", ship.wing),
-            role: "O tipo de cada esquadrilha se escolhe na Oficina".into(),
+            role: "",
             share: None,
             facts: Vec::new(),
         });
@@ -237,7 +247,9 @@ fn spawn_armament(parent: &mut ChildSpawnerCommands, f: &Style, arm: Armament) {
         })
         .with_children(|words| {
             words.spawn(f.bold(&arm.name, 20.0, TEXT));
-            words.spawn(f.text(&arm.role, 18.0, DIM));
+            if !arm.role.is_empty() {
+                words.spawn(f.text(arm.role, 18.0, DIM));
+            }
             if let Some(share) = arm.share {
                 words.spawn(meter(150.0, 4.0, share, f.livery.mark, TRACK));
             }

@@ -80,23 +80,12 @@ const MARGIN: Vec2 = Vec2::new(48.0, 36.0);
 /// Width left for what a page shows.
 pub const CONTENT: f32 = PLATE_WIDTH - 2.0 * MARGIN.x;
 
-/// Where the ship of a page is described, over the space beside the plate.
-pub fn sheet_node() -> Node {
-    Node {
-        position_type: PositionType::Absolute,
-        right: px(40),
-        bottom: px(MARGIN.y),
-        width: px(sheet::WIDTH),
-        ..column(14.0)
-    }
-}
-
 /// Width of the painted plate on a page, at the usual size of the interface.
 fn plate_width(page: Page) -> f32 {
-    if page == Page::Home {
-        600.0
-    } else {
-        PLATE_WIDTH
+    match page {
+        Page::Home => HOME,
+        Page::Munitions(_) => super::workshop::COLUMN,
+        _ => PLATE_WIDTH,
     }
 }
 
@@ -139,7 +128,6 @@ impl Plugin for MenuPlugin {
             .init_resource::<Rolled>()
             .init_resource::<Page>()
             .init_resource::<Typing>()
-            .init_resource::<super::workshop::Shelf>()
             .init_resource::<super::workshop::Aiming>()
             .add_systems(
                 Update,
@@ -150,6 +138,7 @@ impl Plugin for MenuPlugin {
                     (start_keys, quantity::type_digits, quantity::show_digits).chain(),
                     munitions::fill_magazines,
                     super::workshop::try_on,
+                    super::workshop::point_out.after(orbit),
                     super::workshop::refresh_sheet.after(show_page),
                     (muster::roll, muster::show_thumbs).chain(),
                 )
@@ -390,78 +379,75 @@ fn may_start(mode: Mode, setup: &Setup, progress: &Progress) -> Result<(), Strin
     }
 }
 
-/// One way to play, as listed on the first page.
+/// Where the ship of a page is described: a sheet in the corner beside the page.
+pub fn spawn_sheet<'a>(root: &'a mut ChildSpawnerCommands, f: &Style) -> EntityCommands<'a> {
+    root.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            right: px(20),
+            bottom: px(20),
+            padding: UiRect::axes(px(28), px(22)),
+            ..column(14.0)
+        },
+        f.plate(),
+    ))
+}
+
+/// One line of the first page.
 struct Entry {
     page: Page,
-    glyph: Glyph,
     title: &'static str,
     /// How far the player got; empty when there is nothing to tell.
     standing: String,
 }
 
 fn entries(journey: &Journey, records: &Records, progress: &Progress) -> Vec<Entry> {
-    let entry = |page, glyph, title, standing: String| Entry {
+    let entry = |page, title, standing: String| Entry {
         page,
-        glyph,
         title,
         standing,
     };
     let campaign = match &journey.0 {
-        Some(campaign) if matches!(campaign.phase, Phase::Won | Phase::Lost) => String::new(),
-        Some(campaign) => format!("Setor {}/{SECTORS}", campaign.sector),
-        None => String::new(),
+        Some(campaign) if !matches!(campaign.phase, Phase::Won | Phase::Lost) => {
+            format!("setor {} de {SECTORS}", campaign.sector)
+        }
+        Some(_) | None => String::new(),
     };
     let survival = match records.best_wave {
         0 => String::new(),
-        wave => format!("Onda {wave}"),
+        wave => format!("onda {wave}"),
     };
     let owned: usize = Faction::ALL
         .iter()
         .map(|faction| progress.0.owned_of(*faction))
         .sum();
     vec![
-        entry(
-            Page::Training,
-            Glyph::Training,
-            "Instrução",
-            format!("{}/{}", records.lessons.len(), LESSONS.len()),
-        ),
-        entry(Page::Campaign, Glyph::Campaign, "Campanha", campaign),
-        entry(Page::Career, Glyph::Career, "Carreira", String::new()),
+        entry(Page::Career, "Carreira", String::new()),
+        entry(Page::Campaign, "Campanha", campaign),
         entry(
             Page::Operations(0),
-            Glyph::Operations,
             "Operações",
-            format!("{}/{}", records.operations.len(), OPERATIONS.len()),
+            format!("{} de {}", records.operations.len(), OPERATIONS.len()),
         ),
-        entry(Page::Survival, Glyph::Survival, "Sobrevivência", survival),
+        entry(Page::Survival, "Sobrevivência", survival),
+        entry(Page::Custom, "Batalha livre", String::new()),
+        entry(Page::Online, "Com amigos", String::new()),
         entry(
-            Page::Custom,
-            Glyph::Custom,
-            "Batalha personalizada",
-            String::new(),
-        ),
-        entry(
-            Page::Online,
-            Glyph::Online,
-            "Jogar com amigos",
-            String::new(),
+            Page::Training,
+            "Instrução",
+            format!("{} de {}", records.lessons.len(), LESSONS.len()),
         ),
         entry(
             Page::Tree(Errand::Browse),
-            Glyph::Tree,
-            "Árvore de tecnologia",
-            format!("{owned}/{}", ShipClass::ALL.len()),
+            "Naves",
+            format!("{owned} de {}", ShipClass::ALL.len()),
         ),
     ]
 }
 
 /// What to play next: the first lesson, then a voyage under way, then the career.
 fn next_step(journey: &Journey, records: &Records) -> Page {
-    let voyage = journey
-        .0
-        .as_ref()
-        .is_some_and(|campaign| !matches!(campaign.phase, Phase::Won | Phase::Lost));
+    let voyage = super::campaign::is_under_way(journey);
     if records.lessons.is_empty() {
         Page::Training
     } else if voyage {
@@ -471,6 +457,9 @@ fn next_step(journey: &Journey, records: &Records) -> Page {
     }
 }
 
+/// Width of the column of the first page.
+const HOME: f32 = 404.0;
+
 fn spawn_home(
     page: &mut ChildSpawnerCommands,
     f: &Style,
@@ -478,12 +467,13 @@ fn spawn_home(
     records: &Records,
     progress: &Progress,
 ) {
+    const SIDE: f32 = 26.0;
     page.spawn((
         Node {
-            margin: UiRect::new(px(0), px(0), px(14), px(22)),
+            margin: UiRect::new(px(SIDE), px(0), px(40), px(32)),
             ..default()
         },
-        children![f.bold("EXPANSION", 104.0, f.livery.pale)],
+        children![f.bold("Expansion", 54.0, f.livery.pale)],
     ));
     let first = next_step(journey, records);
     let mut list = entries(journey, records, progress);
@@ -491,37 +481,39 @@ fn spawn_home(
     for entry in list {
         let main = entry.page == first;
         let (tone, height, size) = if main {
-            (Tone::Primary, 84.0, 36.0)
+            (Tone::Primary, 72.0, 27.0)
         } else {
-            (Tone::Quiet, 54.0, 25.0)
+            (Tone::Quiet, 54.0, 24.0)
         };
         let ink = f.ink(tone);
+        // The ships stand apart from the ways to play.
+        let above = if matches!(entry.page, Page::Tree(_)) {
+            26.0
+        } else {
+            0.0
+        };
         page.spawn((
             clickable(
                 tone,
                 Node {
-                    width: percent(100),
+                    width: px(HOME),
                     height: px(height),
-                    padding: UiRect::horizontal(px(20)),
-                    margin: UiRect::bottom(px(if main { 14.0 } else { 0.0 })),
-                    column_gap: px(18),
-                    justify_content: JustifyContent::FlexStart,
+                    padding: UiRect::horizontal(px(SIDE)),
+                    margin: UiRect::new(px(0), px(0), px(above), px(if main { 18.0 } else { 0.0 })),
+                    justify_content: JustifyContent::SpaceBetween,
                     ..default()
                 },
             ),
             goto(entry.page),
         ))
         .with_children(|line| {
-            line.spawn(f.glyph(entry.glyph, size, ink));
-            line.spawn((
-                Node {
-                    flex_grow: 1.0,
-                    ..default()
-                },
-                children![f.bold(entry.title, size, ink)],
-            ));
-            let soft = if main { ink } else { f.livery.soft };
-            line.spawn(f.bold(&entry.standing, size * 0.8, soft));
+            line.spawn(f.bold(entry.title, size, ink));
+            let soft = if main {
+                ink.with_alpha(0.7)
+            } else {
+                f.livery.soft
+            };
+            line.spawn(f.text(&entry.standing, 18.0, soft));
         });
     }
     page.spawn(Node {
@@ -529,20 +521,25 @@ fn spawn_home(
         ..default()
     });
     page.spawn(Node {
-        width: percent(100),
-        ..row(8.0)
+        width: px(HOME),
+        padding: UiRect::new(px(SIDE - 14.0), px(SIDE), px(0), px(20)),
+        ..row(4.0)
     })
     .with_children(|line| {
+        let node = || Node {
+            height: px(48),
+            padding: UiRect::horizontal(px(14)),
+            ..default()
+        };
+        line.spawn((clickable(Tone::Quiet, node()), goto(Page::Settings)))
+            .with_child(f.bold("Configurações", 21.0, f.livery.pale));
         line.spawn((
-            f.action(Tone::Plain, Some(Glyph::Settings), "Configurações", None),
-            goto(Page::Settings),
-        ));
-        line.spawn((
-            f.action(Tone::Danger, Some(Glyph::Exit), "Sair", None),
+            clickable(Tone::Quiet, node()),
             observe(|_: On<Activate>, mut exit: MessageWriter<AppExit>| {
                 exit.write(AppExit::Success);
             }),
-        ));
+        ))
+        .with_child(f.bold("Sair", 21.0, f.livery.pale));
         line.spawn(Node {
             flex_grow: 1.0,
             ..default()
@@ -664,17 +661,6 @@ fn spawn_survival(
 
 fn spawn_career(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, progress: &Progress) {
     page_title(page, f, "Carreira");
-    page.spawn((
-        Node {
-            width: px(860),
-            ..default()
-        },
-        children![f.paragraph(
-            "Lute contra naves do seu posto. A pesquisa vai para a nação da nave que você usa, e vencer rende 50% a mais.",
-            21.0,
-            f.livery.pale,
-        )],
-    ));
     page.spawn(column(12.0)).with_children(|list| {
         for faction in Faction::ALL {
             let owned = progress.0.owned_of(faction);
@@ -723,6 +709,10 @@ fn spawn_career(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, progr
             Mode::Career,
             may_start(Mode::Career, setup, progress),
         );
+        // Where the research goes, and what winning is worth.
+        line.spawn(f.flag(setup.faction(), 36.0));
+        line.spawn(f.glyph(Glyph::Research, 22.0, f.livery.mark));
+        line.spawn(f.bold("+50% com vitória", 20.0, f.livery.mark));
     });
 }
 
@@ -854,7 +844,7 @@ fn spawn_modes(line: &mut ChildSpawnerCommands, f: &Style, setup: &Setup) {
 }
 
 fn spawn_custom(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, rolled: &Rolled) {
-    page_title(page, f, "Batalha personalizada");
+    page_title(page, f, "Batalha livre");
     page.spawn(row(6.0)).with_children(|line| {
         spawn_modes(line, f, setup);
     });
@@ -882,7 +872,7 @@ fn spawn_custom(page: &mut ChildSpawnerCommands, f: &Style, setup: &Setup, rolle
     });
 }
 
-/// The ship in use, over the space beside the plate.
+/// The ship in use, in the corner beside the page.
 fn spawn_ship_sheet(
     root: &mut ChildSpawnerCommands,
     f: &Style,
@@ -890,24 +880,25 @@ fn spawn_ship_sheet(
     errand: Errand,
     full: bool,
 ) {
-    root.spawn(sheet_node()).with_children(|sheet| {
+    spawn_sheet(root, f).with_children(|sheet| {
         sheet::spawn_name(sheet, f, class);
         if full {
             sheet::spawn_details(sheet, f, &fit.build(class), spec(class));
         } else {
-            sheet::spawn_arms(sheet, f, class);
+            sheet::spawn_arms(sheet, f, &fit.build(class));
         }
-        sheet.spawn(row(14.0)).with_children(|line| {
-            let label = match errand {
-                Errand::Career => "Trocar ou pesquisar",
-                _ => "Trocar de nave",
-            };
-            line.spawn((
-                f.action(Tone::Plain, Some(Glyph::Swap), label, None),
-                goto(Page::Tree(errand)),
-            ));
-            spawn_opener(line, f, Bench::Ship(errand));
-        });
+        sheet
+            .spawn(Node {
+                margin: UiRect::top(px(6)),
+                ..row(3.0)
+            })
+            .with_children(|line| {
+                line.spawn((
+                    f.action(Tone::Plain, Some(Glyph::Swap), "Trocar", None),
+                    goto(Page::Tree(errand)),
+                ));
+                spawn_opener(line, f, Bench::Ship(errand));
+            });
     });
 }
 
@@ -958,7 +949,7 @@ pub fn show_page(
     depth: Res<Depth>,
     opening: Res<super::campaign::Opening>,
     rolled: Res<Rolled>,
-    (stand, shelf): (Res<super::analysis::Stand>, Res<super::workshop::Shelf>),
+    (stand, slot): (Res<super::analysis::Stand>, Res<super::workshop::Slot>),
     keyboard: super::keys::Keyboard,
     roots: Query<Entity, With<MenuRoot>>,
 ) {
@@ -1032,17 +1023,30 @@ pub fn show_page(
                 Page::Munitions(bench) => {
                     let class = bench.class(&setup, &browsing, &journey);
                     let loadout = bench.loadout(class, &progress, &journey);
-                    munitions::spawn_page(plate, f, bench, class, &loadout, *shelf);
+                    let slot = slot.on(class);
+                    super::workshop::spawn_column(plate, f, bench, class, &loadout, slot);
                 }
                 Page::Analysis(errand) => {
                     super::analysis::spawn_page(plate, f, &stand, errand);
                 }
             });
+            if wide && let Some(campaign) = &journey.0 {
+                super::campaign::spawn_voyage(root, f, campaign);
+            }
             if matches!(*page, Page::Analysis(_)) {
                 super::analysis::spawn_results(root, f, browsing.0);
             }
-            if let Page::Munitions(_) = *page {
-                super::workshop::spawn_sheet(root);
+            if let Page::Munitions(bench) = *page {
+                let class = bench.class(&setup, &browsing, &journey);
+                let loadout = bench.loadout(class, &progress, &journey);
+                let slot = slot.on(class);
+                if slot == super::workshop::Slot::Magazine {
+                    munitions::spawn_magazine(root, f, bench, class, &loadout);
+                } else {
+                    super::workshop::spawn_leader(root, f, class, slot);
+                    super::workshop::spawn_table(root, f, bench, class, &loadout, slot);
+                    super::workshop::spawn_figures(root, f);
+                }
             }
             if let Some(errand) = ship_errand(*page) {
                 spawn_ship_sheet(root, f, ours, errand, *page != Page::Home);
@@ -1070,11 +1074,7 @@ pub fn show_page(
 
 /// The squadron of a campaign needs the room the ship normally takes.
 fn is_crowded(page: Page, journey: &Journey) -> bool {
-    page == Page::Campaign
-        && journey
-            .0
-            .as_ref()
-            .is_some_and(|campaign| !matches!(campaign.phase, Phase::Won | Phase::Lost))
+    page == Page::Campaign && super::campaign::is_under_way(journey)
 }
 
 /// Sheet of metal the page is written on.
@@ -1084,19 +1084,27 @@ fn spawn_plate<'a>(
     page: Page,
     wide: bool,
 ) -> EntityCommands<'a> {
-    let width = if wide {
-        percent(100)
+    let width = px(if wide {
+        super::campaign::PANEL
     } else {
-        px(plate_width(page))
+        plate_width(page)
+    });
+    // The lines of these two go from edge to edge.
+    let margin = if matches!(page, Page::Home | Page::Munitions(_)) {
+        Vec2::ZERO
+    } else if wide {
+        Vec2::new(30.0, MARGIN.y)
+    } else {
+        MARGIN
     };
     root.spawn((
         Node {
             width,
             height: percent(100),
-            padding: UiRect::axes(px(MARGIN.x), px(MARGIN.y)),
+            padding: UiRect::axes(px(margin.x), px(margin.y)),
             overflow: Overflow::clip(),
             align_items: AlignItems::FlexStart,
-            ..column(18.0)
+            ..column(if margin == Vec2::ZERO { 0.0 } else { 18.0 })
         },
         f.plate(),
     ))
@@ -1285,16 +1293,16 @@ fn await_ship(
 /// page has any.
 fn stage_height(page: Page) -> f32 {
     match page {
-        Page::Home => 0.14,
+        Page::Home => 0.20,
         Page::Training | Page::Campaign | Page::Settings | Page::Keys => 0.0,
         Page::Online
         | Page::Operations(_)
         | Page::Survival
         | Page::Custom
         | Page::Career
-        | Page::Munitions(_)
         | Page::Analysis(_)
         | Page::Tree(_) => 0.42,
+        Page::Munitions(_) => 0.50,
     }
 }
 
@@ -1333,16 +1341,23 @@ fn orbit(
     };
     lens.fov = FOV;
     let length = spec(stage.class).length as f32;
-    let taken = (plate_width(*page) * scale.0 / window.width().max(1.0)).clamp(0.0, 0.72);
+    let share = |width: f32| (width * scale.0 / window.width().max(1.0)).clamp(0.0, 0.72);
+    let left = share(plate_width(*page));
+    // The figures of the workshop stand on the other side.
+    let right = if matches!(*page, Page::Munitions(_)) {
+        share(super::workshop::FIGURES)
+    } else {
+        0.0
+    };
     // Half of the view, at a distance of one, that is left for the ship.
     let half = (FOV / 2.0).tan();
-    let room = half * lens.aspect_ratio * (1.0 - taken);
+    let room = half * lens.aspect_ratio * (1.0 - left - right);
     // The near end of a ship turned towards the camera needs more than its length.
     let distance = length * (0.50 / room + 0.42) * table.zoom;
     let up = stage_height(*page);
     let eye = Quat::from_rotation_y(table.yaw) * Quat::from_rotation_x(-table.pitch) * Vec3::Z;
     *transform = Transform::from_translation(eye * distance).looking_at(Vec3::ZERO, Vec3::Y);
-    let shift = transform.left() * half * distance * lens.aspect_ratio * taken
+    let shift = transform.left() * half * distance * lens.aspect_ratio * (left - right)
         + transform.down() * half * distance * up;
     transform.translation += shift;
 }

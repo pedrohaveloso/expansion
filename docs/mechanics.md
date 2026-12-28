@@ -35,7 +35,7 @@ As regras ficam em `src/career.rs`.
 - Uma nave abre depois que você tem qualquer uma das que levam a ela (`parents`, em `lineage.rs`). As que não descendem de nenhuma já começam abertas para pesquisa.
 - Um posto custa 80, 200, 420, 750, 1.200, 1.800, 2.600 e 3.600 pontos, do I ao VIII. Os pontos são da nação da nave usada.
 - Uma batalha rende por tempo, acertos, mísseis abatidos, ondas e abates. Vencer multiplica por 1,5, e postos altos rendem mais.
-- Carreira, operações, sobrevivência e campanha rendem pesquisa e só aceitam naves já abertas. A batalha personalizada aceita qualquer uma e não rende nada. Para quem joga na sala de outra pessoa, uma batalha rende no máximo 10.000 pontos.
+- Carreira, operações, sobrevivência e campanha rendem pesquisa e só aceitam naves já abertas. A batalha livre aceita qualquer uma e não rende nada. Para quem joga na sala de outra pessoa, uma batalha rende no máximo 10.000 pontos.
 - Na carreira, os dois lados têm o mesmo número de naves, com no máximo um posto de diferença da sua. Metade das batalhas é até o último lado de pé; as outras pedem para escoltar dois cargueiros por 170 s, impedir a fuga de um cargueiro inimigo ou resistir a reforços por 210 s (`assign`). Às vezes os dois lados trazem uma nave de apoio ou de guerra eletrônica.
 
 Uma batalha tem até três lados e termina quando sobra só um capaz de lutar.

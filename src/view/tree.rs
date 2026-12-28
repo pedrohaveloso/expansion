@@ -3,7 +3,7 @@
 
 use super::game::{MAX_SHIPS, Mode, Setup};
 use super::glyphs::{Glyph, of_branch};
-use super::menu::{CONTENT, PLATE_WIDTH, Page, page_title_to, sheet_node};
+use super::menu::{CONTENT, PLATE_WIDTH, Page, page_title_to, spawn_sheet};
 use super::munitions::{Bench, spawn_opener};
 use super::muster::spawn_count;
 use super::portraits::CARD as PICTURE;
@@ -134,6 +134,7 @@ fn spin(
     wheel: Res<AccumulatedMouseScroll>,
     scale: Res<UiScale>,
     browsing: Res<Browsing>,
+    setup: Res<Setup>,
     buttons: Query<&Hovered>,
     mut shown: Local<Option<ShipClass>>,
     mut table: ResMut<Turntable>,
@@ -143,18 +144,30 @@ fn spin(
         table.zoom = 1.0;
     }
     table.idle += time.delta_secs();
-    if table.idle > 2.5 {
+    if matches!(*page, Page::Home | Page::Campaign) {
+        // The planet beside the ship, and a slow sway so the light moves on the hull.
+        let sway = (time.elapsed_secs() * 0.13).sin() * 0.16;
+        table.yaw = super::sky::planet_behind(setup.place) + 0.34 + sway;
+    } else if table.idle > 2.5 {
         table.yaw += time.delta_secs() * 0.07;
     }
-    if !matches!(*page, Page::Tree(_) | Page::Analysis(_)) {
+    if !matches!(
+        *page,
+        Page::Tree(_) | Page::Analysis(_) | Page::Munitions(_)
+    ) {
         table.pitch = 0.30;
         table.zoom = 1.0;
         table.held = false;
         return;
     }
-    let over = window
-        .cursor_position()
-        .is_some_and(|at| at.x > viewer(&scale));
+    let over = window.cursor_position().is_some_and(|at| match *page {
+        // Between the column and the figures, above the table.
+        Page::Munitions(_) => {
+            let edge = super::workshop::COLUMN * scale.0;
+            at.x > edge && at.x < window.width() - edge && at.y < window.height() * 0.46
+        }
+        _ => at.x > viewer(&scale),
+    });
     if mouse.just_pressed(MouseButton::Left) {
         table.held = over && !buttons.iter().any(Hovered::get);
     }
@@ -301,7 +314,7 @@ pub fn spawn_page(
 ) {
     let free = errand.is_free(open_room);
     let title = match errand {
-        Errand::Browse => "Árvore de tecnologia",
+        Errand::Browse => "Naves",
         Errand::Fleet => "Adicionar naves",
         _ => "Escolher nave",
     };
@@ -739,7 +752,7 @@ pub fn spawn_notes(
     open_room: bool,
 ) {
     let free = errand.is_free(open_room);
-    root.spawn(sheet_node()).with_children(|notes| {
+    spawn_sheet(root, f).with_children(|notes| {
         sheet::spawn_name(notes, f, class);
         if let Some(place) = lineage::place(class) {
             notes.spawn((

@@ -24,7 +24,7 @@ Precisa de uma placa de vídeo com Vulkan. A referência de desempenho é uma GT
 - **Campanha:** duas naves longe de casa, quatro setores hostis. Dano, munição e gente perdida continuam de uma batalha para outra. Portos vendem reparos, reformas e naves, e um inimigo à deriva pode ser abordado. O progresso é salvo sozinho.
 - **Operações:** doze missões com objetivos próprios, como escoltar um comboio, fugir de uma emboscada, tomar uma estação ou usar a única ogiva nuclear a bordo.
 - **Sobrevivência:** ondas cada vez maiores, com recorde salvo.
-- **Batalha personalizada:** qualquer nave das três árvores, até 64 de uma vez, em até três lados, com dez lugares, distância e obstáculos à escolha. Para uma luta equilibrada, escolha o total em "Esquadras" ou "Três nações", e o jogo divide as naves por igual.
+- **Batalha livre:** qualquer nave das três árvores, até 64 de uma vez, em até três lados, com dez lugares, distância e obstáculos à escolha. Para uma luta equilibrada, escolha o total em "Esquadras" ou "Três nações", e o jogo divide as naves por igual.
 
 ## Árvore de tecnologia
 
@@ -40,11 +40,11 @@ Na **Oficina** você troca railgun, canhões, casco, radiadores e o que vai na b
 
 Até quatro pessoas na mesma batalha, no Linux ou no Windows, sem instalar mais nada nem mexer no roteador.
 
-1. Quem vai criar a partida abre **Jogar com amigos**, clica em **Criar sala** e manda o código.
+1. Quem vai criar a partida abre **Com amigos**, clica em **Criar sala** e manda o código.
 2. Os outros copiam o código e clicam em **Entrar com o código copiado**.
 3. Quem criou escolhe o modo e inicia. A batalha abre para todos.
 
-A batalha personalizada aceita as mesmas 64 naves com amigos, e a de cada pessoa entra na conta. Cada um escolhe a nave e o lado: dá para lutar uns contra os outros ou juntos. Em carreira, operações e sobrevivência todos ficam do mesmo lado. Na campanha, os convidados comandam naves da esquadra de quem criou a sala, e o progresso fica com essa pessoa.
+A batalha livre aceita as mesmas 64 naves com amigos, e a de cada pessoa entra na conta. Cada um escolhe a nave e o lado: dá para lutar uns contra os outros ou juntos. Em carreira, operações e sobrevivência todos ficam do mesmo lado. Na campanha, os convidados comandam naves da esquadra de quem criou a sala, e o progresso fica com essa pessoa.
 
 Todos precisam da mesma versão do jogo, e a atualização automática cuida disso. Online não há pausa nem mudança na velocidade do tempo. Se alguém cair, o piloto automático assume a nave até a pessoa voltar. Se quem criou a sala sair, a partida acaba.
 

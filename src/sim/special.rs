@@ -2,7 +2,6 @@
 
 use super::arms::{Method, Missile, SpecialSpec};
 use super::damage::{Weapon, strike};
-use super::fit::Plating;
 use super::math::{closest_approach, lead_direction, rotate_toward};
 use super::ordnance::{Course, Round, Seek, Torpedo, within_arc};
 use super::ship::{PdcMode, Ship};
@@ -245,9 +244,7 @@ impl Battle {
         };
         let mut shot = weapon.penetrator(origin, dir);
         shot.damage = strength * PULSE * 1.6;
-        if ship.spec.fit.plating == Plating::Carbon {
-            shot.damage *= 0.35;
-        }
+        shot.damage *= ship.spec.fit.plating.light();
         let hit = strike(
             &mut self.ships[prey],
             &shot,

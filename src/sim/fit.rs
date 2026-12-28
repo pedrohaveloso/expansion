@@ -60,15 +60,6 @@ impl Plating {
         }
     }
 
-    pub fn role(self) -> &'static str {
-        match self {
-            Self::Plain => "De fábrica",
-            Self::Thick => "Mais grossa e pesada",
-            Self::Spaced => "Quebra railgun e míssil, cede a rajadas",
-            Self::Carbon => "Leve, quase não sente laser",
-        }
-    }
-
     /// Thickness relative to the drawing.
     fn thickness(self) -> f64 {
         match self {
@@ -76,6 +67,14 @@ impl Plating {
             Self::Thick => 1.35,
             Self::Spaced => 0.72,
             Self::Carbon => 0.85,
+        }
+    }
+
+    /// Share of the light of a laser that gets through to the metal.
+    pub fn light(self) -> f64 {
+        match self {
+            Self::Plain | Self::Thick | Self::Spaced => 1.0,
+            Self::Carbon => 0.35,
         }
     }
 
@@ -91,7 +90,7 @@ impl Plating {
 }
 
 /// How much better a plating stops one kind of shot than its thickness says.
-pub(super) fn resistance(plating: Plating, weapon: Weapon) -> f64 {
+pub fn resistance(plating: Plating, weapon: Weapon) -> f64 {
     match (plating, weapon) {
         // What arrives as a point leaves the first sheet as a cloud.
         (Plating::Spaced, Weapon::Slug) => 1.9,
@@ -109,14 +108,6 @@ impl Cooling {
             Self::Panels => "Painéis",
             Self::Armoured => "Painéis blindados",
             Self::Droplets => "Radiador de gotas",
-        }
-    }
-
-    pub fn role(self) -> &'static str {
-        match self {
-            Self::Panels => "De fábrica",
-            Self::Armoured => "Aguenta mais, esfria menos",
-            Self::Droplets => "Leve e tolera furos, mas o emissor é frágil",
         }
     }
 
@@ -177,11 +168,11 @@ impl Bay {
 
     pub fn role(self) -> &'static str {
         match self {
-            Self::Empty => "Nenhum peso a mais",
-            Self::Sink => "Guarda o calor uma vez, com radiador fechado",
-            Self::Phantoms => "Duas, que se passam pela nave",
-            Self::Workshop => "Consertos 40% mais rápidos",
-            Self::Flares => "60% mais iscas",
+            Self::Empty => "",
+            Self::Sink => "Absorve o calor da nave uma vez",
+            Self::Phantoms => "Solta duas iscas que imitam a nave",
+            Self::Workshop => "Conserta 40% mais rápido",
+            Self::Flares => "Leva 60% mais iscas",
         }
     }
 

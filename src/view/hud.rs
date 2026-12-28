@@ -398,6 +398,7 @@ const EVERY_KEY: [(&str, &[(&str, &str)]); 4] = [
     (
         "Comandar",
         &[
+            ("Alt", "segure para ver o nome de tudo na tela"),
             ("M", "mapa"),
             ("F5 a F8", "ordens à esquadra"),
             ("F2 F3", "formação e distância da esquadra"),
@@ -461,7 +462,7 @@ fn spawn_every_key(root: &mut ChildSpawnerCommands, f: &Style) {
         Node {
             position_type: PositionType::Absolute,
             width: percent(100),
-            top: px(40),
+            top: px(92),
             justify_content: JustifyContent::Center,
             ..default()
         },

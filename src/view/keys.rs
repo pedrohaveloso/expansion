@@ -25,7 +25,7 @@ type Action = (KeyCode, &'static str, &'static str);
 /// Everything that can be given another key, in the columns of the page.
 const COLUMNS: [&[Action]; 3] = [
     &[
-        (KeyCode::KeyW, "W", "Virar para onde olha e acelerar"),
+        (KeyCode::KeyW, "W", "Virar e acelerar"),
         (KeyCode::KeyS, "S", "Acelerar para trás"),
         (KeyCode::KeyA, "A", "Deslizar para a esquerda"),
         (KeyCode::KeyD, "D", "Deslizar para a direita"),
@@ -77,6 +77,7 @@ const COLUMNS: [&[Action]; 3] = [
         (KeyCode::Comma, ",", "Tempo mais lento"),
         (KeyCode::Period, ".", "Tempo mais rápido"),
         (KeyCode::F1, "F1", "Lista de teclas"),
+        (KeyCode::AltLeft, "Alt", "Nomes na tela"),
     ],
 ];
 

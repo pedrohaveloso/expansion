@@ -27,7 +27,7 @@ Comandar uma nave de guerra em que cada tiro tem consequência física. O tiro a
 
 ## Capabilities
 
-- Instrução, Carreira, Árvore de tecnologia, Campanha, Operações, Sobrevivência, Batalha personalizada e Jogar com amigos.
+- Instrução, Carreira, Naves, Campanha, Operações, Sobrevivência, Batalha livre e Com amigos.
 - 132 naves de três nações, cada uma com modelo próprio, bandeira, pintura e lista de munição.
 - Batalha com esquadra, esquadrilhas de porta-naves, quadro de avarias, mapa tático em 3D, telescópio do alvo, câmera de impacto em raio-X, radar e relatório.
 

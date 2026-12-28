@@ -78,7 +78,7 @@ fn plate(f: &Style) -> impl Bundle + use<> {
             justify_content: JustifyContent::Center,
             ..column(26.0)
         },
-        BackgroundColor(f.livery.field),
+        f.plate(),
     )
 }
 
@@ -99,7 +99,7 @@ fn spawn_bar(parent: &mut ChildSpawnerCommands, f: &Style, width: f32) {
                 height: percent(100),
                 ..default()
             },
-            BackgroundColor(f.livery.mark),
+            BackgroundColor(f.livery.pale),
         ));
 }
 
@@ -118,7 +118,7 @@ fn cover_launch(
     commands
         .spawn((plate(f), DespawnOnExit(Screen::Menu)))
         .with_children(|plate| {
-            plate.spawn(f.bold("EXPANSION", 128.0, f.livery.pale));
+            plate.spawn(f.bold("Expansion", 112.0, f.livery.pale));
             plate.spawn((Pending(stage.class), close_up(f, stage.class, 420.0)));
             spawn_bar(plate, f, 420.0);
         });

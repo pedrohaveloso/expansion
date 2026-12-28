@@ -377,11 +377,11 @@ impl Stop {
 
     pub fn about(self) -> &'static str {
         match self {
-            Self::Patrol => "Naves inimigas no caminho. Vencer rende sucata.",
+            Self::Patrol => "Naves inimigas no caminho. A vitória rende suprimentos.",
             Self::Prize => "Um cargueiro com escolta. Se ele for detido, a carga é sua.",
-            Self::Rescue => "Um comboio sob ataque. Quem é salvo paga bem.",
-            Self::Port => "Reparos, munição, gente nova e reformas, por um preço.",
-            Self::Signal => "Uma transmissão fraca. Pode ser ajuda ou problema.",
+            Self::Rescue => "Um comboio está sob ataque e paga pelo socorro.",
+            Self::Port => "Vende reparos, munição, reformas e gente nova.",
+            Self::Signal => "Os sensores captam uma transmissão fraca.",
             Self::Gate => "Uma nave capital guarda a saída do setor.",
         }
     }
@@ -466,7 +466,7 @@ pub struct Choice {
 
 pub const SIGNALS: [Signal; 6] = [
     Signal {
-        text: "Uma cápsula de fuga responde ao nosso farol. Há gente viva dentro, e nenhuma bandeira.",
+        text: "Uma cápsula de fuga responde ao nosso farol. Há gente viva dentro, e não sabemos de que lado.",
         choices: &[
             Choice {
                 label: "Recolher",
@@ -505,7 +505,7 @@ pub const SIGNALS: [Signal; 6] = [
                 label: "Recolher só o que está fora",
                 outcome: |c, _| {
                     c.gain(5);
-                    "Pouca coisa, mas sem risco: 5 suprimentos.".into()
+                    "Recolhemos 5 suprimentos sem chegar perto do reator.".into()
                 },
             },
         ],
@@ -521,7 +521,8 @@ pub const SIGNALS: [Signal; 6] = [
                         ship.patch_up(false);
                     }
                     c.pursuit += 1;
-                    "A oficina deles é boa. A perseguição ganhou terreno.".into()
+                    "A oficina deles consertou parte das avarias, e a patrulha chegou mais perto."
+                        .into()
                 },
             },
             Choice {
@@ -557,7 +558,7 @@ pub const SIGNALS: [Signal; 6] = [
                 outcome: |c, rng| {
                     c.pursuit = c.pursuit.saturating_sub(2);
                     c.scratch(rng, 0.15);
-                    "Abrimos distância, e o motor sentiu.".into()
+                    "Abrimos distância, mas o motor se desgastou.".into()
                 },
             },
         ],
@@ -608,7 +609,7 @@ pub const SIGNALS: [Signal; 6] = [
             },
             Choice {
                 label: "Mandar embora",
-                outcome: |_, _| "Ele some tão rápido quanto apareceu.".into(),
+                outcome: |_, _| "O negociante vai embora.".into(),
             },
         ],
     },

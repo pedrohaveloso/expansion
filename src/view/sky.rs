@@ -172,6 +172,12 @@ fn sky(place: Place) -> Sky {
     }
 }
 
+/// Turn of a camera around the middle of the world that has the planet of a place behind it.
+pub fn planet_behind(place: Place) -> f32 {
+    let dir = sky(place).globe.map_or(Vec3::NEG_Z, |globe| globe.dir);
+    (-dir.x).atan2(-dir.z)
+}
+
 /// Everything that belongs to the current sky.
 #[derive(Component)]
 struct SkyRoot;

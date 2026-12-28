@@ -95,6 +95,8 @@ pub struct Options {
     /// 6 settings, 7 playing with friends, 8 career, 9 technology tree,
     /// 10 munitions, 11 protection analysis.
     pub page: usize,
+    /// Slot of the workshop to open, from the top of its column.
+    pub slot: usize,
     /// With `--demo`: 0 custom, 1.. an operation, 20 survival, 21 career, 30.. a lesson.
     pub mode: usize,
     /// Simulated seconds per second, for captures of late moments.
@@ -222,6 +224,7 @@ pub fn run(options: Options) -> AppExit {
     ))
     .insert_resource(setup)
     .insert_resource(menu::Page::numbered(options.page))
+    .insert_resource(workshop::Slot::numbered(options.slot))
     .insert_resource(options)
     .init_state::<Screen>()
     .add_systems(PreStartup, ui::load_style.after(world::load_palette))

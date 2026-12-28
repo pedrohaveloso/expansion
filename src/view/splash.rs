@@ -180,7 +180,7 @@ fn raise(world: &mut World) {
         .resource_mut::<Assets<Font>>()
         .add(Font::from_bytes(display.to_vec()));
     let paint = &world.resource::<Paint>().0;
-    let (field, pale, deep, mark) = (paint.field, paint.pale, paint.deep, paint.mark);
+    let (field, pale, deep) = (paint.field, paint.pale, paint.deep);
     world.spawn((Lens, Camera2d));
     world.spawn((
         Splash,
@@ -196,10 +196,10 @@ fn raise(world: &mut World) {
         BackgroundColor(field),
         children![
             (
-                Text::new("EXPANSION"),
+                Text::new("Expansion"),
                 TextFont {
                     font: font.into(),
-                    font_size: FontSize::Px(128.0),
+                    font_size: FontSize::Px(112.0),
                     ..default()
                 },
                 TextColor(pale)
@@ -226,7 +226,7 @@ fn raise(world: &mut World) {
                         height: percent(100),
                         ..default()
                     },
-                    BackgroundColor(mark)
+                    BackgroundColor(pale)
                 )]
             )
         ],

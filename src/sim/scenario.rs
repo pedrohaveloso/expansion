@@ -64,7 +64,7 @@ pub const OPERATIONS: [Operation; 12] = [
     },
     Operation {
         title: "Três bandeiras",
-        briefing: "As três nações chegaram ao mesmo ponto ao mesmo tempo. Só uma fica.",
+        briefing: "As três nações chegaram ao mesmo ponto ao mesmo tempo. Vence a última que restar.",
         advice: "Deixe os outros dois gastarem munição antes de entrar.",
         build: three_flags,
     },

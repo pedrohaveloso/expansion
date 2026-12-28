@@ -5,7 +5,7 @@ use super::game::{Game, Screen, step_battle};
 use super::glyphs::Glyph;
 use super::hud::describe_module;
 use super::plan::{self, Layout, Looks, Trace};
-use super::ui::{BAD, Clickable, DIM, FOE, FRIEND, Style, TRACK, Tone, WARN, clickable, set_text};
+use super::ui::{BAD, Clickable, FOE, FRIEND, Style, TRACK, Tone, WARN, clickable, set_text};
 use crate::sim::damage::{Impact, Outcome, Weapon};
 use crate::sim::ship::{Health, ModuleState, Ship};
 use crate::sim::spec::ModuleKind;
@@ -256,7 +256,8 @@ pub fn damage_lines(ship: &Ship, impact: &Impact) -> Vec<(String, Color)> {
     });
     for (module, state) in modules {
         let tint = match state {
-            ModuleState::Working => DIM,
+            // Touched, but as good as before.
+            ModuleState::Working => continue,
             ModuleState::Damaged => WARN,
             ModuleState::Critical | ModuleState::Destroyed => BAD,
         };

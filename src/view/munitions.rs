@@ -4,15 +4,14 @@
 use super::campaign::Journey;
 use super::game::Setup;
 use super::glyphs::Glyph;
-use super::menu::{CONTENT, Page, group_title, page_title_to};
+use super::menu::Page;
 use super::portraits::close_up;
 use super::quantity;
 use super::tree::{Browsing, Errand, Progress};
-use super::ui::{Style, Tone, clickable, column, meter, row};
-use super::workshop::{self, Shelf};
+use super::ui::{Style, TRACK, Tone, clickable, column, meter, row};
+use super::workshop;
 use crate::campaign::ShipRecord;
 use crate::sim::arms::{Belt, Missile, Slug};
-use crate::sim::fit::choices;
 use crate::sim::hangar::FLIGHTS;
 use crate::sim::spec::{ShipClass, spec};
 use crate::sim::stores::{Loadout, options};
@@ -122,87 +121,75 @@ pub fn restock(
     )
 }
 
-pub fn spawn_page(
-    page: &mut ChildSpawnerCommands,
+/// The magazine, in the place of the table of parts.
+pub fn spawn_magazine(
+    root: &mut ChildSpawnerCommands,
     f: &Style,
     bench: Bench,
     class: ShipClass,
     loadout: &Loadout,
-    shelf: Shelf,
 ) {
-    page_title_to(page, f, "Oficina", bench.origin());
-    let plain = choices(class).rails.len() == 1;
-    if !plain {
-        workshop::spawn_tabs(page, f, shelf, (bench, class), loadout.fit);
-    }
-    if shelf == Shelf::Parts && !plain {
-        workshop::spawn_parts(page, f, bench, class, loadout);
-        page.spawn(Node {
-            margin: UiRect::top(auto()),
-            ..row(8.0)
-        })
-        .with_children(|foot| workshop::spawn_foot(foot, f, bench, class, loadout));
-        return;
-    }
     let (choice, ship) = (options(class), loadout.fit.build(class));
     let room = Loadout::room(class);
-    if ship.torpedoes > 0 {
-        spawn_store(page, f, "Mísseis", (loadout.bulk() / room) as f32, |list| {
+    root.spawn(workshop::table_sheet(f)).with_children(|sheet| {
+        if ship.torpedoes > 0 {
+            let share = (loadout.bulk() / room) as f32;
+            let heads = ["Alcance km", "Perfura mm", "Estilhaços"];
+            spawn_head(sheet, f, "Mísseis", &heads, share);
             let step = (ship.torpedoes / 16).max(1) as i32;
             for (slot, kind) in choice.missiles.iter().enumerate() {
                 let count = loadout.missiles.lots.get(slot).map_or(0, |lot| lot.1);
-                let (picture, name, role) =
-                    (f.missile(*kind, 176.0), kind.spec().name, kind.spec().role);
-                spawn_lot(
-                    list,
-                    f,
-                    picture,
-                    name,
-                    role,
-                    &missile_facts(*kind),
-                    |line| {
-                        spawn_counter(
-                            line,
-                            f,
-                            (bench, class),
-                            (count, step),
-                            move |stock, change| stock.change_missile(class, slot, change),
-                        );
-                    },
-                );
+                let model = kind.spec();
+                let lot = Lot {
+                    picture: f.missile(*kind, PICTURE),
+                    name: model.name,
+                    role: model.role,
+                    facts: missile_facts(*kind),
+                };
+                spawn_lot(sheet, f, lot, |line| {
+                    spawn_counter(
+                        line,
+                        f,
+                        (bench, class),
+                        (count, step),
+                        move |stock, change| stock.change_missile(class, slot, change),
+                    );
+                });
             }
-        });
-    }
-    let most = Loadout::most_interceptors(class) > 0 && ship.torpedoes > 0;
-    if most {
-        // They share the magazine above, so there is no second bar.
-        let model = Missile::interceptor(class.faction()).spec();
-        let facts = vec![(
-            Glyph::Speed,
-            format!("{:.1} km/s", model.closing / 1_000.0).replace('.', ","),
-        )];
-        let picture = f.interceptor(class.faction(), 176.0);
-        page.spawn(column(4.0)).with_children(|list| {
-            spawn_lot(list, f, picture, model.name, model.role, &facts, |line| {
-                spawn_counter(
-                    line,
-                    f,
-                    (bench, class),
-                    (loadout.interceptors, 1),
-                    move |stock, change| stock.change_interceptors(class, change),
-                );
-            });
-        });
-    }
-    if ship.rail_slugs > 0 {
-        let share = loadout.slugs.total() as f32 / ship.rail_slugs as f32;
-        spawn_store(page, f, "Railgun", share, |list| {
+            if Loadout::most_interceptors(class) > 0 {
+                // They share the magazine, so there is no second bar.
+                let model = Missile::interceptor(class.faction()).spec();
+                let lot = Lot {
+                    picture: f.interceptor(class.faction(), PICTURE),
+                    name: model.name,
+                    role: model.role,
+                    facts: Default::default(),
+                };
+                spawn_lot(sheet, f, lot, |line| {
+                    spawn_counter(
+                        line,
+                        f,
+                        (bench, class),
+                        (loadout.interceptors, 1),
+                        move |stock, change| stock.change_interceptors(class, change),
+                    );
+                });
+            }
+        }
+        if ship.rail_slugs > 0 {
+            let share = loadout.slugs.total() as f32 / ship.rail_slugs as f32;
+            let heads = ["Perfura", "Dano por dentro", "Fogo"];
+            spawn_head(sheet, f, "Railgun", &heads, share);
             let step = (ship.rail_slugs / 20).max(1) as i32;
             for (slot, kind) in choice.slugs.iter().enumerate() {
                 let count = loadout.slugs.lots.get(slot).map_or(0, |lot| lot.1);
-                let (picture, name, role) =
-                    (f.slug(*kind, 176.0), kind.spec().name, kind.spec().role);
-                spawn_lot(list, f, picture, name, role, &slug_facts(*kind), |line| {
+                let lot = Lot {
+                    picture: f.slug(*kind, PICTURE),
+                    name: kind.spec().name,
+                    role: kind.spec().role,
+                    facts: slug_facts(*kind),
+                };
+                spawn_lot(sheet, f, lot, |line| {
                     spawn_counter(
                         line,
                         f,
@@ -212,104 +199,112 @@ pub fn spawn_page(
                     );
                 });
             }
-        });
-    }
-    page.spawn(column(8.0)).with_children(|block| {
-        group_title(block, f, "Fita dos canhões automáticos");
-        block
-            .spawn(row(6.0))
+        }
+        let title = |sheet: &mut ChildSpawnerCommands, words: &str| {
+            sheet
+                .spawn(Node {
+                    margin: UiRect::new(px(0), px(0), px(12), px(8)),
+                    ..default()
+                })
+                .with_child(f.bold(words, 22.0, f.livery.pale));
+        };
+        title(sheet, "Munição dos canhões");
+        sheet
+            .spawn(row(3.0))
             .with_children(|line| spawn_belts(line, f, bench, class, loadout.belt));
-    });
-    if let Some(flights) = loadout.flights {
-        page.spawn(column(8.0)).with_children(|block| {
-            group_title(block, f, "Esquadrilhas");
+        if let Some(flights) = loadout.flights {
+            title(sheet, "Esquadrilhas");
             for flight in 0..flights.len() {
-                block
-                    .spawn(row(6.0))
+                sheet
+                    .spawn(Node {
+                        margin: UiRect::bottom(px(3)),
+                        ..row(3.0)
+                    })
                     .with_children(|line| spawn_hangar(line, f, bench, class, (flight, flights)));
             }
-        });
-    }
-    let mut standard = Loadout::standard(class);
-    standard.set_fit(class, loadout.fit);
-    if *loadout != standard {
-        page.spawn((
-            f.action(Tone::Plain, Some(Glyph::Reload), "Voltar ao padrão", None),
-            restock(bench, class, move |loadout| loadout.clone_from(&standard)),
-        ));
-    }
-}
-
-/// A magazine: its name, how full it is, and what is in it.
-fn spawn_store(
-    page: &mut ChildSpawnerCommands,
-    f: &Style,
-    name: &str,
-    share: f32,
-    fill: impl FnOnce(&mut ChildSpawnerCommands),
-) {
-    page.spawn(Node {
-        width: px(CONTENT),
-        ..column(4.0)
-    })
-    .with_children(|block| {
-        block
-            .spawn(Node {
-                margin: UiRect::bottom(px(3)),
-                justify_content: JustifyContent::SpaceBetween,
-                ..row(16.0)
-            })
-            .with_children(|head| {
-                group_title(head, f, name);
-                head.spawn(meter(400.0, 8.0, share, f.livery.mark, f.livery.deep));
-            });
-        fill(block);
+        }
     });
 }
 
-type Facts = Vec<(Glyph, String)>;
+/// Width of the pictures, of each figure and of the bar of a magazine.
+const PICTURE: f32 = 126.0;
+const FACT: f32 = 150.0;
+const BAR: f32 = 190.0;
 
-/// One munition: picture, name, what it is for and what it does.
-fn spawn_lot(
-    list: &mut ChildSpawnerCommands,
+/// Name of a magazine, what its columns mean and how full it is.
+fn spawn_head(
+    sheet: &mut ChildSpawnerCommands,
     f: &Style,
-    picture: (ImageNode, Node),
     name: &str,
-    role: &str,
-    facts: &Facts,
+    columns: &[&str; 3],
+    share: f32,
+) {
+    sheet
+        .spawn(Node {
+            height: px(42),
+            ..row(0.0)
+        })
+        .with_children(|head| {
+            head.spawn(Node {
+                flex_grow: 1.0,
+                ..default()
+            })
+            .with_child(f.bold(name, 22.0, f.livery.pale));
+            for title in columns {
+                head.spawn(Node {
+                    width: px(FACT),
+                    ..default()
+                })
+                .with_child(f.text(title, 18.0, f.livery.soft));
+            }
+            head.spawn(meter(BAR, 6.0, share, f.livery.pale, f.livery.deep));
+        });
+}
+
+/// One munition: picture, name, what it is for and the figures under each column.
+struct Lot {
+    picture: (ImageNode, Node),
+    name: &'static str,
+    role: &'static str,
+    facts: [String; 3],
+}
+
+fn spawn_lot(
+    sheet: &mut ChildSpawnerCommands,
+    f: &Style,
+    lot: Lot,
     control: impl FnOnce(&mut ChildSpawnerCommands),
 ) {
-    list.spawn((
-        Node {
-            width: px(CONTENT),
-            height: px(70),
-            padding: UiRect::horizontal(px(12)),
-            ..row(16.0)
-        },
-        BackgroundColor(f.livery.deep),
-    ))
-    .with_children(|line| {
-        line.spawn(picture);
-        line.spawn(Node {
-            flex_grow: 1.0,
-            ..column(0.0)
-        })
-        .with_children(|words| {
-            words.spawn(f.bold(name, 22.0, f.livery.pale));
-            words.spawn(f.text(role, 18.0, f.livery.soft));
-        });
-        for (glyph, value) in facts {
+    sheet
+        .spawn((
+            Node {
+                height: px(62),
+                border: UiRect::top(px(1)),
+                ..row(0.0)
+            },
+            BorderColor::all(TRACK),
+        ))
+        .with_children(|line| {
             line.spawn(Node {
-                width: px(68),
-                ..column(2.0)
+                flex_grow: 1.0,
+                ..row(16.0)
             })
-            .with_children(|fact| {
-                fact.spawn(f.glyph(*glyph, 16.0, f.livery.soft));
-                fact.spawn(f.bold(value, 18.0, f.livery.pale));
+            .with_children(|who| {
+                who.spawn(lot.picture);
+                who.spawn(column(0.0)).with_children(|words| {
+                    words.spawn(f.bold(lot.name, 21.0, f.livery.pale));
+                    words.spawn(f.text(lot.role, 18.0, f.livery.soft));
+                });
             });
-        }
-        control(line);
-    });
+            for fact in lot.facts {
+                line.spawn(Node {
+                    width: px(FACT),
+                    ..default()
+                })
+                .with_child(f.bold(&fact, 21.0, f.livery.pale));
+            }
+            control(line);
+        });
 }
 
 /// How many of one munition there are; `change` adds or takes away as many as there is room.
@@ -321,10 +316,10 @@ fn spawn_counter(
     change: impl Fn(&mut Loadout, i32) + Copy + Send + Sync + 'static,
 ) {
     let size = quantity::Size {
-        button: Vec2::splat(46.0),
+        button: Vec2::splat(44.0),
         glyph: 20.0,
-        field: 76.0,
-        text: 28.0,
+        field: 102.0,
+        text: 26.0,
     };
     let button = |sign: i8| {
         restock(bench, class, move |loadout| {
@@ -366,8 +361,9 @@ fn spawn_belts(
         };
         let ink = f.ink(tone);
         let node = Node {
-            width: px((CONTENT - 12.0) / 3.0),
-            height: px(82),
+            flex_grow: 1.0,
+            flex_basis: px(0),
+            height: px(76),
             padding: UiRect::horizontal(px(12)),
             column_gap: px(12),
             justify_content: JustifyContent::FlexStart,
@@ -380,7 +376,8 @@ fn spawn_belts(
         .with_children(|card| {
             card.spawn(f.belt(belt, 104.0));
             card.spawn(Node {
-                width: px(190),
+                flex_grow: 1.0,
+                flex_basis: px(0),
                 ..column(0.0)
             })
             .with_children(|words| {
@@ -400,14 +397,14 @@ fn spawn_hangar(
     (flight, flights): (usize, [ShipClass; 2]),
 ) {
     line.spawn(Node {
-        width: px(76),
+        width: px(110),
         ..column(0.0)
     })
     .with_children(|words| {
         words.spawn(f.bold(FLIGHTS[flight], 22.0, f.livery.pale));
         // An odd wing leaves the extra craft with the first flight.
         let count = (spec(class).wing + 1 - flight) / 2;
-        words.spawn(f.text(&format!("{count} naves"), 18.0, f.livery.soft));
+        words.spawn(f.text(&format!("{count} caças"), 18.0, f.livery.soft));
     });
     for craft in ShipClass::craft(class.faction()) {
         let tone = if craft == flights[flight] {
@@ -418,8 +415,9 @@ fn spawn_hangar(
         let ink = f.ink(tone);
         let ship = spec(craft);
         let node = Node {
-            width: px((CONTENT - 76.0 - 18.0) / 3.0),
-            height: px(82),
+            flex_grow: 1.0,
+            flex_basis: px(0),
+            height: px(76),
             padding: UiRect::horizontal(px(12)),
             column_gap: px(12),
             justify_content: JustifyContent::FlexStart,
@@ -456,36 +454,30 @@ fn spawn_hangar(
     }
 }
 
-fn missile_facts(kind: Missile) -> Facts {
+fn missile_facts(kind: Missile) -> [String; 3] {
     let spec = kind.spec();
-    vec![
-        (
-            Glyph::Range,
-            format!("{:.0} km", spec.reach(0.0, 0.0) / 1000.0),
-        ),
-        (Glyph::Pierce, format!("{:.0} mm", spec.penetration)),
-        (Glyph::Frangible, spec.fragments.to_string()),
+    [
+        format!("{:.0}", spec.reach(0.0, 0.0) / 1000.0),
+        format!("{:.0}", spec.penetration),
+        spec.fragments.to_string(),
     ]
 }
 
 /// Only what sets a slug apart from a plain dart.
-fn slug_facts(kind: Slug) -> Facts {
+fn slug_facts(kind: Slug) -> [String; 3] {
     let spec = kind.spec();
     let change = |value: f64| {
         let sign = if value < 1.0 { "\u{2212}" } else { "+" };
-        format!("{sign}{:.0}%", ((value - 1.0) * 100.0).abs())
-    };
-    let mut facts = Vec::new();
-    for (glyph, value) in [
-        (Glyph::Pierce, spec.penetration),
-        (Glyph::Frangible, spec.spall),
-    ] {
         if (value - 1.0).abs() > 0.05 {
-            facts.push((glyph, change(value)));
+            format!("{sign}{:.0}%", ((value - 1.0) * 100.0).abs())
+        } else {
+            String::new()
         }
-    }
-    if spec.fire > 0.0 {
-        facts.push((Glyph::Fire, format!("{:.0}%", spec.fire * 100.0)));
-    }
-    facts
+    };
+    let fire = if spec.fire > 0.0 {
+        format!("{:.0}%", spec.fire * 100.0)
+    } else {
+        String::new()
+    };
+    [change(spec.penetration), change(spec.spall), fire]
 }

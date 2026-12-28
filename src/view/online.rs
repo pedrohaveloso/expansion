@@ -690,7 +690,7 @@ impl Visit {
             return Heard::Nothing;
         }
         let Some(message) = decode::<ToGuest>(bytes) else {
-            return Heard::Trouble("O anfitrião usa outra versão do jogo.");
+            return Heard::Trouble("A sala usa outra versão. Atualize o jogo dos dois lados.");
         };
         let playing = |number: u32| {
             self.table
@@ -1194,7 +1194,7 @@ pub fn spawn_page(
     setup: &Setup,
     progress: &Progress,
 ) {
-    page_title(page, f, "Jogar com amigos");
+    page_title(page, f, "Com amigos");
     match &online.role {
         Role::Alone => spawn_door(page, f, online),
         Role::Host(room) => spawn_room(page, f, room, online, setup),
@@ -1281,17 +1281,13 @@ fn spawn_door(page: &mut ChildSpawnerCommands, f: &Style, online: &Online) {
         "Copie a mensagem inteira que você recebeu",
     ))
     .observe(paste_code);
-    page.spawn((
-        Node {
-            width: px(780),
-            ..default()
-        },
-        children![f.paragraph(
-            "Todos precisam da mesma versão do jogo. Se o Windows perguntar, permita o acesso à rede.",
+    if cfg!(windows) {
+        page.spawn(f.text(
+            "Se o Windows perguntar, permita o acesso à rede.",
             18.0,
             f.livery.soft,
-        )],
-    ));
+        ));
+    }
 }
 
 fn paste_code(_: On<Activate>, mut clipboard: ResMut<Clipboard>, mut online: ResMut<Online>) {
@@ -1436,7 +1432,7 @@ fn spawn_room(
             (
                 Page::Custom,
                 Glyph::Custom,
-                "Batalha personalizada",
+                "Batalha livre",
                 "Juntos ou uns contra os outros",
             ),
             (
@@ -1510,7 +1506,7 @@ fn plans(lobby: &Lobby) -> (Glyph, &'static str, &'static str) {
         None | Some(Mode::Lesson(_) | Mode::Range) => {
             (Glyph::Clock, "O anfitrião está escolhendo", "")
         }
-        Some(Mode::Custom) => (Glyph::Custom, "Batalha personalizada", ""),
+        Some(Mode::Custom) => (Glyph::Custom, "Batalha livre", ""),
         Some(Mode::Operation(index)) => {
             OPERATIONS
                 .get(index)
@@ -1566,7 +1562,7 @@ fn spawn_visit(
     });
     if lobby.mode == Some(Mode::Campaign) {
         let seat = lobby.squadron.get(lobby.you).map_or_else(
-            || "A esquadra não tem nave para você: você entra com uma leve, emprestada.".into(),
+            || "A esquadra não tem nave livre. Você entra com uma nave leve emprestada.".into(),
             |(name, class)| format!("Você comanda {name}, classe {}", spec(*class).name),
         );
         page.spawn(f.bold(&seat, 21.0, paint.mark));
@@ -1574,7 +1570,7 @@ fn spawn_visit(
     let free = matches!(lobby.mode, None | Some(Mode::Custom | Mode::Campaign));
     if !free && !progress.0.owns(setup.player) {
         page.spawn(f.bold(
-            "Você ainda não pesquisou esta nave: entra com a primeira da nação dela.",
+            "Você ainda não pesquisou esta nave e entra com a primeira da nação dela.",
             20.0,
             WARN,
         ));

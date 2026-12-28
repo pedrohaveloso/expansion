@@ -54,7 +54,7 @@ src/
     meter.rs     medidas de desempenho no log
     quantity.rs  números que podem ser digitados
     reel.rs      filma uma batalha quadro a quadro
-    muster.rs    frotas da batalha personalizada
+    muster.rs    frotas da batalha livre
     analysis.rs  análise de proteção
     chronicle.rs acertos guardados para o relatório
     tree.rs      árvore de tecnologia, carreira e nave em exibição
@@ -269,14 +269,15 @@ cargo run -- --demo --mode 2 --rate 4 --shot /caminho/b.png 8 --burst 6
 | Opção | Efeito |
 | --- | --- |
 | `--demo` | o computador pilota todas as naves |
-| `--mode` | 0 personalizada, 1 a 12 operações, 20 sobrevivência, 21 carreira, 22 campo de tiro, 30 a 34 lições |
+| `--mode` | 0 livre, 1 a 12 operações, 20 sobrevivência, 21 carreira, 22 campo de tiro, 30 a 34 lições |
 | `--place` | posição em `Place::ALL` |
 | `--ship` | posição em `ShipClass::ALL` |
 | `--fit` | peças da nave de `--ship`, um dígito por linha da oficina: railgun, canhão, arma especial, casco, radiador e baia, e um sétimo para a pintura. `000111` são placas extras, painéis blindados e tanque de calor |
-| `--preset` | na personalizada: 0 duelo, 1 esquadras, 2 três nações, 3 e 4 frotas de 16 e de 32 |
+| `--preset` | na batalha livre: 0 duelo, 1 esquadras, 2 três nações, 3 e 4 frotas de 16 e de 32 |
 | `--distance` | metros entre os lados |
 | `--skill` | habilidade das tripulações inimigas, em porcentagem; abaixo de 35 os sensores revelam tudo |
 | `--rate` | velocidade do tempo |
+| `--slot` | na oficina: de 0 (railgun) a 6 (paiol) |
 | `--page` | página do menu, de 0 (início) a 12 (teclas); 7 é jogar com amigos, 8, carreira, 9, a árvore e 10, oficina |
 | `--shot` | arquivo e segundos de espera |
 | `--album` | pasta onde salvar uma captura de cada página do menu, numa só abertura |

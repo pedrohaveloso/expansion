@@ -67,11 +67,11 @@ impl Place {
             Self::Rings => {
                 "Dentro dos anéis de Saturno: um disco denso de blocos de gelo. Suba ou desça para sair dele."
             }
-            Self::Venus => "Rocha escura contra as nuvens claras.",
-            Self::Moon => "Poucos esconderijos e luz dura.",
+            Self::Venus => "As rochas escuras se destacam contra as nuvens.",
+            Self::Moon => "A luz é dura, e há poucos esconderijos.",
             Self::Earth => "Os tanques deste parque em órbita ficam muito próximos uns dos outros.",
             Self::Mars => "As luas deixaram detritos pequenos e espalhados.",
-            Self::Jupiter => "Campo largo sob a Grande Mancha.",
+            Self::Jupiter => "As rochas ficam espalhadas sob a Grande Mancha Vermelha.",
             Self::Belt => "Tem o dobro de rochas e nenhum planeta por perto.",
             Self::Graveyard => {
                 "Destroços de uma batalha antiga flutuam com pouca luz perto de Netuno."

@@ -2,7 +2,7 @@
 
 use super::game::{Game, Mode, Plan, Screen, Setup, launch, step_battle};
 use super::glyphs::{Glyph, of_module, of_refit, of_stop};
-use super::menu::{Page, page_title};
+use super::menu::{CONTENT, Page, page_title};
 use super::munitions::Bench;
 use super::portraits::close_up;
 use super::ui::{BAD, GOOD, Style, Tone, WARN, clickable, column, meter, row};
@@ -75,8 +75,8 @@ fn bring_home(game: Res<Game>, mut journey: ResMut<Journey>, mut done: Local<boo
     }
 }
 
-/// Part of the page sunk into the plate, where buttons stand out.
-fn card(f: &Style, width: Val) -> impl Bundle {
+/// Sheet over the stars, under the map.
+fn card(f: &Style, width: Val) -> impl Bundle + use<> {
     (
         Node {
             width,
@@ -84,7 +84,7 @@ fn card(f: &Style, width: Val) -> impl Bundle {
             align_items: AlignItems::FlexStart,
             ..column(12.0)
         },
-        BackgroundColor(f.livery.deep),
+        f.plate(),
     )
 }
 
@@ -113,7 +113,7 @@ pub fn spawn_page(
     };
     match campaign.phase {
         Phase::Won | Phase::Lost => spawn_epilogue(page, f, campaign),
-        Phase::Map | Phase::Docked | Phase::Fighting => spawn_journey(page, f, campaign),
+        Phase::Map | Phase::Docked | Phase::Fighting => spawn_squadron(page, f, campaign),
     }
 }
 
@@ -126,8 +126,8 @@ fn spawn_intro(page: &mut ChildSpawnerCommands, f: &Style, opening: &Opening) {
             ..default()
         },
         children![f.paragraph(
-            "Restaram duas naves, pouca munição e uma patrulha atrás de vocês. Atravesse quatro \
-             setores: dano, munição e gente perdida continuam de uma batalha para outra.",
+            "Leve duas naves por quatro setores com uma patrulha atrás. Avarias, munição gasta e \
+             baixas seguem com você.",
             22.0,
             f.livery.pale,
         )],
@@ -161,7 +161,7 @@ fn spawn_intro(page: &mut ChildSpawnerCommands, f: &Style, opening: &Opening) {
     // Choosing a flag is what starts the voyage.
     page.spawn(Node {
         margin: UiRect::top(px(10)),
-        ..row(12.0)
+        ..row(6.0)
     })
     .with_children(|line| {
         for faction in Faction::ALL {
@@ -169,7 +169,8 @@ fn spawn_intro(page: &mut ChildSpawnerCommands, f: &Style, opening: &Opening) {
                 clickable(
                     Tone::Plain,
                     Node {
-                        height: px(330),
+                        width: px((CONTENT - 2.0 * 6.0) / 3.0),
+                        height: px(300),
                         flex_direction: FlexDirection::Column,
                         padding: UiRect::all(px(16)),
                         row_gap: px(26),
@@ -178,7 +179,7 @@ fn spawn_intro(page: &mut ChildSpawnerCommands, f: &Style, opening: &Opening) {
                 ),
                 children![
                     f.flag(faction, 258.0),
-                    f.bold(faction.name(), 32.0, f.livery.pale)
+                    f.bold(faction.name(), 26.0, f.livery.pale)
                 ],
                 observe(
                     move |_: On<Activate>, mut journey: ResMut<Journey>, mut page: ResMut<Page>| {
@@ -243,84 +244,107 @@ fn spawn_epilogue(page: &mut ChildSpawnerCommands, f: &Style, campaign: &Campaig
     ));
 }
 
-fn spawn_journey(page: &mut ChildSpawnerCommands, f: &Style, campaign: &Campaign) {
+/// Width of the sheet with the squadron while a voyage is under way.
+pub const PANEL: f32 = 760.0;
+/// Inside its margins.
+const SQUADRON: f32 = PANEL - 2.0 * 30.0;
+
+/// How the voyage stands and the ships in it. The map takes the rest of the screen.
+fn spawn_squadron(page: &mut ChildSpawnerCommands, f: &Style, campaign: &Campaign) {
+    page_title(page, f, &format!("Setor {} de {SECTORS}", campaign.sector));
     page.spawn(Node {
-        width: percent(100),
+        width: px(SQUADRON),
         justify_content: JustifyContent::SpaceBetween,
         ..row(0.0)
     })
-    .with_children(|head| {
-        page_title(head, f, &format!("Setor {}/{SECTORS}", campaign.sector));
-        head.spawn(row(44.0)).with_children(|state| {
-            state.spawn(row(10.0)).with_children(|stock| {
-                stock.spawn(f.glyph(Glyph::Crate, 30.0, f.livery.mark));
-                stock.spawn(f.bold(&campaign.supplies.to_string(), 38.0, f.livery.pale));
-                stock.spawn(f.text("suprimentos", 18.0, f.livery.soft));
-            });
-            state.spawn(row(6.0)).with_children(|chase| {
-                let hunted = campaign.pursuit >= HUNTED;
-                let tint = if hunted { BAD } else { f.livery.mark };
-                chase.spawn(f.glyph(Glyph::Hunter, 30.0, tint));
-                for step in 0..HUNTED {
-                    let fill = if step < campaign.pursuit {
-                        tint
-                    } else {
-                        f.livery.deep
-                    };
-                    chase.spawn((
-                        Node {
-                            width: px(20),
-                            height: px(26),
-                            ..default()
-                        },
-                        BackgroundColor(fill),
-                    ));
-                }
-                let word = if hunted {
-                    "alcançados"
+    .with_children(|state| {
+        state.spawn(row(9.0)).with_children(|stock| {
+            stock.spawn(f.glyph(Glyph::Crate, 26.0, f.livery.mark));
+            stock.spawn(f.bold(&campaign.supplies.to_string(), 30.0, f.livery.pale));
+            stock.spawn(f.text("suprimentos", 19.0, f.livery.soft));
+        });
+        state.spawn(row(5.0)).with_children(|chase| {
+            let hunted = campaign.pursuit >= HUNTED;
+            let tint = if hunted { BAD } else { WARN };
+            let word = if hunted {
+                "a patrulha nos alcançou"
+            } else {
+                "patrulha atrás"
+            };
+            chase.spawn((
+                Node {
+                    margin: UiRect::right(px(6)),
+                    ..default()
+                },
+                children![f.text(word, 19.0, if hunted { BAD } else { f.livery.soft })],
+            ));
+            for step in 0..HUNTED {
+                let fill = if step < campaign.pursuit {
+                    tint
                 } else {
-                    "perseguição"
+                    f.livery.deep
                 };
-                chase.spawn(f.text(word, 18.0, if hunted { BAD } else { f.livery.soft }));
-            });
+                chase.spawn((
+                    Node {
+                        width: px(18),
+                        height: px(22),
+                        ..default()
+                    },
+                    BackgroundColor(fill),
+                ));
+            }
         });
     });
-    page.spawn(Node {
-        column_gap: px(24),
-        align_items: AlignItems::FlexStart,
-        ..default()
-    })
-    .with_children(|line| {
-        line.spawn(column(14.0)).with_children(|left| {
-            spawn_map(left, f, campaign);
+    page.spawn(column(8.0)).with_children(|list| {
+        for (index, ship) in campaign.squadron.iter().enumerate() {
+            spawn_ship(list, f, campaign, index, ship);
+        }
+    });
+}
+
+/// The map over the stars, with what happened and what can be done here under it.
+pub fn spawn_voyage(root: &mut ChildSpawnerCommands, f: &Style, campaign: &Campaign) {
+    root.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(PANEL),
+            right: px(0),
+            height: percent(100),
+            padding: UiRect::all(px(20)),
+            justify_content: JustifyContent::SpaceBetween,
+            align_items: AlignItems::Center,
+            ..column(14.0)
+        },
+        Pickable::IGNORE,
+    ))
+    .with_children(|side| {
+        spawn_map(side, f, campaign);
+        side.spawn(column(8.0)).with_children(|notes| {
             if !campaign.news.is_empty() {
-                left.spawn(Node {
-                    width: px(MAP.x),
-                    ..column(4.0)
-                })
-                .with_children(|news| {
+                notes.spawn(card(f, px(MAP.x))).with_children(|news| {
                     for line in &campaign.news {
-                        news.spawn(f.paragraph(line, 18.0, f.livery.pale));
+                        news.spawn(f.paragraph(line, 20.0, f.livery.pale));
                     }
                 });
             }
             if !campaign.hulks.is_empty() {
-                spawn_hulks(left, f, campaign);
+                spawn_hulks(notes, f, campaign);
             }
             if campaign.phase == Phase::Docked {
-                spawn_stop(left, f, campaign);
-            }
-        });
-        line.spawn(column(10.0)).with_children(|right| {
-            for (index, ship) in campaign.squadron.iter().enumerate() {
-                spawn_ship(right, f, campaign, index, ship);
+                spawn_stop(notes, f, campaign);
             }
         });
     });
 }
 
-const MAP: Vec2 = Vec2::new(1080.0, 400.0);
-const DOT: Vec2 = Vec2::new(118.0, 74.0);
+/// Whether a voyage is under way: the page then needs the room the ship normally takes.
+pub fn is_under_way(journey: &Journey) -> bool {
+    let phase = journey.0.as_ref().map(|campaign| campaign.phase);
+    phase.is_some_and(|phase| !matches!(phase, Phase::Won | Phase::Lost))
+}
+
+const MAP: Vec2 = Vec2::new(1096.0, 430.0);
+const DOT: Vec2 = Vec2::new(154.0, 74.0);
 
 fn spawn_map(parent: &mut ChildSpawnerCommands, f: &Style, campaign: &Campaign) {
     let last = campaign
@@ -341,19 +365,20 @@ fn spawn_map(parent: &mut ChildSpawnerCommands, f: &Style, campaign: &Campaign) 
     let open = campaign.reachable();
     let paint = &f.livery;
     parent
-        .spawn((
-            Node {
-                width: px(MAP.x),
-                height: px(MAP.y),
-                ..default()
-            },
-            BackgroundColor(paint.deep),
-        ))
+        .spawn((Node {
+            width: px(MAP.x),
+            height: px(MAP.y),
+            ..default()
+        },))
         .with_children(|map| {
             for (index, node) in campaign.nodes.iter().enumerate() {
                 for &next in &node.next {
                     let ahead = campaign.at == Some(index) && open.contains(&next);
-                    let color = if ahead { paint.mark } else { paint.lift };
+                    let color = if ahead {
+                        paint.pale
+                    } else {
+                        paint.pale.with_alpha(0.28)
+                    };
                     spawn_line(map, place(index), place(next), color);
                 }
             }
@@ -376,7 +401,7 @@ fn spawn_map(parent: &mut ChildSpawnerCommands, f: &Style, campaign: &Campaign) 
                 let ink = if reachable {
                     f.ink(Tone::Primary)
                 } else if here {
-                    f.ink(Tone::Chosen)
+                    paint.pale
                 } else {
                     paint.soft
                 };
@@ -386,8 +411,13 @@ fn spawn_map(parent: &mut ChildSpawnerCommands, f: &Style, campaign: &Campaign) 
                         act(move |campaign| campaign.travel(index)),
                     ))
                 } else {
-                    let fill = if here { paint.pale } else { paint.field };
-                    map.spawn((slot, BackgroundColor(fill)))
+                    let fill = if here { paint.lift } else { paint.field };
+                    let mut stop = map.spawn((slot, BackgroundColor(fill)));
+                    if here {
+                        // Where the squadron is, apart from where it can go.
+                        stop.insert(Outline::new(px(2), px(0), paint.pale));
+                    }
+                    stop
                 };
                 stop.with_children(|stop| {
                     stop.spawn(f.glyph(of_stop(node.stop), 30.0, ink));
@@ -405,9 +435,9 @@ fn spawn_line(map: &mut ChildSpawnerCommands, from: Vec2, to: Vec2, color: Color
         Node {
             position_type: PositionType::Absolute,
             left: px(middle.x - length / 2.0),
-            top: px(middle.y - 2.0),
+            top: px(middle.y - 1.0),
             width: px(length),
-            height: px(4),
+            height: px(2),
             ..default()
         },
         UiTransform::from_rotation(Rot2::radians(along.y.atan2(along.x))),
@@ -609,7 +639,7 @@ fn spawn_goods(
 ) {
     let node = Node {
         width: px(516),
-        height: px(72),
+        height: px(78),
         padding: UiRect::horizontal(px(16)),
         justify_content: JustifyContent::FlexStart,
         ..row(16.0)
@@ -631,11 +661,12 @@ fn spawn_goods(
         }
         line.spawn(Node {
             flex_grow: 1.0,
+            flex_basis: px(0),
             ..column(0.0)
         })
         .with_children(|words| {
             words.spawn(f.bold(goods.name, 20.0, f.livery.pale.with_alpha(fade)));
-            words.spawn(f.text(goods.about, 18.0, f.livery.soft.with_alpha(fade)));
+            words.spawn(f.paragraph(goods.about, 18.0, f.livery.soft.with_alpha(fade)));
         });
         spawn_price(line, f, goods.price, fade);
     });
@@ -655,7 +686,7 @@ fn spawn_ship(
     index: usize,
     ship: &ShipRecord,
 ) {
-    const WIDTH: f32 = 700.0;
+    const WIDTH: f32 = SQUADRON;
     let layout = ship.spec();
     let paint = &f.livery;
     let in_port = campaign.phase == Phase::Docked && campaign.stop() == Some(Stop::Port);
@@ -671,7 +702,7 @@ fn spawn_ship(
             BackgroundColor(paint.deep),
         ))
         .with_children(|sheet| {
-            sheet.spawn(close_up(f, layout.class, 180.0));
+            sheet.spawn(close_up(f, layout.class, 160.0));
             sheet
                 .spawn(Node {
                     flex_shrink: 1.0,
@@ -718,7 +749,7 @@ fn spawn_ship(
                     });
                     facts
                         .spawn(Node {
-                            width: px(WIDTH - 180.0 - 50.0),
+                            width: px(WIDTH - 160.0 - 50.0),
                             flex_wrap: FlexWrap::Wrap,
                             row_gap: px(6),
                             ..row(6.0)

@@ -5,7 +5,7 @@ use super::camera::MainCamera;
 use super::chronicle::{damage_lines, outcome_words};
 use super::game::Screen;
 use super::ghost::{HologramAssets, Inside, spawn_ghost};
-use super::menu::{CONTENT, Page, group_title, page_title_to, sheet_node};
+use super::menu::{CONTENT, Page, group_title, page_title_to, spawn_sheet};
 use super::sheet;
 use super::ships::Shipyard;
 use super::tree::{Browsing, Errand, Turntable};
@@ -221,7 +221,13 @@ fn spawn_guns(page: &mut ChildSpawnerCommands, f: &Style, stand: &Stand, nation:
     let mut shelf = |title: &str, guns: Vec<(Threat, (ImageNode, Node), f64)>| {
         page.spawn(column(7.0)).with_children(|block| {
             group_title(block, f, title);
-            block.spawn(row(6.0)).with_children(|line| {
+            let line = Node {
+                width: px(CONTENT),
+                flex_wrap: FlexWrap::Wrap,
+                row_gap: px(6),
+                ..row(6.0)
+            };
+            block.spawn(line).with_children(|line| {
                 for (threat, picture, bite) in guns {
                     let chosen = same_gun(stand.threat, threat);
                     let tone = tone(chosen);
@@ -332,7 +338,7 @@ fn spawn_rounds(line: &mut ChildSpawnerCommands, f: &Style, stand: &Stand) {
 
 /// Readings under the ship.
 pub fn spawn_results(root: &mut ChildSpawnerCommands, f: &Style, class: ShipClass) {
-    root.spawn(sheet_node()).with_children(|notes| {
+    spawn_sheet(root, f).with_children(|notes| {
         sheet::spawn_name(notes, f, class);
         notes.spawn((f.bold("", 24.0, TEXT), Reading::Outcome));
         notes.spawn((f.text("", 18.0, DIM), Reading::Plate));
@@ -341,7 +347,7 @@ pub fn spawn_results(root: &mut ChildSpawnerCommands, f: &Style, class: ShipClas
             for (name, reading, bar) in [
                 ("Destrói a nave", Reading::Lost, Some(Bar::Lost)),
                 ("Reator em falha", Reading::Failing, Some(Bar::Failing)),
-                ("Mortos e feridos", Reading::Hurt, None),
+                ("Baixas", Reading::Hurt, None),
             ] {
                 line.spawn(Node {
                     width: px(cell),
