@@ -4,6 +4,7 @@
 
 use super::arms::{Cannon, Method, Rail, RailSpec, Special};
 use super::damage::Weapon;
+use super::signature;
 use super::spec::{Faction, HullVolume, ModuleKind, ShipClass, ShipSpec, spec};
 use super::yards;
 use serde::{Deserialize, Serialize};
@@ -220,15 +221,20 @@ pub struct Choices {
 pub fn choices(class: ShipClass) -> Choices {
     let arms = spec(class).arms;
     let nation = class.faction();
+    // What was made for this ship comes first, and then what its sisters use in its place.
+    let common = yards::common(class);
     let family: Vec<Rail> = Rail::ALL
         .into_iter()
-        .filter(|rail| rail.spec().faction == nation)
+        .filter(|rail| rail.spec().faction == nation && !rail.is_own())
         .collect();
     let at = family
         .iter()
-        .position(|rail| *rail == arms.rail)
+        .position(|rail| *rail == common.rail)
         .unwrap_or(0);
     let mut rails = vec![arms.rail];
+    if arms.rail != common.rail {
+        rails.push(common.rail);
+    }
     for next in [at.checked_sub(1), Some(at + 1)].into_iter().flatten() {
         rails.extend(family.get(next));
     }
@@ -236,10 +242,13 @@ pub fn choices(class: ShipClass) -> Choices {
     cannons.extend(Cannon::ALL.into_iter().filter(|cannon| {
         *cannon != arms.cannon
             && cannon.spec().faction == nation
-            && (!cannon.is_signature() || signature(class) == Some(*cannon))
+            && (!cannon.is_signature() || signature::cannon(class) == Some(*cannon))
     }));
     let mut specials = vec![arms.special];
-    if let Some(special) = arms.special {
+    if arms.special != common.special {
+        specials.push(common.special);
+    }
+    if let Some(special) = common.special {
         // Mines leave through a rack, where nothing can turn.
         if !matches!(special.spec().method, Method::Mines(_) | Method::Jammer) {
             let [coilgun, jammer] = match nation {
@@ -262,20 +271,6 @@ pub fn choices(class: ShipClass) -> Choices {
         cannons,
         specials,
     }
-}
-
-/// The cannon that only this ship and its closest relatives carry.
-pub fn signature(class: ShipClass) -> Option<Cannon> {
-    use ShipClass as C;
-    Some(match class {
-        C::Sunda | C::Tasman | C::Hormuz | C::Sargasso => Cannon::Vigia,
-        C::Atlantic | C::Barents | C::Ross | C::Mediterranean => Cannon::Muralha,
-        C::Aino | C::Atalanta | C::Fortuna | C::Juno => Cannon::Mariposa,
-        C::Ishtar | C::Ovda | C::Atla | C::Nike => Cannon::Ferrao,
-        C::Janus | C::Epimetheus | C::Fenrir | C::Hyrrokkin => Cannon::Ralador,
-        C::Titan | C::Surtur | C::Thrymr | C::Aegir => Cannon::Martelete,
-        _ => return None,
-    })
 }
 
 /// How hard a railgun works its mount: what a shot costs in time and in room.
@@ -371,7 +366,7 @@ impl Fit {
     }
 
     /// A gun that asks more of the mount fires less often and has fewer slugs in the same room.
-    fn mount_rail(ship: &mut ShipSpec, rail: Rail) {
+    pub(super) fn mount_rail(ship: &mut ShipSpec, rail: Rail) {
         if rail == ship.arms.rail {
             return;
         }
@@ -384,7 +379,7 @@ impl Fit {
     }
 
     /// The feed stays the same: a gun that fires faster only has more rounds, not more time.
-    fn mount_cannon(ship: &mut ShipSpec, cannon: Cannon) {
+    pub(super) fn mount_cannon(ship: &mut ShipSpec, cannon: Cannon) {
         if cannon == ship.arms.cannon {
             return;
         }
@@ -468,7 +463,7 @@ mod tests {
     fn every_ship_of_the_trees_has_something_to_choose() {
         for class in ShipClass::ALL {
             let choices = choices(class);
-            assert!((2..=3).contains(&choices.rails.len()), "{class:?}");
+            assert!((2..=4).contains(&choices.rails.len()), "{class:?}");
             assert!((3..=4).contains(&choices.cannons.len()), "{class:?}");
             for cannon in &choices.cannons {
                 assert_eq!(cannon.spec().faction, class.faction(), "{class:?}");

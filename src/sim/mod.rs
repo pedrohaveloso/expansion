@@ -17,6 +17,7 @@ pub mod replica;
 pub mod scenario;
 pub mod sense;
 mod share;
+pub mod signature;
 pub mod ship;
 pub mod spec;
 pub mod special;

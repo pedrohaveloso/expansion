@@ -10,11 +10,13 @@ use super::arms::{Arsenal, Cannon, Method, Missile, Rail, Special};
 use super::fit::Fit;
 use super::math::Box3;
 use super::passages::Passages;
+use super::signature;
 use super::spec::{
     CrewSpec, Faction, HullVolume, ModuleKind, ModuleSpec, Mount, Role, ShipClass, ShipSpec,
 };
 use Role::{Engineer, Gunner, Pilot, Sensors};
 use bevy::math::DVec3;
+use std::sync::LazyLock;
 
 /// Missile crews do little else: they load faster than the others.
 const DRILL: f64 = 0.82;
@@ -24,7 +26,20 @@ const THRUSTERS: f64 = 2.4;
 const PROPELLANT: f64 = 1.25;
 
 pub(super) fn draw(class: ShipClass) -> ShipSpec {
-    draw_with(class, special(class).map(|(weapon, _)| weapon))
+    let common = special(class).map(|(weapon, _)| weapon);
+    draw_with(class, signature::special(class).or(common))
+}
+
+/// Weapons a class would have if none had been made for it.
+pub(super) fn common(class: ShipClass) -> Arsenal {
+    static DRAWN: LazyLock<Vec<Arsenal>> = LazyLock::new(|| {
+        let arms = ShipClass::EVERY.map(|class| Arsenal {
+            special: special(class).map(|(weapon, _)| weapon),
+            ..drawing(class).arms
+        });
+        arms.into()
+    });
+    DRAWN[class as usize]
 }
 
 /// The drawing with another weapon where its special one goes, or with the cannons that stood
@@ -57,7 +72,24 @@ pub(super) fn draw_with(class: ShipClass, wanted: Option<Special>) -> ShipSpec {
         ship.decoys = ((5.0 + ship.length / 8.0) * share).round() as u32;
     }
     ship.mass = super::fit::laden(&ship);
+    arm(&mut ship);
     ship
+}
+
+/// Puts in place what was made for this class. The mount stays the same, so a gun that asks
+/// more of it fires less often.
+fn arm(ship: &mut ShipSpec) {
+    if let Some(rail) = signature::rail(ship.class) {
+        Fit::mount_rail(ship, rail);
+    }
+    if let Some(cannon) = signature::cannon(ship.class) {
+        Fit::mount_cannon(ship, cannon);
+    }
+    if let Some(missile) = signature::missile(ship.class) {
+        let room = f64::from(ship.torpedoes) * ship.arms.missile.spec().bulk;
+        ship.torpedoes = (room / missile.spec().bulk).round() as u32;
+        ship.arms.missile = missile;
+    }
 }
 
 /// Mounts that the drawings left too deep in the plating: class, defence cannon and metres to

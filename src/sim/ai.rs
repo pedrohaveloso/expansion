@@ -258,7 +258,7 @@ impl Pilot {
         // Long hulls shoot from further out; small ones have to get close.
         let habit = match me.spec.class.branch() {
             // Buckshot opens like a fan: worth nothing from afar.
-            _ if me.spec.arms.rail.spec().pellets > 1 => 0.5,
+            _ if me.spec.arms.rail.spec().is_buckshot() => 0.5,
             Branch::Assault => 0.8,
             Branch::Escort => 0.85,
             Branch::Line => 1.0,
@@ -358,7 +358,7 @@ impl Pilot {
             // A cartridge of pellets is wasted from afar, and so is a shot at a blur.
             let track = battle.track(me.team, target);
             let patience = (0.6 + 0.4 * track.quality)
-                * if me.spec.arms.rail.spec().pellets > 1 {
+                * if me.spec.arms.rail.spec().is_buckshot() {
                     0.45
                 } else {
                     0.9 + 1.5 * self.skill

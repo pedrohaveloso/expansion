@@ -4,7 +4,7 @@
 //! Earth builds plain heavy cylinders, Venus thin needles with swept fins, Saturn whatever
 //! can be welded together. Within a nation, the shape follows what the weapon is for.
 
-use super::{Coat, Colors, Dice, Section, bake, coated, colors, greebles, scaled, v};
+use super::{Coat, Colors, Dice, Section, bake, coated, colors, greebles, scaled, signature, v};
 use crate::sim::arms::{Belt, Cannon, Missile, Rail, Slug, Special};
 use crate::sim::spec::Branch;
 use crate::view::meshes::{Paint, regular};
@@ -15,16 +15,16 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 pub const LONGEST: f32 = 8.0;
 
 /// Fins around the axis: how many, from where to where along it, how far out and how thick.
-struct Fins {
-    count: usize,
-    root: [f32; 2],
+pub(super) struct Fins {
+    pub(super) count: usize,
+    pub(super) root: [f32; 2],
     /// Leading and trailing edge at the tip.
-    tip: [f32; 2],
+    pub(super) tip: [f32; 2],
     /// Radius at the body and at the tip.
-    span: [f32; 2],
+    pub(super) span: [f32; 2],
 }
 
-fn fins(s: &mut Section, fins: &Fins, paint: Paint) {
+pub(super) fn fins(s: &mut Section, fins: &Fins, paint: Paint) {
     const HALF: f32 = 0.035;
     let [near, far] = fins.span;
     for index in 0..fins.count {
@@ -51,7 +51,7 @@ fn fins(s: &mut Section, fins: &Fins, paint: Paint) {
 }
 
 /// Engine bell at the tail.
-fn bell(s: &mut Section, z: f32, throat: f32, mouth: f32, paint: &Colors) {
+pub(super) fn bell(s: &mut Section, z: f32, throat: f32, mouth: f32, paint: &Colors) {
     let end = z + mouth * 1.5;
     s.machinery
         .lathe(&[(z, throat), (end, mouth)], 20, |_| paint.metal);
@@ -67,18 +67,18 @@ fn bell(s: &mut Section, z: f32, throat: f32, mouth: f32, paint: &Colors) {
 }
 
 /// Body of revolution from nose to tail; `tones` paints each stretch.
-fn body(s: &mut Section, profile: &[(f32, f32)], tones: &[Paint]) {
+pub(super) fn body(s: &mut Section, profile: &[(f32, f32)], tones: &[Paint]) {
     s.hull
         .lathe(profile, 24, |at| tones[at.min(tones.len() - 1)]);
 }
 
 /// Rounded nose from a point to the full radius.
-fn ogive(z: f32, length: f32, radius: f32) -> [(f32, f32); 5] {
+pub(super) fn ogive(z: f32, length: f32, radius: f32) -> [(f32, f32); 5] {
     [0.0f32, 0.12, 0.38, 0.70, 1.0]
         .map(|t| (z + length * t, radius * (1.0 - (1.0 - t).powi(2)).sqrt()))
 }
 
-fn shaped(nose: [(f32, f32); 5], rest: &[(f32, f32)]) -> Vec<(f32, f32)> {
+pub(super) fn shaped(nose: [(f32, f32); 5], rest: &[(f32, f32)]) -> Vec<(f32, f32)> {
     nose.into_iter().chain(rest.iter().copied()).collect()
 }
 
@@ -105,6 +105,12 @@ pub fn missile(model: Missile) -> Section {
         | Missile::Marreta
         | Missile::Cascalho
         | Missile::Picareta => saturn(&mut s, model, &paint),
+        Missile::Tufao
+        | Missile::Calmaria
+        | Missile::Quimera
+        | Missile::Jararaca
+        | Missile::Avalanche
+        | Missile::BateEstaca => signature::missile(&mut s, model, &paint),
         Missile::Ourico | Missile::Caravela | Missile::Abrolho => mine(&mut s, model, &paint),
         Missile::Terral | Missile::Caninana | Missile::Tacha => dart(&mut s, model, &paint),
         Missile::Aurora => lance(&mut s, &paint),
@@ -1008,19 +1014,20 @@ pub fn special(model: Special) -> Section {
     let paint = colors(model.spec().faction);
     let mut s = Section::new();
     match model {
+        model if model.is_own() => signature::special(&mut s, model, &paint),
         Special::Farol | Special::Prisma | Special::Macarico => laser(&mut s, model, &paint),
         Special::Trovao | Special::Clava | Special::Pilao => howitzer(&mut s, model, &paint),
         Special::Granizo | Special::Enxame | Special::Chuvisco => pod(&mut s, model, &paint),
         Special::Ourico | Special::Caravela | Special::Abrolho => rack(&mut s, model, &paint),
         Special::Estatica | Special::Veu | Special::Chiado => antenna(&mut s, model, &paint),
-        Special::Balestra | Special::Virote | Special::Ariete => coils(&mut s, model, &paint),
+        _ => coils(&mut s, model, &paint),
     }
     bake(&mut s);
     s
 }
 
 /// Glass eye of a laser, the only blue thing on any hull.
-const LENS: Paint = [0.4, 2.4, 4.6];
+pub(super) const LENS: Paint = [0.4, 2.4, 4.6];
 
 fn laser(s: &mut Section, model: Special, paint: &Colors) {
     let eye = v(0.0, 1.05, 0.0);
@@ -1050,7 +1057,7 @@ fn laser(s: &mut Section, model: Special, paint: &Colors) {
     });
     s.machinery.at(Transform::from_translation(eye), |b| {
         let mouth = -ball * 1.12;
-        b.lathe(
+        b.barrel(
             &[
                 (-ball * 0.5, lens * 1.3),
                 (mouth, lens * 1.3),
@@ -1063,7 +1070,7 @@ fn laser(s: &mut Section, model: Special, paint: &Colors) {
     });
     s.glow.at(Transform::from_translation(eye), |b| {
         let mouth = -ball * 1.12 + 0.1;
-        b.lathe(&[(mouth, lens), (mouth - 0.05, 0.0)], 24, |_| LENS);
+        b.barrel(&[(mouth, lens), (mouth - 0.05, 0.0)], 24, |_| LENS);
     });
     match model {
         // Cooling fins behind, like the lamp of a lighthouse.
@@ -1109,7 +1116,7 @@ fn laser(s: &mut Section, model: Special, paint: &Colors) {
 }
 
 /// Copper windings of a coilgun, bright enough to be told from any other barrel.
-const COPPER: Paint = [0.95, 0.46, 0.20];
+pub(super) const COPPER: Paint = [0.95, 0.46, 0.20];
 
 /// A coilgun is a row of magnets on a rail, with nothing between them but the tube.
 fn coils(s: &mut Section, model: Special, paint: &Colors) {
@@ -1120,7 +1127,7 @@ fn coils(s: &mut Section, model: Special, paint: &Colors) {
     };
     let axis = 1.0;
     s.machinery.at(Transform::from_xyz(0.0, axis, 0.0), |b| {
-        b.lathe(
+        b.barrel(
             &[
                 (0.9, 0.0),
                 (0.9, bore * 1.2),
@@ -1138,7 +1145,7 @@ fn coils(s: &mut Section, model: Special, paint: &Colors) {
         let at = -0.75 - ring as f32 * gap;
         let long = gap * 0.27;
         s.machinery.at(Transform::from_xyz(0.0, axis, at), |b| {
-            b.lathe(
+            b.barrel(
                 &[
                     (long, bore * 1.2),
                     (long, bore * 2.1),
@@ -1295,7 +1302,7 @@ fn howitzer(s: &mut Section, model: Special, paint: &Colors) {
     );
     s.machinery.at(Transform::from_xyz(0.0, 0.95, 0.0), |b| {
         // Sleeve, barrel, brake.
-        b.lathe(
+        b.barrel(
             &[
                 (-1.2, bore * 1.9),
                 (-reach * 0.52, bore * 1.7),
@@ -1401,7 +1408,7 @@ fn rack(s: &mut Section, model: Special, paint: &Colors) {
     for x in [-0.72f32, 0.72] {
         for y in [-0.72f32, 0.72] {
             s.machinery.at(Transform::from_xyz(x, y, 0.0), |b| {
-                b.lathe(
+                b.barrel(
                     &[
                         (-0.55, 0.62),
                         (-0.85, 0.62),
@@ -1576,6 +1583,7 @@ pub fn rail(model: Rail) -> Section {
         Rail::Malho => (4, 1.05, 0.90, 0.58, 2.3),
         Rail::Britadeira => (3, 1.20, 1.00, 0.66, 2.3),
         Rail::Bigorna => (5, 1.45, 1.20, 0.80, 2.8),
+        model => signature::frame(model),
     };
     s.hull
         .block(v(0.0, 0.0, 0.9), v(house, 1.15, 2.9), 0.55, paint.main);
@@ -1596,7 +1604,13 @@ pub fn rail(model: Rail) -> Section {
     }
     let round = matches!(
         model,
-        Rail::Agulha | Rail::Florete | Rail::Estoque | Rail::Rapieira
+        Rail::Agulha
+            | Rail::Florete
+            | Rail::Estoque
+            | Rail::Rapieira
+            | Rail::Alabarda
+            | Rail::Leque
+            | Rail::Sabre
     );
     let step = 10.2 / coils as f32;
     for coil in 0..coils {
@@ -1660,6 +1674,7 @@ pub fn rail(model: Rail) -> Section {
                 .block(v(0.0, 0.1, -13.0), v(1.7, 1.5, 0.8), 0.2, paint.second);
         }
         Rail::Aldeia | Rail::Forte | Rail::Agulha | Rail::Florete | Rail::Pua | Rail::Malho => {}
+        model => signature::rail(&mut s, model, &paint),
     }
     let mut dice = Dice(3, 0);
     s.at(

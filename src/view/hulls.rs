@@ -7,6 +7,7 @@ mod earth;
 mod kit;
 mod mooring;
 mod saturn;
+mod signature;
 mod train;
 pub mod trim;
 mod venus;

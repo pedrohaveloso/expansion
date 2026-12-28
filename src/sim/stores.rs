@@ -260,8 +260,9 @@ impl Loadout {
 pub fn options(class: ShipClass) -> Options {
     use Belt::{Mixed, Proximity as Prox, Tungsten as Solid};
     use Missile::{
-        Arpao, Aspide, Basilisco, Brisa, Broca, Cascalho, Harmata, Marreta, Minuano, Mistral, Naja,
-        Picareta, Rebite, Serpe, Siroco, Surucucu, Urutu, Zonda,
+        Arpao, Aspide, Avalanche, Basilisco, BateEstaca, Brisa, Broca, Calmaria, Cascalho, Harmata,
+        Jararaca, Marreta, Minuano, Mistral, Naja, Picareta, Quimera, Rebite, Serpe, Siroco,
+        Surucucu, Tufao, Urutu, Zonda,
     };
     use ShipClass as C;
     use Slug::{Dart as D, Frangible as F, Incendiary as I, Lance as L};
@@ -292,8 +293,8 @@ pub fn options(class: ShipClass) -> Options {
         C::Bahama => (&[Mistral, Minuano, Siroco], &[D, F], Mixed),
         C::Andaman => (&[Zonda, Mistral, Minuano], &[D, F], Prox),
         C::Coral => (&[Siroco, Minuano, Harmata], &[D, I], Mixed),
-        C::Sargasso => (&[Harmata, Zonda, Siroco], &[D, L], Prox),
-        C::Pacific => (&[Harmata, Mistral, Siroco, Zonda], &[D, L], Prox),
+        C::Sargasso => (&[Calmaria, Harmata, Zonda, Siroco], &[D, L], Prox),
+        C::Pacific => (&[Tufao, Harmata, Mistral, Zonda], &[D, L], Prox),
         C::Gibraltar => (&[Brisa, Minuano], &[D, F], Mixed),
         C::Baltic => (&[Minuano, Brisa], &[D, F, I], Mixed),
         C::Aegean => (&[Minuano, Brisa, Zonda], &[D, L, F], Mixed),
@@ -334,9 +335,9 @@ pub fn options(class: ShipClass) -> Options {
         C::Hecate => (&[Urutu, Aspide, Serpe], &[D, F], Mixed),
         C::Lavinia => (&[Aspide, Urutu, Basilisco], &[D, F], Mixed),
         C::Sedna => (&[Serpe, Basilisco], &[D, L], Prox),
-        C::Fortuna => (&[Basilisco, Aspide, Urutu], &[D, L], Prox),
+        C::Fortuna => (&[Jararaca, Basilisco, Aspide, Urutu], &[D, L], Prox),
         C::Tellus => (&[Surucucu, Basilisco, Aspide], &[D, L], Prox),
-        C::Lada => (&[Surucucu, Basilisco, Serpe], &[D, L], Prox),
+        C::Lada => (&[Quimera, Surucucu, Basilisco, Serpe], &[D, L], Prox),
         C::Artemis => (&[Naja, Urutu], &[D, F], Mixed),
         C::Eistla => (&[Urutu, Naja], &[D, F], Mixed),
         C::Thetis => (&[Urutu, Aspide], &[D, L, F], Mixed),
@@ -376,8 +377,12 @@ pub fn options(class: ShipClass) -> Options {
         C::Hyperion => (&[Rebite, Arpao, Cascalho], &[D], Mixed),
         C::Tarvos => (&[Marreta, Arpao, Picareta], &[D, F], Prox),
         C::Iapetus => (&[Picareta, Cascalho, Marreta], &[D, F], Prox),
-        C::Ymir => (&[Cascalho, Marreta, Rebite], &[D, I], Prox),
-        C::Fenrir => (&[Picareta, Rebite, Cascalho, Marreta], &[D, F], Prox),
+        C::Ymir => (&[BateEstaca, Cascalho, Marreta, Rebite], &[D, I], Prox),
+        C::Fenrir => (
+            &[Avalanche, Picareta, Rebite, Cascalho, Marreta],
+            &[D, F],
+            Prox,
+        ),
         C::Pandora => (&[Rebite, Arpao], &[D, F], Mixed),
         C::Albiorix => (&[Arpao, Rebite], &[D, F], Mixed),
         // A refinery knows how to burn things.

@@ -263,6 +263,14 @@ impl Builder {
         }
     }
 
+    /// The same surface listed the way a gun is read, from the breech (+Z) to the muzzle and
+    /// back into the bore.
+    pub fn barrel(&mut self, profile: &[(f32, f32)], sides: u32, paint: impl Fn(usize) -> Paint) {
+        let turned: Vec<_> = profile.iter().rev().copied().collect();
+        let last = profile.len() - 2;
+        self.lathe(&turned, sides, |segment| paint(last - segment));
+    }
+
     /// Surface of revolution around Z. `profile` holds (z, radius) with the outside on the
     /// left when walking from first to last; reverse it to see the inside of a nozzle.
     pub fn lathe(&mut self, profile: &[(f32, f32)], sides: u32, paint: impl Fn(usize) -> Paint) {
@@ -774,6 +782,14 @@ mod tests {
                 "triangle {index} shaded backwards"
             );
         }
+    }
+
+    #[test]
+    fn a_barrel_read_from_the_breech_faces_outward() {
+        let mut builder = Builder::default();
+        let profile = [(1.0, 0.0), (1.0, 0.5), (-1.0, 0.5), (-1.0, 0.0)];
+        builder.barrel(&profile, 12, |_| WHITE);
+        assert_outward(&builder, Vec3::ZERO);
     }
 
     #[test]
