@@ -1,5 +1,6 @@
 //! Player preferences: stored on disk, applied live, edited from the menu or while paused.
 
+use super::cache;
 use super::camera::{MainCamera, TelescopeCamera};
 use super::game::Screen;
 use super::glyphs::Glyph;
@@ -299,18 +300,31 @@ struct PickLabel(Entry, usize);
 #[derive(Component)]
 struct Fill(Entry);
 
+/// Bytes the cache takes on disk, as last measured.
+#[derive(Resource, Default)]
+struct Kept {
+    bytes: u64,
+    /// Seconds until it is worth looking again.
+    due: f32,
+}
+
+/// Where that is written.
+#[derive(Component)]
+struct KeptLabel;
+
 pub struct SettingsPlugin;
 
 impl Plugin for SettingsPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(store::load::<Settings>(FILE).unwrap_or_default())
+            .init_resource::<Kept>()
             .add_systems(
                 Update,
                 (
                     apply,
                     fit_interface,
                     keep.run_if(resource_changed::<Settings>),
-                    show_values.in_set(Drawing::Fill),
+                    (show_values, show_kept).in_set(Drawing::Fill),
                 ),
             )
             .add_systems(Last, hold_pace);
@@ -416,56 +430,129 @@ fn fit_interface(
 /// The whole form, `width` wide and with lines of the given height.
 pub fn spawn_form(parent: &mut ChildSpawnerCommands, f: &Style, width: f32, height: f32) {
     for (glyph, entries) in Entry::GROUPS {
-        parent
-            .spawn(Node {
-                column_gap: px(18),
-                margin: UiRect::bottom(px(height * 0.3)),
-                ..default()
-            })
-            .with_children(|group| {
-                group.spawn((
-                    Node {
-                        height: px(height),
-                        ..row(0.0)
-                    },
-                    children![f.glyph(glyph, 28.0, f.livery.mark)],
-                ));
-                group.spawn(column(6.0)).with_children(|rows| {
-                    for (entry, label) in entries {
-                        rows.spawn(Node {
-                            width: px(width - 46.0),
-                            height: px(height),
-                            justify_content: JustifyContent::SpaceBetween,
-                            ..row(12.0)
-                        })
-                        .with_children(|line| {
-                            line.spawn(f.bold(label, 23.0, f.livery.pale));
-                            line.spawn(row(2.0)).with_children(|control| {
-                                if entry.options().is_empty() {
-                                    spawn_scale(control, f, *entry);
-                                } else {
-                                    spawn_options(control, f, *entry);
-                                }
-                            });
-                        });
+        spawn_group(parent, f, glyph, height, |rows| {
+            for (entry, label) in entries {
+                spawn_line(rows, f, label, [width, height], |control| {
+                    if entry.options().is_empty() {
+                        spawn_scale(control, f, *entry);
+                    } else {
+                        spawn_options(control, f, *entry);
                     }
                 });
-            });
+            }
+        });
     }
+    spawn_group(parent, f, Glyph::Crate, height, |rows| {
+        spawn_line(
+            rows,
+            f,
+            "Cache de naves e texturas",
+            [width, height],
+            |control| {
+                control.spawn((
+                    Node {
+                        margin: UiRect::right(px(14)),
+                        ..default()
+                    },
+                    children![(f.bold("", 20.0, f.livery.pale), KeptLabel)],
+                ));
+                control.spawn((
+                    clickable(Tone::Plain, button()),
+                    children![f.bold("Apagar", 18.0, f.livery.pale)],
+                    observe(|_: On<Activate>, mut kept: ResMut<Kept>| {
+                        if let Err(error) = cache::clear() {
+                            warn!("cache not cleared: {error}");
+                        }
+                        kept.due = 0.0;
+                    }),
+                ));
+            },
+        );
+    });
+}
+
+fn spawn_group(
+    parent: &mut ChildSpawnerCommands,
+    f: &Style,
+    glyph: Glyph,
+    height: f32,
+    fill: impl FnOnce(&mut ChildSpawnerCommands),
+) {
+    parent
+        .spawn(Node {
+            column_gap: px(18),
+            margin: UiRect::bottom(px(height * 0.3)),
+            ..default()
+        })
+        .with_children(|group| {
+            group.spawn((
+                Node {
+                    height: px(height),
+                    ..row(0.0)
+                },
+                children![f.glyph(glyph, 28.0, f.livery.mark)],
+            ));
+            group.spawn(column(6.0)).with_children(fill);
+        });
+}
+
+fn spawn_line(
+    rows: &mut ChildSpawnerCommands,
+    f: &Style,
+    label: &str,
+    [width, height]: [f32; 2],
+    fill: impl FnOnce(&mut ChildSpawnerCommands),
+) {
+    rows.spawn(Node {
+        width: px(width - 46.0),
+        height: px(height),
+        justify_content: JustifyContent::SpaceBetween,
+        ..row(12.0)
+    })
+    .with_children(|line| {
+        line.spawn(f.bold(label, 23.0, f.livery.pale));
+        line.spawn(row(2.0)).with_children(fill);
+    });
+}
+
+fn button() -> Node {
+    Node {
+        height: px(38),
+        min_width: px(64),
+        padding: UiRect::horizontal(px(12)),
+        ..default()
+    }
+}
+
+/// The game adds to the cache while the form is open, so it looks again now and then.
+fn show_kept(
+    time: Res<Time<Real>>,
+    mut kept: ResMut<Kept>,
+    mut labels: Query<(&mut Text, Ref<KeptLabel>)>,
+) {
+    if labels.is_empty() {
+        return;
+    }
+    kept.due -= time.delta_secs();
+    if kept.due <= 0.0 || labels.iter().any(|(_, label)| label.is_added()) {
+        *kept = Kept {
+            bytes: cache::size(),
+            due: 1.0,
+        };
+    }
+    for (mut text, _) in &mut labels {
+        set_text(&mut text, megabytes(kept.bytes));
+    }
+}
+
+fn megabytes(bytes: u64) -> String {
+    format!("{} MB", bytes.div_ceil(1_000_000))
 }
 
 fn spawn_options(control: &mut ChildSpawnerCommands, f: &Style, entry: Entry) {
     for (index, name) in entry.options().iter().enumerate() {
         control.spawn((
-            clickable(
-                Tone::Plain,
-                Node {
-                    height: px(38),
-                    min_width: px(64),
-                    padding: UiRect::horizontal(px(12)),
-                    ..default()
-                },
-            ),
+            clickable(Tone::Plain, button()),
             Pick(entry, index),
             children![(f.bold(name, 18.0, f.livery.pale), PickLabel(entry, index))],
             observe(move |_: On<Activate>, mut settings: ResMut<Settings>| {
@@ -582,6 +669,13 @@ mod tests {
             (settings.has_shadows(), settings.edges()),
             (true, Edges::Smooth)
         );
+    }
+
+    #[test]
+    fn only_an_empty_cache_shows_zero() {
+        for (bytes, text) in [(0, "0 MB"), (1, "1 MB"), (62_400_000, "63 MB")] {
+            assert_eq!(megabytes(bytes), text);
+        }
     }
 
     #[test]

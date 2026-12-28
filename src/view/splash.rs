@@ -3,7 +3,7 @@
 //! threads, a small loop shows the name of the game meanwhile, and only then does the engine
 //! start in earnest.
 
-use super::cache::kept;
+use super::cache::{self, kept};
 use super::glyphs::{self, Glyph};
 use super::portraits::{Armory, armory, cards};
 use super::textures::{self, SurfaceImages};
@@ -38,6 +38,7 @@ impl Drafts {
     /// Each one is independent, so they use all cores.
     fn paint() -> Self {
         std::thread::scope(|scope| {
+            scope.spawn(cache::retire);
             let hulls = Faction::ALL.map(|f| {
                 let paint = move || textures::hull_surface(f);
                 scope.spawn(move || SurfaceImages::kept(&format!("hull-{f:?}"), paint))

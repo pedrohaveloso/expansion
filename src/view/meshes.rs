@@ -6,6 +6,7 @@ use bevy::asset::RenderAssetUsages;
 use bevy::math::Affine3A;
 use bevy::mesh::{Indices, MeshAttributeCompressionFlags, MeshCompressionArgs, PrimitiveTopology};
 use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 
 pub type Paint = [f32; 3];
@@ -13,7 +14,7 @@ pub type Paint = [f32; 3];
 /// Largest cell on flat faces, metres. Vertex occlusion needs the resolution.
 const CELL: f32 = 2.6;
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Builder {
     pub positions: Vec<Vec3>,
     pub normals: Vec<Vec3>,
@@ -21,6 +22,8 @@ pub struct Builder {
     pub uvs: Vec<Vec2>,
     pub colors: Vec<Vec3>,
     pub indices: Vec<u32>,
+    /// Only matters while it is being drawn.
+    #[serde(skip)]
     frame: Affine3A,
 }
 

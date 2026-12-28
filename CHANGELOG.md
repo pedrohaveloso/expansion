@@ -4,6 +4,7 @@ O que muda para quem joga, da versão mais nova para a mais antiga.
 
 ## Não publicado
 
+- Cada nave é modelada uma vez só e fica guardada no computador, em até 1 GB: da segunda vez em diante, ela aparece bem mais rápido. "Configurações" mostra quanto espaço isso ocupa e tem um botão para apagar.
 - As bocas dos lançadores de mísseis não piscam mais.
 - Na campanha, os dados de uma nave muito avariada não saem mais do quadro dela.
 

@@ -1113,7 +1113,7 @@ pub fn show_page(
                                 goto(Page::Keys),
                             ));
                         });
-                    spawn_form(plate, f, CONTENT, 58.0);
+                    spawn_form(plate, f, CONTENT, 50.0);
                 }
                 Page::Keys => {
                     super::keys::spawn_page(plate, f, &keyboard.map, keyboard.waiting());

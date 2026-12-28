@@ -21,6 +21,7 @@ use crate::sim::spec::{Faction, HullVolume, ModuleKind, ShipClass, ShipSpec, spe
 use bevy::prelude::*;
 use kit::Kit;
 use mooring::moor;
+use serde::{Deserialize, Serialize};
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 use std::sync::Arc;
 
@@ -39,7 +40,7 @@ impl Skin {
 }
 
 /// Meshes of one hull section; sections drift apart when the ship breaks up.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Section {
     pub hull: Builder,
     pub machinery: Builder,
@@ -455,15 +456,19 @@ fn finish(
     if moored {
         moor(class, &mut sections, paint, [-third, third]);
     }
-    let [bow, middle, stern] = &sections;
-    let solid = [bow, middle, stern].map(|section| [&section.hull, &section.machinery]);
-    let surface = Arc::new(Bvh::build(solid.into_iter().flatten()));
+    let surface = Arc::new(surface(&sections));
     ShipModel {
         sections,
         flags,
         nozzles,
         surface,
     }
+}
+
+/// What shots and shadows meet.
+pub fn surface(sections: &[Section; 3]) -> Bvh {
+    let solid = sections.iter();
+    Bvh::build(solid.flat_map(|section| [&section.hull, &section.machinery]))
 }
 
 #[cfg(test)]

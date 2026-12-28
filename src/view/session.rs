@@ -181,7 +181,7 @@ fn toggle_pause_menu(
                 if game.online {
                     spawn_companions(page, f, &players);
                 }
-                spawn_form(page, f, 712.0, 44.0);
+                spawn_form(page, f, 712.0, 39.0);
                 page.spawn(row(8.0)).with_children(|line| {
                     line.spawn((
                         f.action(Tone::Primary, None, "Continuar", Some("Esc")),

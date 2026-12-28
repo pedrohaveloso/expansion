@@ -1,5 +1,6 @@
 //! Ship, turret and torpedo entities kept in step with the simulation.
 
+use super::cache;
 use super::camera::MainCamera;
 use super::game::{Game, Plan, Screen, Setup, step_battle};
 use super::hulls::{self, Coat, Section, ShipModel, Skin, arsenal};
@@ -18,6 +19,7 @@ use bevy::light::{NotShadowCaster, NotShadowReceiver};
 use bevy::mesh::PrimitiveTopology;
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 
@@ -72,6 +74,36 @@ impl Look {
     }
 }
 
+/// The parts of a look as they are drawn, before the graphics card has its say. This is what
+/// goes to disk.
+#[derive(Serialize, Deserialize)]
+struct Outfit {
+    cannon: Section,
+    trim: Section,
+    radiators: Vec<(usize, Builder)>,
+}
+
+impl Outfit {
+    fn draw(look: Look) -> Self {
+        let ship = look.spec();
+        let bare = look.plating == Plating::Plain && look.bay == Bay::Empty;
+        let trim = if bare {
+            Section::default()
+        } else {
+            hulls::trim::trim(&ship, &hulls::assemble(look.class).surface)
+        };
+        let radiators = ship.modules_of(ModuleKind::Radiator).map(|index| {
+            let half = ship.modules[index].shape.half.as_vec3();
+            (index, hulls::trim::radiator(half, look.cooling))
+        });
+        Self {
+            cannon: arsenal::ship_cannon(look.cannon, look.coat()),
+            trim,
+            radiators: radiators.collect(),
+        }
+    }
+}
+
 /// Models of the parts of a look.
 struct Dressing {
     cannon: [Option<Mesh>; 3],
@@ -82,23 +114,21 @@ struct Dressing {
 
 impl Dressing {
     fn build(look: Look) -> Self {
-        let ship = look.spec();
-        let gun = arsenal::ship_cannon(look.cannon, look.coat());
-        let bare = look.plating == Plating::Plain && look.bay == Bay::Empty;
-        let trim = if bare {
-            Section::default()
-        } else {
-            hulls::trim::trim(&ship, &hulls::assemble(look.class).surface)
-        };
-        let radiators = ship.modules_of(ModuleKind::Radiator).map(|index| {
-            let half = ship.modules[index].shape.half.as_vec3();
-            let mesh = hulls::trim::radiator(half, look.cooling);
-            (index, mesh.into_mesh())
-        });
+        let Look {
+            class,
+            cannon,
+            plating,
+            cooling,
+            bay,
+            paint,
+        } = look;
+        let name = format!("look-{class:?}-{cannon:?}-{plating:?}-{cooling:?}-{bay:?}-{paint}");
+        let outfit = cache::model(&name, || Outfit::draw(look));
+        let radiators = outfit.radiators.into_iter();
         Self {
-            radiators: radiators.collect(),
-            cannon: Skin::ALL.map(|skin| pack(gun.mesh(skin).clone())),
-            trim: Skin::ALL.map(|skin| pack(trim.mesh(skin).clone())),
+            radiators: radiators.map(|(index, b)| (index, b.into_mesh())).collect(),
+            cannon: pack_all(outfit.cannon),
+            trim: pack_all(outfit.trim),
         }
     }
 }
@@ -123,20 +153,53 @@ struct Hull {
     surface: Arc<Bvh>,
 }
 
-impl Hull {
-    fn build(coat: Coat) -> Self {
+/// A model as it is drawn, before the graphics card has its say. This is what goes to disk.
+#[derive(Serialize, Deserialize)]
+struct Drawing {
+    sections: [Section; 3],
+    middle: Section,
+    distant: Builder,
+    flags: Vec<(Transform, Vec2)>,
+    nozzles: Vec<(Vec3, f32)>,
+}
+
+impl Drawing {
+    fn draw(coat: Coat) -> Self {
         let (ship, model) = (spec(coat.class), hulls::model(coat));
         Self {
             middle: middle(ship, &model, coat),
-            distant: distant(ship, &model).into_mesh(),
+            distant: distant(ship, &model),
             flags: model.flags.iter().map(|f| (f.transform, f.size)).collect(),
             nozzles: model.nozzles,
-            surface: model.surface,
-            sections: model
-                .sections
-                .map(|section| Skin::ALL.map(|skin| pack(section.mesh(skin).clone()))),
+            sections: model.sections,
         }
     }
+}
+
+impl Hull {
+    fn build(coat: Coat) -> Self {
+        let name = format!("hull-{:?}-{}", coat.class, coat.paint);
+        cache::model(&name, || Drawing::draw(coat)).into()
+    }
+}
+
+impl From<Drawing> for Hull {
+    fn from(drawing: Drawing) -> Self {
+        Self {
+            // Quick to work out again, and it would add half to the size of the file.
+            surface: Arc::new(hulls::surface(&drawing.sections)),
+            sections: drawing.sections.map(pack_all),
+            middle: pack_all(drawing.middle),
+            distant: drawing.distant.into_mesh(),
+            flags: drawing.flags,
+            nozzles: drawing.nozzles,
+        }
+    }
+}
+
+/// In the order of `Skin::ALL`.
+fn pack_all(section: Section) -> [Option<Mesh>; 3] {
+    [section.hull, section.machinery, section.glow].map(pack)
 }
 
 fn pack(mesh: Builder) -> Option<Mesh> {
@@ -398,13 +461,6 @@ impl Plugin for ShipsPlugin {
     }
 }
 
-fn upload(meshes: &mut Assets<Mesh>, section: &hulls::Section) -> [Option<Handle<Mesh>>; 3] {
-    Skin::ALL.map(|skin| {
-        let mesh = section.mesh(skin);
-        (!mesh.is_empty()).then(|| meshes.add(mesh.clone().into_mesh()))
-    })
-}
-
 /// Finished models kept in main memory for ships that are not on screen.
 const KEPT: usize = 14;
 
@@ -472,40 +528,61 @@ impl Slipway {
     }
 }
 
+/// Every weapon and projectile that is drawn apart from the ships.
+#[derive(Serialize, Deserialize)]
+struct Arsenal {
+    rails: Vec<Section>,
+    specials: Vec<Section>,
+    missiles: Vec<Section>,
+}
+
+impl Arsenal {
+    fn draw() -> Self {
+        let mines = Special::ALL
+            .into_iter()
+            .filter_map(|special| match special.spec().method {
+                Method::Mines(mine) => Some(mine),
+                Method::Laser
+                | Method::Howitzer
+                | Method::Rockets
+                | Method::Coilgun
+                | Method::Jammer => None,
+            });
+        // In the order of the enum: a missile finds its model by number.
+        let missiles = Missile::ALL
+            .into_iter()
+            .chain(mines)
+            .chain(Faction::ALL.map(Missile::interceptor))
+            .chain([Missile::Aurora]);
+        // Occlusion takes a moment, and every model is independent.
+        std::thread::scope(|scope| {
+            let rails = Rail::ALL.map(|model| scope.spawn(move || arsenal::rail(model)));
+            let specials = Special::ALL.map(|model| scope.spawn(move || arsenal::special(model)));
+            let missiles: Vec<_> = missiles
+                .map(|model| scope.spawn(move || arsenal::missile(model)))
+                .collect();
+            Self {
+                rails: rails.map(|job| job.join().unwrap_or_default()).into(),
+                specials: specials.map(|job| job.join().unwrap_or_default()).into(),
+                missiles: missiles
+                    .into_iter()
+                    .map(|job| job.join().unwrap_or_default())
+                    .collect(),
+            }
+        })
+    }
+}
+
 fn build_shipyard(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, setup: Res<Setup>) {
-    // Occlusion takes a moment, and every model is independent.
-    let (rails, specials) = std::thread::scope(|scope| {
-        let rails = Rail::ALL.map(|model| scope.spawn(move || arsenal::rail(model)));
-        let specials = Special::ALL.map(|model| scope.spawn(move || arsenal::special(model)));
-        (
-            rails.map(|job| job.join().unwrap_or_default()),
-            specials.map(|job| job.join().unwrap_or_default()),
-        )
-    });
-    let mut stock = |models: &[Section]| -> Vec<Parts> {
-        models.iter().map(|m| upload(&mut meshes, m)).collect()
+    let mut stock = |models: Vec<Section>| -> Vec<Parts> {
+        let packed = models.into_iter().map(pack_all);
+        packed
+            .map(|parts| parts.map(|mesh| mesh.map(|mesh| meshes.add(mesh))))
+            .collect()
     };
-    let (rails, specials) = (stock(&rails), stock(&specials));
-    let mines = Special::ALL
-        .into_iter()
-        .filter_map(|special| match special.spec().method {
-            Method::Mines(mine) => Some(mine),
-            Method::Laser
-            | Method::Howitzer
-            | Method::Rockets
-            | Method::Coilgun
-            | Method::Jammer => None,
-        });
-    // In the order of the enum: a missile finds its model by number.
-    let interceptors = Faction::ALL.map(Missile::interceptor);
-    let models: Vec<Section> = Missile::ALL
-        .into_iter()
-        .chain(mines)
-        .chain(interceptors)
-        .chain([Missile::Aurora])
-        .map(arsenal::missile)
-        .collect();
-    let missiles = stock(&models);
+    let arsenal = cache::model("arsenal", Arsenal::draw);
+    let (rails, specials) = (stock(arsenal.rails), stock(arsenal.specials));
+    let missiles = stock(arsenal.missiles);
     commands.insert_resource(Shipyard {
         models: HashMap::default(),
         classes: HashMap::default(),
@@ -665,9 +742,9 @@ fn guns_at_rest(ship: &ShipSpec, coat: Coat) -> Vec<(Transform, Arc<Section>)> {
 
 /// Copy of a ship without what is smaller than a pixel when it covers `Detail::MIDDLE` of the
 /// screen. Its guns are part of the hull.
-fn middle(ship: &ShipSpec, model: &ShipModel, coat: Coat) -> [Option<Mesh>; 3] {
+fn middle(ship: &ShipSpec, model: &ShipModel, coat: Coat) -> Section {
     let guns = guns_at_rest(ship, coat);
-    Skin::ALL.map(|skin| {
+    let simple = |skin: Skin| {
         let mut whole = Builder::new();
         for section in &model.sections {
             whole.append(section.mesh(skin), Transform::IDENTITY);
@@ -675,8 +752,13 @@ fn middle(ship: &ShipSpec, model: &ShipModel, coat: Coat) -> [Option<Mesh>; 3] {
         for (seat, gun) in &guns {
             whole.append(gun.mesh(skin), *seat);
         }
-        pack(whole.simplified(ship.length as f32 / 160.0))
-    })
+        whole.simplified(ship.length as f32 / 160.0)
+    };
+    Section {
+        hull: simple(Skin::Hull),
+        machinery: simple(Skin::Machinery),
+        glow: simple(Skin::Glow),
+    }
 }
 
 fn load(meshes: &mut Assets<Mesh>, hull: &Hull) -> ClassMeshes {
@@ -1709,5 +1791,61 @@ mod tests {
             }
             assert!(light * 10 < full * 8, "{class:?}: {light} of {full}");
         }
+    }
+
+    #[test]
+    fn a_model_from_disk_is_the_one_that_was_drawn() {
+        let drawing = Drawing::draw(Coat::plain(ShipClass::Dover));
+        let bytes = postcard::to_allocvec(&drawing).expect("written");
+        let back: Drawing = postcard::from_bytes(&bytes).expect("read");
+        let (first, second) = (Hull::from(drawing), Hull::from(back));
+        let meshes = |hull: &Hull| -> Vec<Vec<u8>> {
+            let parts = hull.sections.iter().chain([&hull.middle]).flatten();
+            let parts = parts.flatten().chain([&hull.distant]);
+            parts.map(Mesh::create_packed_vertex_buffer_data).collect()
+        };
+        assert_eq!(meshes(&first), meshes(&second));
+        let shot = |hull: &Hull| hull.surface.cast(Vec3::Y * 90.0, Vec3::NEG_Y, 200.0);
+        assert!(shot(&first).is_some());
+        assert_eq!(shot(&first), shot(&second));
+        assert_eq!(first.flags, second.flags);
+        assert_eq!(first.nozzles, second.nozzles);
+    }
+
+    #[test]
+    #[ignore = "timing report, not a check"]
+    #[expect(clippy::print_stdout, reason = "the report is the point")]
+    fn cache_report() {
+        use std::time::Instant;
+        for class in [
+            ShipClass::Dover,
+            ShipClass::Tasman,
+            ShipClass::Fenrir,
+            ShipClass::Tellus,
+        ] {
+            let start = Instant::now();
+            let drawing = Drawing::draw(Coat::plain(class));
+            let drawn = start.elapsed();
+            let bytes = postcard::to_allocvec(&drawing).expect("written");
+            let start = Instant::now();
+            std::hint::black_box(blake3::hash(&bytes));
+            let back: Drawing = postcard::from_bytes(&bytes).expect("read");
+            let read = start.elapsed();
+            let start = Instant::now();
+            drop(Hull::from(back));
+            println!(
+                "{class:?}: drawn in {drawn:.0?}, read in {read:.0?}, packed in {:.0?}, {:.1} MB",
+                start.elapsed(),
+                bytes.len() as f64 / 1e6
+            );
+        }
+        let start = Instant::now();
+        let arsenal = Arsenal::draw();
+        let drawn = start.elapsed();
+        let bytes = postcard::to_allocvec(&arsenal).expect("written");
+        println!(
+            "arsenal: drawn in {drawn:.0?}, {:.1} MB",
+            bytes.len() as f64 / 1e6
+        );
     }
 }

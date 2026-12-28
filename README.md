@@ -119,7 +119,7 @@ Com um alvo selecionado, a régua embaixo da planta dele, à direita, mostra se 
 
 Volume, velocidade do mouse, qualidade gráfica e tamanho da interface ficam em Configurações, também disponível na pausa. Com "Resolução automática", o jogo desenha a cena com menos pontos enquanto a placa de vídeo não dá conta.
 
-Configurações, recordes, carreira e campanha ficam em `~/.local/share/expansion`, ou em `%APPDATA%\expansion` no Windows. Se o jogo não conseguir ler um desses arquivos, ele começa do zero e guarda o antigo na mesma pasta, com um nome como `career.old-1.json`.
+Configurações, recordes, carreira e campanha ficam em `~/.local/share/expansion`, ou em `%APPDATA%\expansion` no Windows. As naves e texturas já prontas ficam à parte, em `~/.cache/expansion` ou `%LOCALAPPDATA%\expansion\cache`, e ocupam até 1 GB; Configurações mostra quanto e permite apagar. Se o jogo não conseguir ler um dos arquivos salvos, ele começa do zero e guarda o antigo na mesma pasta, com um nome como `career.old-1.json`.
 
 ## Compilar
 

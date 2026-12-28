@@ -58,6 +58,8 @@ O anfitrião ainda pode trapacear dentro desses limites, por exemplo inventando 
 | Proteção | Onde | Teste |
 | --- | --- | --- |
 | Uma textura guardada só é usada se o arquivo estiver íntegro e tiver sido pintada pelo mesmo código | `open`, em `view/cache.rs` | `a_damaged_or_foreign_file_is_painted_again` |
+| Um modelo guardado só é usado se o arquivo estiver íntegro e tiver sido feito pela mesma compilação do jogo | `read`, em `view/cache.rs` | `a_damaged_model_or_one_from_another_build_is_made_again` |
+| Apagar o cache só remove o que o jogo gravou | `files`, em `view/cache.rs` | `clearing_takes_what_the_game_made_and_nothing_else` |
 
 ## Repositório
 

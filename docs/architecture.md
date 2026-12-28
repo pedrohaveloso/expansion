@@ -51,7 +51,7 @@ src/
     menu.rs      páginas do menu
     sprites.rs   traçantes, fumaça e clarões, desenhados pela placa
     sharpness.rs resolução automática da cena
-    cache.rs     texturas guardadas em disco
+    cache.rs     texturas e modelos guardados em disco
     meter.rs     medidas de desempenho no log
     quantity.rs  números que podem ser digitados
     reel.rs      filma uma batalha quadro a quadro
@@ -226,11 +226,21 @@ A imagem dos menus e da barra de armas sai do mesmo modelo.
 
 ## Inicialização
 
-`splash.rs` põe o agendamento `Boot` no lugar do `Main`. Ele só desenha a primeira tela e, depois que ela aparece, manda pintar as texturas e as imagens fora da linha principal. `cache.rs` guarda as texturas dos cascos, das rochas e das bandeiras em `~/.cache/expansion`, ou em `%LOCALAPPDATA%\expansion\cache` no Windows, e um arquivo só vale se o código que pinta for o mesmo. Quando os `Drafts` chegam, o `Main` começa, e só aí rodam os sistemas de `PreStartup` e `Startup`. Um trabalho novo e demorado na abertura deve entrar em `Drafts::paint`. O que roda em `First`, `PreUpdate`, `PostUpdate` ou `Last` já é chamado durante a primeira tela, antes de existirem `Style` e `Palette`.
+`splash.rs` põe o agendamento `Boot` no lugar do `Main`. Ele só desenha a primeira tela e, depois que ela aparece, manda pintar as texturas e as imagens fora da linha principal. `cache.rs` guarda as texturas dos cascos, das rochas e das bandeiras em `~/.cache/expansion`, ou em `%LOCALAPPDATA%\expansion\cache` no Windows, e um arquivo só vale se o código que pinta for o mesmo. Os modelos ficam ao lado delas, como diz "Modelos guardados". Quando os `Drafts` chegam, o `Main` começa, e só aí rodam os sistemas de `PreStartup` e `Startup`. Um trabalho novo e demorado na abertura deve entrar em `Drafts::paint`. O que roda em `First`, `PreUpdate`, `PostUpdate` ou `Last` já é chamado durante a primeira tela, antes de existirem `Style` e `Palette`.
 
 `loading.rs` cobre a tela enquanto faltam modelos e enquanto a placa de vídeo prepara materiais (`Unready`). Na batalha, ele segura o relógio por `hold.loading`, e o convidado de uma partida pela rede só avisa que está pronto depois disso.
 
 Os modelos das naves são feitos sob demanda em metade dos núcleos (`Slipway`), porque são 131. Na árvore, parar o cursor sobre uma nave já começa o modelo dela, e uma imagem fica no lugar até ele chegar. Uma batalha que precise de um modelo ainda inexistente espera por ele. Os últimos 14 ficam na memória principal, e só as classes da batalha, ou a nave do menu, ocupam a placa de vídeo. `cargo test --lib startup_report -- --ignored --nocapture` mostra quanto custa cada etapa.
+
+## Modelos guardados
+
+`cache::model` grava em `models/`, dentro da pasta de cache, cada casco (`Drawing`), cada conjunto de peças da oficina (`Outfit`) e o arsenal. O que vai para o disco é a malha antes de `into_mesh`, porque a versão compactada do Bevy guarda dados que a serialização dele perde. Na leitura, a malha é compactada de novo e o `Bvh` é refeito.
+
+- **Validade.** Um modelo depende de quase todo o código, então só vale para a compilação que o fez. `build.rs` resume `src/`, `Cargo.lock` e `moorings.txt` em `EXPANSION_BUILD`, que vai no começo de cada arquivo. Na abertura, `cache::retire` apaga os modelos de outras versões.
+- **Limite.** A pasta inteira ocupa até 1 GB (`LIMIT`). Ao passar disso, saem os modelos usados há mais tempo. A data de modificação do arquivo diz quando ele foi usado, e por isso é renovada a cada leitura. As texturas nunca saem.
+- **Configurações.** A última linha do formulário mostra o tamanho da pasta e tem o botão "Apagar", que só remove arquivos `.tex`, `.mesh` e `.tmp`. O que está em uso continua na memória.
+
+Para ensaiar sem mexer no cache de quem usa o computador, aponte `XDG_CACHE_HOME` para uma pasta temporária.
 
 ## Salvamento
 

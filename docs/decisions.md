@@ -510,6 +510,10 @@ Com cinco armas, cada espaço do painel tinha 72 px para tecla, imagem, muniçõ
 
 A linha na planta mostra o lado da nave que foi atingido, e com a câmera solta isso não diz para onde virar a vista. Um arco em volta da mira aponta para quem atirou, no lugar em que os olhos já estão. Para canhões e railguns ele segue o atirador. Para mísseis, que chegam por outro caminho, guarda o lado da chegada. O raio é menor que a distância até a nossa nave, para não passar por cima dela. O arco nítido se confundia com as outras marcas da mira, então virou uma faixa difusa com um disco, que leva o pictograma do que o tiro quebrou.
 
+## 2026-12-28: modelos guardados em disco
+
+Cada nave era modelada de novo a cada abertura, e o cálculo das sombras ocupa vários núcleos. As texturas já ficavam em disco, e os modelos passaram a ficar também. Eles valem só para a mesma compilação, porque dependem de arquivos demais para listar quais, e um modelo velho em cima de regras novas mostraria uma nave que não existe mais. O limite é de 1 GB, e saem primeiro os que ninguém usa há mais tempo.
+
 ## 2026-12-28: nada visível fica no plano da chapa
 
 As bocas dos lançadores tinham a tampa no ponto exato de montagem, que costuma coincidir com a chapa. A placa de vídeo não sabe qual das duas está na frente, e elas piscavam. Tudo o que se vê da boca agora fica alguns centímetros para fora.
