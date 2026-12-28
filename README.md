@@ -24,7 +24,7 @@ Precisa de uma placa de vídeo com Vulkan. A referência de desempenho é uma GT
 - **Campanha:** duas naves longe de casa, quatro setores hostis. Avarias, munição gasta e baixas seguem com você. Portos vendem reparos, reformas e naves, e um inimigo à deriva pode ser abordado. O progresso é salvo sozinho.
 - **Operações:** doze missões com objetivos próprios, como escoltar um comboio, fugir de uma emboscada, tomar uma estação ou usar a única ogiva nuclear a bordo.
 - **Sobrevivência:** ondas cada vez maiores, com recorde salvo.
-- **Batalha livre:** qualquer nave das três árvores, até 64 de uma vez, em até três lados, com dez lugares, distância e obstáculos à escolha. Para uma luta equilibrada, escolha o total em "Esquadras" ou "Três nações", e o jogo divide as naves por igual.
+- **Batalha livre:** qualquer nave das três árvores, até 64 de uma vez, em até três lados, com dez lugares, distância e obstáculos à escolha. Para uma luta equilibrada, escolha o total em "Esquadras" ou "Três nações", e o jogo divide as naves por igual. Em "Esquadras" e "Duelo", duas bandeiras escolhem contra qual nação lutar.
 
 ## Naves
 

@@ -76,7 +76,7 @@ src/
     bearing.rs   arcos em volta da mira que mostram de onde vieram os tiros
     plan.rs      planta de uma nave e o caminho de um tiro nela
     damage.rs    quadro de avarias
-    flights.rs   painel das esquadrilhas
+    flights.rs   caças: quadrados no canto, ordens em volta da mira e linhas na mesa do mapa
     ruins.rs     tocos queimados e pedaços das peças destruídas
     chart.rs     mapa tático em 3D
     reach.rs     régua de alcance do míssil
@@ -98,9 +98,11 @@ src/
     hulls/trim.rs   placas, radiadores e baia que a oficina prende em qualquer casco
     hulls/mooring.rs  suportes que prendem peças soltas ao casco
     hulls/earth.rs, venus.rs, saturn.rs  um modelo por classe
+    hulls/signature.rs  modelos das armas que só uma nave tem
     hulls/yards.rs  cascos próprios das primeiras classes
     meshes.rs    construtor de malhas, oclusão, traçado de raios
     textures.rs  texturas e bandeiras pintadas por código, mapas dos planetas
+    noise.rs     ruído que se repete, base das texturas
     blocks.rs    compressão BC1 e BC5
     ui.rs        letras, tintas de cada nação, botões e medidores
     glyphs.rs    pictogramas
@@ -117,7 +119,7 @@ src/
 
 1. `camera.rs` lê a entrada e escreve os `Controls` da nave do jogador.
 2. `step_battle` avança a simulação em passos de 1/60 s e recolhe os eventos.
-3. HUD, efeitos, sons e câmera de impacto reagem aos eventos e leem o estado.
+3. HUD, efeitos, sons e relatório reagem aos eventos e leem o estado.
 4. As posições são interpoladas entre os dois últimos passos e convertidas para `f32` em relação à nave do jogador.
 
 A simulação não conhece a tela. O mesmo `Battle` roda em testes sem janela.
@@ -174,7 +176,7 @@ No espaço da nave, a proa aponta para -Z, a popa para +Z e o dorso para +Y, em 
 
 ## Renderização
 
-- Três câmeras: principal, telescópio do alvo e câmera de impacto. As duas últimas desenham em texturas exibidas na interface.
+- Duas câmeras: a principal e o telescópio do alvo, que desenha em uma textura exibida na interface.
 - A análise de proteção usa a câmera principal e uma nave em raio-X (`spawn_ghost`). A conta é a da batalha: `sim/trial.rs` chama `strike` e a ogiva dos mísseis, 40 vezes por linha de tiro.
 - Camadas: 0 é o mundo, 2 são os brilhos aumentados para serem vistos de longe. O telescópio não vê a camada 2.
 - Efeitos aditivos em `glow.wesl` devolvem alfa 0. O Bevy usa mistura pré-multiplicada, e qualquer alfa escurece o fundo.
