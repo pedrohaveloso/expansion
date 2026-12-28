@@ -4,17 +4,40 @@ O que muda para quem joga, da versão mais nova para a mais antiga.
 
 ## Não publicado
 
-- Oficina, no lugar de "Munição": troque a railgun, os canhões de defesa, a arma especial, o casco, os radiadores e a baia de serviço de qualquer nave. As peças já vêm com ela. Passe o cursor sobre uma peça para ver a nave mudar e o que ela ganha ou perde.
-- Seis canhões novos, cada um exclusivo de algumas naves. As torres também têm um desenho por linha de nave.
+- A interface foi refeita. Os menus são de grafite, e o painel de batalha é feito do metal da sua nação: aço na Coalizão, ferro no Diretório e bronze na Frente.
+- Vinte e quatro naves, oito por nação, têm uma arma que nenhuma outra leva: railguns de três canos, um míssil que ziguezagueia, um laser que corta o casco de perto e mais. Cada uma tem modelo próprio e já vem montada.
+- `Tab` mostra o placar enquanto está apertado: quem está em cada lado, quem ainda luta e o que cada nave fez. Trocar de alvo passou para `T`.
+- No mapa, uma mesa mostra o que cada nave da sua esquadra está fazendo. Escolha uma ou várias e mande atacar, cobrir, recuar ou ir até um ponto.
+- Na batalha, tudo o que você lê está em um painel só no pé da tela: a sua nave à esquerda, as armas no meio e o alvo à direita. Segure `Alt` para ver o nome e a tecla de cada coisa, e o nome das naves.
+- A planta da nave não tem mais peças umas sobre as outras. Cada tiro certeiro desenha o caminho dele na planta do alvo, ou na sua.
+- O painel de batalha é um pouco transparente, e a sua nave aparece mais no alto da tela.
+- Em "Duelo" e "Esquadras", escolha contra qual nação lutar.
+- Segurar `Shift` passa do limite de cruzeiro depois de um instante, sem precisar apertar de novo.
+- O relatório aponta o tiro que destruiu a nave e o que ele explodiu.
+- Quando um tiro acerta a sua nave, uma faixa em volta da mira mostra de que lado ele veio e o que ele quebrou. Vire para lá e quem atirou aparece no meio da tela.
+- No painel de batalha, a arma que está na mão mostra tudo, e as outras, só o essencial.
+- Porta-naves: segure `5` para dar ordens aos caças em volta da mira, a todos de uma vez ou por esquadrilha. Eles também patrulham um ponto, aparecem na mesa do mapa e saem por todas as portas do hangar ao mesmo tempo.
+- No quadro de avarias, a porcentagem e os engenheiros aparecem dentro da peça. Pare o cursor em uma para saber para que ela serve.
+- A Oficina mostra o que está na nave e compara as opções de um lugar por vez, em números.
+- O relatório mostra por onde cada tiro entrou e o que ele quebrou, com todos os acertos em uma linha do tempo.
+- O mapa abre acima do painel, com a distância escrita nos círculos e o ponto em que a nave vira para frear. `C` alinha a vista de cima ou de lado.
+- Com esquadra, o canto da tela tem um quadrado por nave aliada, com a ordem dela e o estado.
+- Na sala, quem criou escolhe o lado de cada pessoa ou põe todo mundo do mesmo lado com um clique. Quem entra começa do lado de quem criou.
+- Voltar de uma batalha escolhida na sala leva para a sala, e não para o início.
+- Em janelas menores que a tela, as marcas sobre as naves ficam no lugar certo.
+- O radar não deixa mais uma nave sair para fora do mostrador.
+- Obuseiros, lasers e canhões de bobinas apareciam mais escuros do que são, e agora têm as cores certas.
+- Oficina, no lugar de "Munição": troque a railgun, os canhões de defesa, a arma especial, o casco, os radiadores e a baia de serviço de qualquer nave. As peças já vêm com ela. Passe o cursor sobre uma peça para ver a nave mudar e os números que mudam com ela.
+- Seis canhões novos, cada um exclusivo de algumas naves, que já vêm com ele. As torres também têm um desenho por linha de nave.
 - Na Oficina, com o cursor em uma arma, dois anéis em volta da nave mostram para onde ela atira. Quanto mais larga a faixa verde, mais peças alcançam aquele lado.
 - Maat, Anat e Ozza demoram mais para recarregar a railgun, e a Panamá sai de fábrica com canhões de 40 mm. O Baluarte de 76 mm continua na Oficina.
 - "Testar", na Oficina, abre um campo de tiro com três alvos que não atiram de volta.
 - A blindagem lembra onde foi atingida: insistir no mesmo ponto abre caminho.
 - `I` escolhe o que o reator alimenta primeiro: motor, armas ou defesa.
-- Sensores: de longe, uma nave inimiga é só um contato numerado. A classe e o nome aparecem conforme ela se aproxima, acelera ou esquenta, e o painel do alvo mostra o rastreio. O quadro de uma nave mal rastreada é quebrado e apagado, com a distância aproximada. Quanto pior o rastreio, mais espalhado sai o tiro. Contra recrutas e nas lições, tudo continua à mostra.
+- Sensores: de longe, uma nave inimiga é só um contato numerado. A classe e o nome aparecem conforme ela se aproxima, acelera ou esquenta, e a planta dela só aparece quando a classe é conhecida. O quadro de uma nave mal rastreada é quebrado e apagado, com a distância aproximada. Quanto pior o rastreio, mais espalhado sai o tiro. Contra recrutas e nas lições, tudo continua à mostra.
 - Interferidor, uma arma especial nova por nação: cega os sensores de quem está na frente e denuncia quem o liga.
 - Canhão de bobinas, outra arma especial nova por nação: um projétil lento e pesado que corrige o rumo no caminho. Quem muda de direção várias vezes escapa.
-- Interceptadores: mísseis que saem sozinhos contra os mísseis que chegam na nave ou em uma aliada próxima. A quantidade se escolhe na aba "Munição".
+- Interceptadores: mísseis que saem sozinhos contra os mísseis que chegam na nave ou em uma aliada próxima. A quantidade se escolhe no paiol da Oficina.
 - `8` escolhe como os mísseis voam: direto, em leque, por vários lados, ou silencioso, com o motor desligado até chegar perto.
 - Iscas ativas: drones que se passam pela nave por 30 segundos.
 - Seis naves novas nas árvores: uma de guerra eletrônica e uma de apoio por nação. A de apoio conserta e reabastece quem voa ao lado dela.

@@ -435,3 +435,77 @@ A linha começava em um ponto solto no espaço, com a velocidade que a nave tinh
 ## 2026-12-27: menos força para quatro naves de assalto
 
 Maat, Anat, Ozza e Panamá venciam mais de 70% dos duelos do posto, e algumas passavam de 80%. Afinar a chapa quase não mudou nada, porque elas também ficaram mais leves. Em Maat, Anat e Ozza o que pesava era a cadência da railgun. Na Panamá era o canhão de 76 mm com fita de tungstênio, que passou a ser uma escolha da Oficina.
+
+## 2026-12-27: metal no lugar da tinta lisa
+
+Os menus eram placas de azul, vinho e verde vivos, com duas faixas na borda, e a batalha eram oito quadros escuros soltos nos cantos. As duas coisas não pareciam do mesmo jogo, e as cores cheias davam um ar infantil. Agora tudo é chapa de metal quase sem cor, uma liga por nação, e a cor ficou para o que informa. A fonte passou de Barlow para National Park, também OFL (trocada no dia seguinte, abaixo).
+
+As faixas da nação continuam, só nas encostas do painel de batalha.
+
+## 2026-12-27: um painel só na batalha, com nomes no `Alt`
+
+Radar, alvo, nossa nave, armas e último impacto ficavam em cantos diferentes, e era preciso varrer a tela para ler a luta. Eles viraram uma chapa única no pé, com nós à esquerda e o alvo à direita, sempre no mesmo lugar. O vão no meio existe para a regra de nunca cobrir a nave de quem joga.
+
+Quem já aprendeu não precisa ler "Calor" a batalha inteira. Os nomes e as teclas aparecem ao segurar `Alt` e ficam à mostra nas lições. Saíram da tela o esforço da tripulação e a pressão da cabine, que agora só aparecem como aviso ou chave quando importam.
+
+## 2026-12-27: a planta é um esquema
+
+A planta era a sombra das caixas do modelo, e em muitas naves uma peça cobria a outra. Agora ela divide cada trecho do casco entre as peças que estão nele e põe o que é externo do lado de fora, sem sobreposição em nenhuma das classes. As posições ao longo da nave continuam verdadeiras, e a altura mostra só quem está de que lado.
+
+A câmera de impacto em raio-X saiu. O caminho do tiro aparece na planta do alvo, que já está na tela, e o relatório explica a batalha com a mesma imagem. O raio-X continua na análise de proteção.
+
+## 2026-12-27: oficina com uma decisão de cada vez
+
+Vinte e quatro cartões na mesma página, com frases no lugar de números, deixavam difícil saber o que comparar. A oficina mostra o que está instalado e abre a tabela de um lugar por vez, com os números lado a lado. As frases ficaram só onde não há número que diga o que a peça faz.
+
+## 2026-12-27: o anfitrião escolhe os lados
+
+Cada convidado escolhia o próprio lado, começando em A, e quem criava a sala com uma nave do Diretório ou da Frente ficava em B ou C, contra todos, sem perceber. Agora quem entra fica do lado do anfitrião, que pode mudar o de qualquer pessoa. O convidado ainda troca o seu. A mensagem da rede é a mesma: o anfitrião só considera pedido uma letra diferente da última que a pessoa mandou.
+
+## 2026-12-28: IBM Plex Sans Condensed
+
+As pontas arredondadas da National Park tiravam o peso do metal. Outras fontes livres foram comparadas na própria tela de batalha, e a IBM Plex Sans Condensed ficou: tem cantos retos, algarismos de largura fixa e cabe mais texto por linha sem descer de 18 px.
+
+## 2026-12-28: os menus têm a cor do jogo
+
+Trocar de nave trocava o metal de todas as telas, e o jogo não tinha aparência própria. Agora os menus são de grafite com o laranja do ícone, e o metal da nação aparece só no painel de batalha, que é parte da nave.
+
+## 2026-12-28: placar no `Tab`
+
+`Tab` trocava de alvo, e o placar só existia no relatório. Segurar `Tab` para ver o placar é o costume de quase todo jogo de batalha em grupo. Trocar de alvo passou para `T`, que já escolhia o alvo: um toque pega quem está na mira, e os seguintes passam por quem está perto dela.
+
+## 2026-12-28: a esquadra se comanda no mapa
+
+As ordens valiam para todas as naves ou para uma, escolhida às cegas com `F4`, e não dava para mandar ninguém a um lugar. A mesa ao lado do mapa mostra o que cada nave faz e aceita qualquer grupo. O canto da tela de batalha ficou só com um quadrado por nave. A ordem de ir até um ponto (`Order::Hold`) não prende a nave ali: ela vai, e luta de lá.
+
+## 2026-12-28: armas que só uma nave tem
+
+Com um arsenal por nação, duas naves do mesmo posto atiravam com a mesma arma e só mudava o casco. Vinte e quatro naves dos postos altos, oito por nação, ganharam uma arma própria, com modelo e números que nenhuma outra tem. As outras continuam com o arsenal comum, porque 132 armas diferentes seriam variações pequenas demais para notar. A arma sai de fábrica com a nave, e a comum continua na Oficina para quem preferir.
+
+Os seis canhões de poucas naves também passaram a sair montados nelas. Antes só apareciam para quem abrisse a Oficina.
+
+## 2026-12-28: a culpa é do tiro que explodiu a nave
+
+O relatório marcava como fatal o último acerto antes de a nave sair de combate. Com dois tiros no mesmo instante, o segundo atingia destroços e levava a culpa: "entrou pela popa sem quebrar nada". Agora o próprio acerto diz o que detonou (`Impact::fatal`), e o que atinge destroços não conta para o relatório nem para o crédito do abate. Quando a nave cai depois, por um reator em falha ou por fogo no paiol, vale o último acerto naquela peça.
+
+## 2026-12-28: `Shift` não prende no cruzeiro
+
+Passar de 100% de potência exigia soltar a tecla e apertar de novo, e quem segurava via a barra parar no meio. A pausa no limite de cruzeiro continua, para dar tempo de soltar, mas dura um terço de segundo.
+
+## 2026-12-28: escolher o inimigo dos modos prontos
+
+"Duelo" e "Esquadras" punham sempre a nação seguinte do outro lado, e trocar exigia montar a frota à mão. Duas bandeiras ao lado dos modos escolhem o inimigo, e a escolha fica guardada.
+
+## 2026-12-28: os caças obedecem como a esquadra
+
+Os caças tinham um painel só deles, outra tecla de escolha e nenhuma ordem além de atacar e proteger. Agora aparecem no mesmo canto e na mesma mesa da esquadra. As ordens mais usadas abrem em volta da mira ao segurar `5`, para não tirar os olhos da batalha nem decorar quatro teclas. A ordem vale para todos por padrão, e quem quiser separa por esquadrilha ou por caça.
+
+Cada porta do hangar passou a lançar um caça por vez, em vez de uma porta por vez. Com doze a bordo, o último saía dez segundos depois do primeiro.
+
+## 2026-12-28: só a arma na mão mostra tudo
+
+Com cinco armas, cada espaço do painel tinha 72 px para tecla, imagem, munições, canos, modo e quantidade. Alargar o painel tiraria lugar da nave. A arma em uso ficou com o dobro da largura das outras, que mostram só o que serve para decidir trocar.
+
+## 2026-12-28: um arco diz de onde veio o tiro
+
+A linha na planta mostra o lado da nave que foi atingido, e com a câmera solta isso não diz para onde virar a vista. Um arco em volta da mira aponta para quem atirou, no lugar em que os olhos já estão. Para canhões e railguns ele segue o atirador. Para mísseis, que chegam por outro caminho, guarda o lado da chegada. O raio é menor que a distância até a nossa nave, para não passar por cima dela. O arco nítido se confundia com as outras marcas da mira, então virou uma faixa difusa com um disco, que leva o pictograma do que o tiro quebrou.

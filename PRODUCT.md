@@ -29,7 +29,7 @@ Comandar uma nave de guerra em que cada tiro tem consequência física. O tiro a
 
 - Instrução, Carreira, Naves, Campanha, Operações, Sobrevivência, Batalha livre e Com amigos.
 - 132 naves de três nações, cada uma com modelo próprio, bandeira, pintura e lista de munição.
-- Batalha com esquadra, esquadrilhas de porta-naves, quadro de avarias, mapa tático em 3D, telescópio do alvo, câmera de impacto em raio-X, radar e relatório.
+- Batalha com esquadra, esquadrilhas de porta-naves, quadro de avarias, mapa em 3D, luneta, planta do alvo com o caminho de cada tiro, radar e relatório.
 
 ## Constraints
 
@@ -38,12 +38,13 @@ Comandar uma nave de guerra em que cada tiro tem consequência física. O tiro a
 - Em batalha, nada cobre a nave do jogador (centro e centro inferior da tela).
 - Tudo é embutido no executável, sem arquivos ao lado. Fontes, imagens e sons de outras pessoas precisam de licença compatível com a GPL 3.0 ou posterior e de crédito em um `LICENSE.txt` na mesma pasta.
 - As telas são desenhadas para 1920 × 1080. O tamanho da interface vai de 70% a 160%, mas para no maior valor em que nada se sobrepõe, e encolhe sozinho em telas menores.
+- Os nomes do que está na tela da batalha aparecem ao segurar `Alt` e durante as lições.
 - Cor nunca é o único sinal de estado: há sempre uma palavra, um número ou uma forma junto.
 - Nada redundante: um dado aparece uma vez por tela, e título ou botão não ganha frase que o repita. Texto só fica se mudar o que quem joga vai fazer.
 
 ## Voice
 
-Direta e concreta, na língua de quem está a bordo. Controles dizem o que fazem ("Iniciar operação"). Avisos dizem o problema e a saída ("Longe demais: faltam 2,4 km").
+Direta e concreta, na língua de quem está a bordo. Controles dizem o que fazem ("Iniciar operação"). Avisos dizem o problema e a saída ("Calor no limite: abra os radiadores L").
 
 ## Open decisions
 

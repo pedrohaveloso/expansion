@@ -108,7 +108,7 @@ Estados de um módulo: operante, danificado (65% do rendimento), crítico (30%) 
 | Sensores | canhões e railgun perdem precisão |
 | Radiadores | o calor acumula |
 | Controle de avarias | reparos e combate a incêndio mais lentos |
-| Hangar | não lança nem recolhe esquadrilhas; com um dos hangares inteiro, os lançamentos ficam mais lentos |
+| Hangar | não lança nem recolhe esquadrilhas; com um dos hangares inteiro, só as portas dele funcionam |
 
 O teste `whatever_is_destroyed_stops_working` destrói cada tipo de peça e confere que ela parou.
 
@@ -173,8 +173,8 @@ Nas lições, no campo de tiro e contra recrutas, tudo é revelado desde o come�
 
 Cada nave pode trocar seis coisas, sem custo de pesquisa (`src/sim/fit.rs`). Toda escolha tem uma contrapartida, quase sempre o peso: a massa muda a aceleração, o giro e o Δv, e a nave também fica até 24% mais leve conforme gasta propelente.
 
-- **Railgun:** a de fábrica, a um tamanho acima e a um abaixo, da mesma nação. Uma arma maior demora mais para recarregar e leva menos projéteis.
-- **Canhões de defesa:** os da nação. Algumas classes têm também um canhão que só elas montam.
+- **Railgun:** a de fábrica, a um tamanho acima e a um abaixo, da mesma nação. Quem tem uma railgun própria troca pela comum do seu porte ou pelas vizinhas dela. Uma arma maior demora mais para recarregar e leva menos projéteis.
+- **Canhões de defesa:** os da nação. Quem sai de fábrica com um canhão de poucas naves pode voltar aos comuns.
 - **Arma especial:** pode ser trocada por um interferidor, por um canhão de bobinas ou pelos canhões de defesa que ela substituiu. Um lançador de minas só pode voltar a ser canhão.
 - **Casco**
 
@@ -203,6 +203,8 @@ As peças aparecem no modelo da nave (`src/view/hulls/trim.rs`), e a torre do ca
 
 Cada nação tem seu arsenal, e cada classe escolhe um item de cada tipo. As tabelas ficam em `src/sim/arms.rs`.
 
+Vinte e quatro naves dos postos VI a VIII, oito por nação, têm também uma arma que só elas levam: nove railguns, seis mísseis e nove armas especiais. A lista fica em `src/sim/signature.rs`, e o teste `every_weapon_of_one_ship_has_that_ship_and_no_other` confere que nenhuma se repete. Ela já vem montada, e a arma comum que ocuparia o lugar continua na Oficina.
+
 ### Mísseis
 
 O alcance é contra um alvo parado em relação à nave que atira. Se ele foge, diminui; se vem ao encontro, aumenta.
@@ -228,13 +230,24 @@ O alcance é contra um alvo parado em relação à nave que atira. Se ele foge, 
 | Cascalho | Frente | 35 km | 520 mm | abre em 6 para saturar a defesa |
 | Picareta | Frente | 70 km | 560 mm | o de maior alcance |
 
+Os que só uma nave leva:
+
+| Míssil | Nação | Nave | Alcance | Perfura | Para que serve |
+| --- | --- | --- | --- | --- | --- |
+| Tufão | Coalizão | Pacífico | 56 km | 520 mm | abre em 7 Brisas |
+| Calmaria | Coalizão | Sargaço | 56 km | 720 mm | lento e detectado só no fim |
+| Quimera | Diretório | Lada | 47 km | 700 mm | abre em 3 Áspides, já em alta velocidade |
+| Jararaca | Diretório | Fortuna | 35 km | 600 mm | ziguezagueia para escapar dos canhões |
+| Avalanche | Frente | Fenrir | 45 km | 340 mm | abre em 10 Rebites |
+| Bate-estaca | Frente | Ymir | 39 km | 1.700 mm | aguenta os canhões e fura qualquer chapa |
+
 - O míssil usa navegação proporcional e serpenteia na aproximação final. Quando a bateria acaba, ele se autodestrói.
-- Harmatã e Cascalho abrem em vários mísseis menores a 5 km do alvo.
-- O Serpe e o Surucucu são detectados mais tarde, então os canhões têm menos tempo.
+- Harmatã, Cascalho, Tufão, Quimera e Avalanche abrem em vários mísseis menores a 5 km do alvo.
+- O Serpe, o Surucucu e o Calmaria são detectados mais tarde, então os canhões têm menos tempo.
 - Iscas têm 42% de chance de desviar cada míssil a menos de 12 km. Acima de 95 m de comprimento a chance diminui, até 23% nas maiores naves, porque é mais difícil se parecer com uma isca. Alguns buscadores também a reduzem.
 - A quantidade de iscas cresce com o comprimento: de 9 a 13 nas corvetas, 32 em um couraçado e 40 na maior nave-mãe. Escoltas e porta-naves levam 25% a mais.
 
-A faixa no painel do alvo mostra se o míssil chega: verde é a distância em que acerta mesmo que o alvo fuja, amarelo é o máximo se ele não fugir, e o traço branco é o alvo. O mapa tático mostra os mesmos limites em círculos. Capitães veteranos só atiram na faixa verde, e os das naves de mísseis lançam salvas bem mais seguidas que os outros.
+A régua embaixo da planta do alvo mostra se o míssil chega: cheia até onde acerta mesmo que o alvo fuja, tracejada até o máximo se ele não fugir, e o pino é o alvo. O mapa mostra os mesmos limites em círculos. Capitães veteranos só atiram na parte cheia, e os das naves de mísseis lançam salvas bem mais seguidas que os outros.
 
 #### Voo
 
@@ -267,7 +280,21 @@ Quem leva esta peça na baia tem duas, soltas com `7`. É um drone que voa por 3
 | Pua 130 mm | Frente | 10,5 km/s | 720 mm | 30 | lenta e barata |
 | Malho 170 mm | Frente | 11,0 km/s | 900 mm | 40 | muito dano por dentro |
 | Britadeira | Frente | 9,5 km/s | 480 mm | 13 | cartucho de 9 projéteis, de perto |
-| Bigorna 280 mm | Frente | 12,0 km/s | 1.500 mm | 74 | o maior calibre |
+| Bigorna 280 mm | Frente | 12,0 km/s | 1.500 mm | 74 | o maior calibre comum |
+
+As que só uma nave leva:
+
+| Railgun | Nação | Nave | Velocidade | Perfura | Dano | Característica |
+| --- | --- | --- | --- | --- | --- | --- |
+| Meridiano 330 mm | Coalizão | Austral | 10,0 km/s | 2.700 mm | 88 | a que mais perfura, e a que mais demora |
+| Monção 90 mm | Coalizão | Índico | 15,0 km/s | 840 mm | 17 | cadência altíssima |
+| Tridente 95 mm | Coalizão | Caribe | 13,5 km/s | 1.000 mm | 3 × 17 | três projéteis juntos |
+| Alabarda 130 mm | Diretório | Afrodite | 34,0 km/s | 1.900 mm | 42 | o projétil mais veloz |
+| Leque 45 mm | Diretório | Sekhmet | 20,0 km/s | 760 mm | 5 × 9,5 | cinco agulhas quase no mesmo ponto |
+| Sabre 90 mm | Diretório | Ovda | 24,0 km/s | 1.250 mm | 2 × 25 | dois projéteis lado a lado |
+| Mó 400 mm | Frente | Fornjot | 9,5 km/s | 1.650 mm | 115 | o maior estrago por dentro |
+| Saraiva | Frente | Skathi | 13,0 km/s | 880 mm | 16 × 11,5 | nuvem de 16 projéteis, de perto |
+| Arrastão 160 mm | Frente | Aegir | 10,5 km/s | 1.100 mm | 4 × 30 | quatro projéteis pesados |
 
 ### Canhões
 
@@ -289,11 +316,11 @@ Quem leva esta peça na baia tem duas, soltas com `7`. É um drone que voa por 3
 | Ralador 80 mm | Frente | 2,0 km/s | 10/s | 46 mm | 3,5 km | nuvem larga contra salvas; Jano, Epimeteu, Fenrir e Hyrrokkin |
 | Martelete 130 mm | Frente | 1,8 km/s | 4/s | 230 mm | 5,0 km | o que mais perfura; Titã, Surtur, Thrymr e Aegir |
 
-Os seis últimos só entram pela Oficina, nas naves citadas.
+Os seis últimos só existem nas naves citadas e já saem de fábrica com elas.
 
 ### Armas especiais
 
-Setenta e cinco classes trocam um a quatro canhões de defesa por uma arma especial, disparada com `4` (`src/sim/special.rs`). A tabela `special`, em `yards/mod.rs`, diz qual arma vai em cada nave.
+Setenta e cinco classes trocam um a quatro canhões de defesa por uma arma especial, disparada com `4` (`src/sim/special.rs`). A tabela `special`, em `yards/mod.rs`, diz qual arma vai em cada nave. Nove delas têm uma que é só sua.
 
 | Arma | Nação | Como funciona |
 | --- | --- | --- |
@@ -304,6 +331,20 @@ Setenta e cinco classes trocam um a quatro canhões de defesa por uma arma espec
 | Estática, Véu, Chiado | uma por nação | Interferidor. Um clique liga, outro desliga. Corta os sensores de quem está em um cone de 34° na direção do alvo, tanto mais quanto mais perto. Esquenta a nave e a denuncia para todos. Várias naves espalhadas ainda enxergam umas pelas outras. |
 | Balestra 240 mm, Virote 180 mm, Aríete 320 mm | uma por nação | Canhão de bobinas, só pela Oficina. Dispara um projétil guiado, detalhado abaixo. |
 
+As que só uma nave leva:
+
+| Arma | Nave | Como funciona |
+| --- | --- | --- |
+| Alvorada 6 MW | Tasmânia | Laser que derruba vários mísseis antes que cheguem, a até 8,8 km. |
+| Vésper 7 MW | Ishtar | O laser de maior alcance, 12,5 km. |
+| Forja 12 MW | Titã | Laser de 3,6 km, que de perto corta até o casco. |
+| Geleira 380 mm | Barents | Obuseiro. Uma granada arranca o que está fora do casco. |
+| Vulcão 450 mm | Surtur | Obuseiro que explode mais longe do alvo e cobre a nave de estilhaços. |
+| Revoada 70 mm | Atalanta | Casulo de 16 foguetes leves. |
+| Pregueiro 220 mm | Epimeteu | Cinco foguetes pesados por salva. |
+| Catapulta 400 mm | Atlântico | Canhão de bobinas para furar couraçados. |
+| Falange 120 mm | Atla | Canhão de bobinas de cadência alta. |
+
 O projétil do canhão de bobinas voa a cerca de um quinto da velocidade do da railgun e corrige o rumo com jatos de gás. A cada passo ele calcula por quanto passaria longe do alvo e empurra para o lado, com no máximo 130 m/s², até gastar a reserva da tabela (`guide`, em `src/sim/special.rs`). Uma queima longa em linha reta não basta para escapar, mas trocar de direção várias vezes esgota o gás. Um interferidor apontado para a nave que atirou enfraquece as correções. Blindagem espaçada resiste 40% mais a ele.
 
 | Canhão | Velocidade | Penetração | Dano | Recarga | Correção | Munição |
@@ -311,6 +352,8 @@ O projétil do canhão de bobinas voa a cerca de um quinto da velocidade do da r
 | Balestra 240 mm | 3,0 km/s | 700 mm | 24 | 9 s | 420 m/s | 20 |
 | Virote 180 mm | 3,8 km/s | 560 mm | 18 | 7 s | 520 m/s | 26 |
 | Aríete 320 mm | 2,4 km/s | 980 mm | 36 | 12 s | 330 m/s | 14 |
+| Catapulta 400 mm | 2,7 km/s | 1.400 mm | 30 | 24 s | 200 m/s | 12 |
+| Falange 120 mm | 4,6 km/s | 330 mm | 6,5 | 6,2 s | 700 m/s | 40 |
 
 Com a arma especial na mão, um círculo mostra onde ela precisa apontar para acertar o alvo e quantos segundos o tiro leva. O círculo fica amarelo quando o alvo está longe demais, e cinza quando nenhuma peça consegue apontar para lá. Basta olhar perto do alvo ou do círculo para a direção de tiro acertar a mira. A railgun tem um círculo igual.
 
@@ -335,11 +378,20 @@ As naves com railgun fixa na proa se viram para atirar; as outras têm torres. N
 
 ## Porta-naves
 
-Cada um leva de 6 a 12 caças, divididos nas esquadrilhas Alfa e Bravo (`src/sim/hangar.rs`). O capitão decide quem cada esquadrilha ataca ou protege: `5` escolhe a esquadrilha, e um clique manda contra a nave que está na mira. Um clique em uma aliada manda protegê-la. No mapa funciona do mesmo jeito.
+Cada um leva de 6 a 12 caças, divididos nas esquadrilhas Alfa e Bravo (`src/sim/hangar.rs`). O capitão decide o que cada uma faz. Tocar `5` troca quem ouve: todos, Alfa ou Bravo. Segurar `5` abre quatro ordens em volta da mira, e mover o mouse para uma delas e soltar dá a ordem (`Errand`, em `src/view/camera.rs`):
+
+- **atacar** o alvo ou, sem alvo, o inimigo mais próximo;
+- **proteger** o porta-naves;
+- **patrulhar** um ponto 5 km à frente da vista: eles vão até lá e lutam com quem chegar perto (`Sortie::Patrol`);
+- **voltar** ao hangar.
+
+Com os caças na mão, um clique manda contra a inimiga que está na mira ou proteger a aliada. No mapa, a mesa lista as duas esquadrilhas e cada caça, e um clique em um lugar vazio manda patrulhar ali.
+
+Um caça sai por cada porta aberta a cada 0,9 s, então uma ordem a todos esvazia o hangar em poucos segundos.
 
 Com `6`, a ordem vale só para um caça, que passa a segui-la mesmo que a esquadrilha receba outra (`Battle::duty`). Uma ordem à esquadrilha inteira apaga as individuais. `U` recolhe a esquadrilha ou o caça escolhido, e `O` põe a câmera nele. Enquanto isso a nave segue o rumo em que estava e não atira.
 
-- Cada esquadrilha tem um tipo de caça, escolhido na aba "Munição" da Oficina. A escolha padrão é Alfa de ataque e Bravo interceptadora. Só entram caças da nação do porta-naves (`Loadout::fits`).
+- Cada esquadrilha tem um tipo de caça, escolhido no paiol da Oficina. A escolha padrão é Alfa de ataque e Bravo interceptadora. Só entram caças da nação do porta-naves (`Loadout::fits`).
 - Os caças seguem as mesmas regras das outras naves: têm massa, propelente, munição e dois tripulantes.
 - Eles saem e voltam pelas portas do hangar. A até 60 m de uma porta aberta, um braço os puxa para dentro (`Ship::door_near`).
 - Sem munição, com pouco propelente ou avariados, voltam sozinhos. No hangar são rearmados e consertados em 14 s, ou mais se estiverem quebrados. Uma interceptadora continua lutando sem mísseis enquanto tiver munição de canhão.
@@ -376,13 +428,14 @@ Cada lugar tem céu, luz e obstáculos próprios (`Place`, em `src/sim/field.rs`
 
 ## Esquadra
 
-As ordens (`src/sim/ai.rs`) valem para todas as naves da esquadra ou, com `F4`, para uma só:
+As ordens (`src/sim/ai.rs`) valem para todas as naves da esquadra ou só para as escolhidas. `F4` passa por elas uma a uma, e no mapa (`M`) um clique escolhe uma nave e `Shift` soma outra:
 
 - `F5` a `F8`: lutar livre, atacar o alvo, cobrir a sua nave, recuar;
+- no mapa, com alguém escolhido: um clique em uma inimiga manda atacá-la, e em um lugar vazio, ir até lá. Quem chega continua lutando dali;
 - `F3`: a distância em que lutam, a normal da nave, 55% dela ou 170%;
 - `F2`: a formação em torno da sua nave. Em **coluna**, uma atrás da outra, só a primeira fica diante dos canhões. No **muro**, lado a lado, todas atiram. Na **cortina antimíssil**, elas ficam 1,5 km à frente, entre você e os mísseis. A formação aponta para o seu alvo e só vale para quem está livre ou atacando.
 
-Ordens que citam naves que não existem ou de outro lado são recusadas (`Battle::allows`).
+Ordens que citam naves que não existem ou de outro lado, ou um lugar a mais de mil quilômetros, são recusadas (`Battle::allows`).
 
 ### Naves de apoio
 
@@ -440,6 +493,7 @@ Cada pessoa a mais do nosso lado soma 4 pontos, cada defensor tira 4, e uma trip
 
 ## Com mais gente
 
+- Batalha livre: quem entra na sala começa do lado do anfitrião. Ele pode pôr cada pessoa em A, B ou C, e cada convidado muda o seu próprio lado. Quando o lado do anfitrião muda de letra, quem estava com ele vai junto.
 - Operações: cada convidado entra ao lado da nave capitânia e traz mais um inimigo, a partir dos 25 s.
 - Sobrevivência: o orçamento de cada onda é multiplicado pelo número de pessoas.
 - Campanha: os convidados assumem as naves da esquadra, na ordem. Quem sobra recebe uma nave leve emprestada, que não fica com a campanha.
@@ -448,7 +502,7 @@ Cada pessoa a mais do nosso lado soma 4 pontos, cada defensor tira 4, e uma trip
 
 ## Balanceamento
 
-Medido em 2026-12-27, sempre com o piloto automático dos dois lados.
+Medido em 2026-12-28, sempre com o piloto automático dos dois lados.
 
 Mísseis que passam de uma salva de 8, com a nave parada, em média das três nações:
 
@@ -456,30 +510,30 @@ Mísseis que passam de uma salva de 8, com a nave parada, em média das três na
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Escolta | 4,4 | 1,0 | 0,1 | 0,9 | 0 | 0 | 0 | 0 |
 | Mísseis | 5,6 | 4,7 | 3,5 | 4,0 | 0 | 0,9 | 0,2 | 0 |
-| Linha | 3,8 | 3,3 | 2,3 | 1,6 | 1,8 | 1,4 | 0,4 | 0,8 |
+| Linha | 3,8 | 3,3 | 2,3 | 1,6 | 1,8 | 1,4 | 0,5 | 2,2 |
 | Artilharia | 4,7 | 4,0 | 3,2 | 4,8 | 2,4 | 2,4 | 1,0 | 0,2 |
-| Assalto | 5,6 | 4,7 | 4,1 | 1,5 | 2,1 | 1,0 | 2,8 | 1,3 |
+| Assalto | 5,6 | 4,7 | 4,1 | 2,2 | 2,1 | 1,0 | 4,3 | 2,0 |
 | Porta-naves | | | | | | | 0 | 0 |
 | Guerra eletrônica | | | | | 0 | | | |
 | Apoio | | | | 0,1 | | | | |
 
-O assalto deixa passar mais mísseis porque sai do estaleiro com a fita de tungstênio, feita contra naves.
+O assalto deixa passar mais mísseis porque sai do estaleiro com a fita de tungstênio, feita contra naves. Nos dois últimos postos, o Ferrão e o Martelete também trocam cadência por perfuração.
 
 Duelos vencidos contra todas as outras naves do mesmo posto, a 14 km:
 
 | Linha | Coalizão | Diretório | Frente | Todas |
 | --- | --- | --- | --- | --- |
-| Escolta | 52% | 59% | 55% | 55% |
-| Mísseis | 37% | 53% | 41% | 44% |
-| Linha | 49% | 47% | 53% | 50% |
-| Artilharia | 48% | 48% | 52% | 49% |
-| Assalto | 59% | 71% | 59% | 63% |
-| Porta-naves | 26% | 37% | 33% | 32% |
-| Guerra eletrônica | 31% | 45% | 26% | 34% |
+| Escolta | 52% | 58% | 52% | 54% |
+| Mísseis | 36% | 53% | 42% | 44% |
+| Linha | 51% | 48% | 52% | 50% |
+| Artilharia | 47% | 50% | 48% | 48% |
+| Assalto | 59% | 74% | 59% | 64% |
+| Porta-naves | 27% | 36% | 35% | 33% |
+| Guerra eletrônica | 30% | 46% | 25% | 34% |
 | Apoio | 13% | 44% | 15% | 24% |
-| Todas | 47% | 54% | 49% | |
+| Todas | 46% | 55% | 49% | |
 
-Um duelo dura em média 96 s, e 0,38 nave explode em cada um. Das 132 classes, 106 vencem entre 30% e 70%. Hathor (79%), Anat e Maat (77%) são as que mais passam dessa faixa, e Hudson (13%), Coral e Suttung (15%) ficam mais abaixo. Artilharia, mísseis pesados, porta-naves e as naves que acompanham a esquadra dependem de distância e de companhia, que o duelo não dá a eles. O Diretório ganhou três pontos desde a 0.4.0.
+Um duelo dura em média 95 s, e 0,38 nave explode em cada um. Das 132 classes, 103 vencem entre 30% e 70%. Hathor (79%), Anat e Maat (77%) são as que mais passam dessa faixa, e Hudson (13%), Suttung (15%) e Coral (17%) ficam mais abaixo. Entre as que têm arma própria, Atla (75%) e Afrodite (18%) são os extremos. Artilharia, mísseis pesados, porta-naves e as naves que acompanham a esquadra dependem de distância e de companhia, que o duelo não dá a eles. O Diretório ganhou quatro pontos desde a 0.4.0.
 
 `docs/balance` tem o relatório completo de cada versão. Para medir de novo, depois de mudar um número:
 
@@ -490,4 +544,4 @@ git diff --no-index docs/balance/0.4.0.txt docs/balance/0.5.0.txt
 
 As sementes são fixas, então o mesmo código dá sempre o mesmo arquivo, e qualquer diferença vem do que mudou. Uma piora não impede a publicação, mas precisa ser intencional: se o motivo não for óbvio, registre-o em `docs/decisions.md`. Para rodar um só relatório, use o nome dele, como em `cargo test --release --lib leakage_report -- --ignored --nocapture`.
 
-Nas operações, o piloto automático vence entre 0% e 100% das vezes, conforme a nave: "Quatro braços" e "Comboio de gelo" são as mais fáceis. "Uma só ogiva" (1 vitória em 40) e "Barril de pólvora" (2 em 40) são as mais difíceis para ele. Ele não terminou nenhuma de 30 campanhas, chegando em geral aos setores 2 e 3. Uma pessoa deve ir melhor, porque ele não planeja a rota nem as compras e foge do bloqueio quando perde as armas.
+Nas operações, o piloto automático vence entre 0% e 100% das vezes, conforme a nave: "Quatro braços" e "Comboio de gelo" são as mais fáceis. "Uma só ogiva" (5 vitórias em 40) e "Barril de pólvora" (2 em 40) são as mais difíceis para ele. Ele não terminou nenhuma de 30 campanhas, chegando em geral aos setores 2 e 3. Uma pessoa deve ir melhor, porque ele não planeja a rota nem as compras e foge do bloqueio quando perde as armas.

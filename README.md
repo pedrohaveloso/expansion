@@ -21,20 +21,20 @@ Precisa de uma placa de vídeo com Vulkan. A referência de desempenho é uma GT
 
 - **Carreira:** batalhas entre esquadras do mesmo posto. O que você faz rende pesquisa, e a pesquisa abre as próximas naves da árvore.
 - **Instrução:** cinco lições curtas, de voar a comandar uma esquadra. Comece por aqui.
-- **Campanha:** duas naves longe de casa, quatro setores hostis. Dano, munição e gente perdida continuam de uma batalha para outra. Portos vendem reparos, reformas e naves, e um inimigo à deriva pode ser abordado. O progresso é salvo sozinho.
+- **Campanha:** duas naves longe de casa, quatro setores hostis. Avarias, munição gasta e baixas seguem com você. Portos vendem reparos, reformas e naves, e um inimigo à deriva pode ser abordado. O progresso é salvo sozinho.
 - **Operações:** doze missões com objetivos próprios, como escoltar um comboio, fugir de uma emboscada, tomar uma estação ou usar a única ogiva nuclear a bordo.
 - **Sobrevivência:** ondas cada vez maiores, com recorde salvo.
 - **Batalha livre:** qualquer nave das três árvores, até 64 de uma vez, em até três lados, com dez lugares, distância e obstáculos à escolha. Para uma luta equilibrada, escolha o total em "Esquadras" ou "Três nações", e o jogo divide as naves por igual.
 
-## Árvore de tecnologia
+## Naves
 
 São 132 naves, 44 por nação, cada uma com modelo próprio. Cada nação tem um tabuleiro dividido em eras, em que as naves descendem umas das outras. Elas se dividem em escolta, mísseis, linha, artilharia e assalto, e as últimas eras trazem os porta-naves. Cada nação tem ainda uma nave de guerra eletrônica, que cega os sensores inimigos, e uma de apoio, que conserta e reabastece a esquadra.
 
 ![Árvore de tecnologia do Diretório de Vênus](docs/images/tree.jpg)
 
-A menor nave tem 28 m e a maior, 218 m. Clicar em uma a abre em 3D, com a ficha ao lado. Cada nação tem seus próprios mísseis, railguns, canhões, lasers, obuseiros, foguetes, minas e canhões de bobinas, e nenhum é igual ao de outra.
+A menor nave tem 28 m e a maior, 218 m. Clicar em uma a abre em 3D, com a ficha ao lado. Cada nação tem seus próprios mísseis, railguns, canhões, lasers, obuseiros, foguetes, minas e canhões de bobinas, e nenhum é igual ao de outra. Vinte e quatro naves dos postos altos têm ainda uma arma que só elas levam.
 
-Na **Oficina** você troca railgun, canhões, casco, radiadores e o que vai na baia de serviço. As peças vêm com a nave, mudam a aparência e os números dela, e o botão **Testar** abre um campo de tiro. Na aba **Munição** ficam os mísseis e projéteis que ela leva e, nos porta-naves, o tipo de caça de cada esquadrilha.
+Na **Oficina** você troca railgun, canhões, casco, radiadores e o que vai na baia de serviço. As peças vêm com a nave, mudam a aparência e os números dela, e o botão **Testar** abre um campo de tiro. Em **Paiol** ficam os mísseis e projéteis que ela leva e, nos porta-naves, o tipo de caça de cada esquadrilha.
 
 ## Jogar com amigos
 
@@ -44,7 +44,7 @@ Até quatro pessoas na mesma batalha, no Linux ou no Windows, sem instalar mais 
 2. Os outros copiam o código e clicam em **Entrar com o código copiado**.
 3. Quem criou escolhe o modo e inicia. A batalha abre para todos.
 
-A batalha livre aceita as mesmas 64 naves com amigos, e a de cada pessoa entra na conta. Cada um escolhe a nave e o lado: dá para lutar uns contra os outros ou juntos. Em carreira, operações e sobrevivência todos ficam do mesmo lado. Na campanha, os convidados comandam naves da esquadra de quem criou a sala, e o progresso fica com essa pessoa.
+A batalha livre aceita as mesmas 64 naves com amigos, e a de cada pessoa entra na conta. Cada um escolhe a nave, e quem criou a sala decide os lados: dá para lutar uns contra os outros ou juntos. Em carreira, operações e sobrevivência todos ficam do mesmo lado. Na campanha, os convidados comandam naves da esquadra de quem criou a sala, e o progresso fica com essa pessoa.
 
 Todos precisam da mesma versão do jogo, e a atualização automática cuida disso. Online não há pausa nem mudança na velocidade do tempo. Se alguém cair, o piloto automático assume a nave até a pessoa voltar. Se quem criou a sala sair, a partida acaba.
 
@@ -63,13 +63,14 @@ A conexão é direta entre os computadores sempre que os roteadores permitem. Qu
 | `E` | vai até o ponto ou a nave no centro da tela |
 | `M` | mapa: clique e arraste para escolher destino e altura |
 | `Shift` `Z` | mais potência, menos potência |
-| `Shift` de novo | passa do limite de cruzeiro; a tripulação não aguenta muito tempo |
+| `Shift` sem soltar | para um instante no limite de cruzeiro e passa dele; a tripulação não aguenta muito tempo |
 | `A` `D` `Espaço` `Ctrl` | propulsores: esquerda, direita, subir, descer |
 | `Y` | igualar a velocidade com a do alvo |
 | `F` | manter o nariz na solução de tiro |
 | `1` `2` `3` e clique | railgun, canhões de defesa no manual, mísseis; `1` ou `3` de novo troca a munição |
 | `4` e clique | arma especial: laser, obuseiro, foguetes, minas, interferidor ou canhão de bobinas |
-| `5` e clique | mandar uma esquadrilha atacar ou proteger quem está na mira; `5` de novo troca de esquadrilha |
+| `5` | pegar os caças; de novo, troca quem ouve: todos, Alfa ou Bravo. Um clique manda atacar ou proteger quem está na mira |
+| `5` (segurar) | ordens aos caças: mova o mouse para atacar, proteger, patrulhar ou voltar, e solte |
 | `6` e clique | o mesmo, com um caça de cada vez |
 | `U` | recolher a esquadrilha, ou só o caça escolhido com `6` |
 | `O` | ver a batalha pelo caça; de novo, volta para a nave |
@@ -79,7 +80,8 @@ A conexão é direta entre os computadores sempre que os roteadores permitem. Qu
 | `R` | canhões automáticos: fogo livre, só defesa, cessar fogo |
 | `V` | soltar iscas |
 | Botão direito | mira telescópica; a roda ajusta o zoom |
-| `T` `Tab` | próximo alvo, alvo mais perto da mira |
+| `T` | escolhe o alvo na mira; de novo, passa para o próximo |
+| `Tab` (segurar) | placar: quem está em cada lado, quem ainda luta e o que cada nave fez |
 | `N` | quadro de avarias: clique no que deve ser consertado primeiro |
 | `L` `K` | radiadores, pressurizar a cabine |
 | `B` | ejetar o reator em falha |
@@ -87,11 +89,12 @@ A conexão é direta entre os computadores sempre que os roteadores permitem. Qu
 | `7` (segurar) | usar a baia de serviço, com tanque de calor ou iscas ativas |
 | `J` | recuar: a 22 km de todos os inimigos, a nave escapa |
 | `F5` a `F8` | esquadra: livre, atacar meu alvo, me cobrir, recuar |
-| `F4` | dar as ordens a toda a esquadra ou a uma nave |
+| `F4` | dar as ordens a toda a esquadra ou a uma nave; no mapa, clique nas naves e `Shift` para escolher várias |
 | `F3` `F2` | distância de combate e formação da esquadra |
 | `Q` ou `Enter` | pausa tática; dá para olhar e dar ordens |
 | `,` `.` | tempo mais lento, mais rápido |
 | `P` | piloto automático |
+| `Alt` (segurar) | nome e tecla de tudo que está na tela |
 | `F1` | lista de teclas |
 | `Esc` | fecha o mapa, o quadro, a lista ou a câmera do caça; sem nada aberto, abre o menu, que online também lista os jogadores |
 
@@ -103,16 +106,16 @@ Se a sua nave for destruída, a batalha continua e você assiste:
 
 | Tecla | Ação |
 | --- | --- |
-| `Tab` | acompanhar outra nave aliada, com o som de dentro dela |
+| `T` | acompanhar outra nave aliada, com o som de dentro dela |
 | `C` | câmera livre; de novo, volta para a nave |
 | `W` `A` `S` `D` `Espaço` `Ctrl` | voar com a câmera livre; `Shift` acelera e a roda muda a velocidade |
 | `Enter` | encerrar a batalha |
 
-No mapa, clicar em um inimigo o seleciona ou, com `5` na mão, manda a esquadrilha até ele. O botão direito gira a vista e a roda aproxima. Fora das partidas com amigos, o tempo para ao abrir, e `Q` o solta.
+No mapa, com naves da esquadra escolhidas, um clique manda atacar uma inimiga ou ir até um ponto. Sem ninguém escolhido, clicar em um inimigo o seleciona ou, com os caças na mão (`5`), manda-os até ele. Com eles na mão, um lugar vazio vira ponto de patrulha. O botão direito gira a vista, `C` a alinha de cima ou de lado e a roda aproxima. Fora das partidas com amigos, o tempo para ao abrir, e `Q` o solta.
 
 A nave tem inércia, mas os propulsores gastam sozinhos a deriva lateral: ao soltar o `W`, ela segue para a frente e para de escorregar em alguns segundos. Em Configurações, "Pilotagem" muda isso para assistida, em que o motor também corrige o rumo, ou para inércia pura.
 
-Com um alvo selecionado, a faixa no painel dele, no canto superior esquerdo, mostra se o míssil chega até ele: no verde acerta mesmo que o alvo fuja, no amarelo só se ele não fugir.
+Com um alvo selecionado, a régua embaixo da planta dele, à direita, mostra se o míssil chega: na parte cheia acerta mesmo que o alvo fuja, na tracejada só se ele não fugir.
 
 Volume, velocidade do mouse, qualidade gráfica e tamanho da interface ficam em Configurações, também disponível na pausa. Com "Resolução automática", o jogo desenha a cena com menos pontos enquanto a placa de vídeo não dá conta.
 
@@ -162,4 +165,4 @@ Quem publica a própria versão precisa de outra chave de assinatura e de outro 
 
 O Expansion é software livre, sob a [GNU GPL](LICENSE) versão 3 ou, se você preferir, qualquer versão posterior. Dá para usar, estudar, modificar e distribuir. Quem distribui o jogo, modificado ou não, precisa oferecer o código-fonte sob a mesma licença.
 
-A interface usa a fonte [National Park](https://github.com/benhoepner/National-Park), sob a [licença OFL](assets/fonts/LICENSE.txt). Os mapas dos planetas são do [Solar System Scope](https://www.solarsystemscope.com/textures/), sob [CC BY 4.0](assets/planets/LICENSE.txt), com mudanças. Os efeitos sonoros partem de [gravações CC0 e de domínio público](assets/sounds/LICENSE.txt).
+A interface usa a fonte [IBM Plex Sans Condensed](https://github.com/IBM/plex), sob a [licença OFL](assets/fonts/LICENSE.txt). Os mapas dos planetas são do [Solar System Scope](https://www.solarsystemscope.com/textures/), sob [CC BY 4.0](assets/planets/LICENSE.txt), com mudanças. Os efeitos sonoros partem de [gravações CC0 e de domínio público](assets/sounds/LICENSE.txt).

@@ -21,6 +21,7 @@ src/
     field.rs     lugares, obstáculos, linha de visão e colisões entre naves
     spec.rs      nações, árvores de classes e tipos que descrevem uma nave
     arms.rs      mísseis, railguns, canhões, armas especiais e tipos de projétil
+    signature.rs a arma que só uma nave tem
     fit.rs       peças da oficina: o que cada classe pode trocar e a nave que resulta
     stores.rs    paióis e o que cada classe pode levar
     yards/       desenho de cada classe: módulos, blindagem, armas, um arquivo por nação
@@ -58,9 +59,9 @@ src/
     analysis.rs  análise de proteção
     chronicle.rs acertos guardados para o relatório
     tree.rs      árvore de tecnologia, carreira e nave em exibição
-    munitions.rs aba de munição da oficina
+    munitions.rs paiol da oficina
     arcs.rs      para onde cada arma atira, em anéis em volta da nave da oficina
-    workshop.rs  aba de peças da oficina, com a nave ao lado provando cada uma
+    workshop.rs  oficina: o que está em cada lugar da nave e a tabela do que cabe nele
     portraits.rs imagens das naves, embutidas, e das armas, desenhadas na abertura
     campaign.rs  mapa, porto e sinais
     lessons.rs   lições e o instrutor
@@ -68,15 +69,20 @@ src/
     settings.rs  preferências
     records.rs   recordes
     camera.rs    câmeras, teclado e mouse
-    hud.rs       interface de batalha
-    damage.rs    planta da nave e quadro de avarias
+    hud.rs       marcas sobre o mundo, avisos, registro e lista de teclas
+    console.rs   painel de batalha: nossa nave, armas e alvo
+    squad.rs     esquadra: quadrados no canto e mesa de comando no mapa
+    scores.rs    placar, na batalha e no relatório
+    bearing.rs   arcos em volta da mira que mostram de onde vieram os tiros
+    plan.rs      planta de uma nave e o caminho de um tiro nela
+    damage.rs    quadro de avarias
     flights.rs   painel das esquadrilhas
     ruins.rs     tocos queimados e pedaços das peças destruídas
     chart.rs     mapa tático em 3D
-    reach.rs     faixa de alcance do míssil
+    reach.rs     régua de alcance do míssil
     radar.rs     radar
     markings.rs  nome, número e marcas de vitória pintados no casco
-    hitcam.rs    câmera de impacto em raio-X
+    ghost.rs     nave em raio-X, da análise de proteção
     ships.rs     entidades das naves e mísseis, modelos sob demanda
     wrecks.rs    cortes do casco e destroços
     rocks.rs     asteroides, gelo, destroços e tanques
@@ -101,6 +107,8 @@ src/
     vistas.rs    vistas dos lugares, embutidas
     sheet.rs     ficha de uma nave, com armas e números
     tour.rs      passeio automático por todas as telas
+    metal.wesl   shader da chapa de metal da interface
+    bearing.wesl shader dos arcos
     glow.wesl    shader de pluma, atmosfera e holograma
     holes.wesl   shader do que se vê por dentro de um furo no casco
 ```
@@ -137,6 +145,12 @@ Com 64 naves há até 15 mil projéteis no ar. Medido em uma GTX 1050 com um Ryz
 
 Depois de mexer no desenho, abra as capturas e confira se as naves aparecem: um quadro sem elas também roda mais rápido.
 
+## Páginas dos menus
+
+`show_page`, em `view/menu.rs`, apaga a página e a monta de novo a cada mudança. Isso só não aparece se tudo o que a completa rodar no mesmo quadro: quem monta fica em `Drawing::Build`, quem escreve textos que dependem de outra coisa, em `Drawing::Fill`, e quem pinta conforme o cursor, em `PostUpdate`, depois do layout. Um botão recém-criado ainda não sabe que está sob o cursor, e `is_under` responde por ele.
+
+Duas mudanças não passam por aí, porque se repetem muito: outra nave da mesma nação na árvore (`move_choice`) e o lado de alguém na sala (`light_letters`). Um teste compara a árvore mudada aos poucos com a mesma árvore montada do zero.
+
 ## Batalha pela rede
 
 Um computador cria a sala e roda a batalha de verdade. Os outros constroem a mesma batalha a partir da receita (`Start`: modo, escolhas, semente e, na campanha, o salvamento) e a transformam em cópia com `Battle::follow`.
@@ -161,8 +175,8 @@ No espaço da nave, a proa aponta para -Z, a popa para +Z e o dorso para +Y, em 
 ## Renderização
 
 - Três câmeras: principal, telescópio do alvo e câmera de impacto. As duas últimas desenham em texturas exibidas na interface.
-- A análise de proteção usa a câmera principal e o mesmo holograma da câmera de impacto (`spawn_ghost`). A conta é a da batalha: `sim/trial.rs` chama `strike` e a ogiva dos mísseis, 40 vezes por linha de tiro.
-- Camadas: 0 é o mundo, 1 são os hologramas da câmera de impacto, 2 são os brilhos aumentados para serem vistos de longe. O telescópio não vê a camada 2.
+- A análise de proteção usa a câmera principal e uma nave em raio-X (`spawn_ghost`). A conta é a da batalha: `sim/trial.rs` chama `strike` e a ogiva dos mísseis, 40 vezes por linha de tiro.
+- Camadas: 0 é o mundo, 2 são os brilhos aumentados para serem vistos de longe. O telescópio não vê a camada 2.
 - Efeitos aditivos em `glow.wesl` devolvem alfa 0. O Bevy usa mistura pré-multiplicada, e qualquer alfa escurece o fundo.
 - Os quadros caem entre dois passos da simulação. Um efeito criado a partir de uma posição da simulação precisa passar por `Game::on_screen`, ou aparece deslocado alguns metros da nave.
 - Um efeito de longe usa menos partículas (`Fx::detail`). `burst_in_vacuum` é o que explode no espaço aberto, e `explosion`, o que explode em um casco e por isso queima.
@@ -201,8 +215,8 @@ Cinco conjuntos ficam prontos em `assets/` porque demorariam para ser feitos na 
 
 ## Nova arma
 
-1. Acrescente a arma em `sim/arms.rs`, no fim da lista da nação.
-2. Modele-a em `view/hulls/arsenal.rs`. A silhueta segue a função, e um teste recusa dois mísseis parecidos. Os canos terminam onde os tiros nascem.
+1. Acrescente a arma em `sim/arms.rs`, no fim da lista da nação. Se for de uma nave só, vai no fim da tabela, e a dona, em `sim/signature.rs`.
+2. Modele-a em `view/hulls/arsenal.rs` ou, se for de uma nave só, em `view/hulls/signature.rs`. A silhueta segue a função, e um teste recusa dois mísseis parecidos. Os canos terminam onde os tiros nascem.
 3. Olhe o resultado: `cargo test --lib kit_sheet -- --ignored` desenha todas em `target/gallery/kit.png`.
 
 A imagem dos menus e da barra de armas sai do mesmo modelo.
@@ -269,6 +283,7 @@ cargo run -- --demo --mode 2 --rate 4 --shot /caminho/b.png 8 --burst 6
 | Opção | Efeito |
 | --- | --- |
 | `--demo` | o computador pilota todas as naves |
+| `--at` | canto da janela na área de trabalho, em pixels: `--at 0 0` ocupa o monitor que começa ali, em vez do principal |
 | `--mode` | 0 livre, 1 a 12 operações, 20 sobrevivência, 21 carreira, 22 campo de tiro, 30 a 34 lições |
 | `--place` | posição em `Place::ALL` |
 | `--ship` | posição em `ShipClass::ALL` |
@@ -278,19 +293,21 @@ cargo run -- --demo --mode 2 --rate 4 --shot /caminho/b.png 8 --burst 6
 | `--skill` | habilidade das tripulações inimigas, em porcentagem; abaixo de 35 os sensores revelam tudo |
 | `--rate` | velocidade do tempo |
 | `--slot` | na oficina: de 0 (railgun) a 6 (paiol) |
-| `--page` | página do menu, de 0 (início) a 12 (teclas); 7 é jogar com amigos, 8, carreira, 9, a árvore e 10, oficina |
+| `--page` | página do menu, de 0 (início) a 12 (teclas); 7 é com amigos, 8, carreira, 9, a árvore e 10, oficina |
 | `--shot` | arquivo e segundos de espera |
 | `--album` | pasta onde salvar uma captura de cada página do menu, numa só abertura |
 | `--burst` | número de capturas, com 2 s de intervalo |
 | `--doom` | explode a nave do jogador depois desse tempo de batalha, em segundos |
 | `--chart` | abre o mapa tático |
 | `--board` | abre o quadro de avarias |
+| `--scores` | mantém o placar aberto |
+| `--weapon` | arma na mão, de 1 a 5; 6 abre as ordens dos caças |
 | `--pause` | abre o menu de pausa |
 | `--keys` | abre a lista completa de teclas |
 | `--film` | pasta, início e fim em segundos de batalha: salva cada quadro desse trecho, sem interface, com o relógio manual |
 | `--seed` | faz a batalha acontecer sempre do mesmo jeito |
 | `--meter` | escreve no log, a cada segundo, quadros, tempo da linha principal e da placa, memória e resolução |
-| `--host` | abre uma sala e escreve o código no log; com `--demo`, inicia quando alguém entra |
+| `--host` | abre uma sala e escreve o código no log; com `--page`, mostra essa página com a sala aberta; com `--demo`, inicia quando alguém entra |
 | `--guests` | com `--host --demo`, quantas pessoas esperar |
 | `--join` | entra na sala do código |
 

@@ -34,7 +34,7 @@ O anfitrião decide a batalha, mas nenhum dos lados confia no outro.
 
 | Proteção | Onde | Teste |
 | --- | --- | --- |
-| Comandos têm direção normalizada, potência limitada e alvo existente, inclusive as ordens às esquadrilhas e a cada caça | `Console::controls`, em `sim/replica.rs` | `nonsense_from_the_wire_does_no_harm` |
+| Comandos têm direção normalizada, potência limitada e alvo existente, inclusive as ordens às esquadrilhas e a cada caça, que precisam citar uma nave presente ou um ponto válido | `Console::controls`, em `sim/replica.rs` | `nonsense_from_the_wire_does_no_harm` |
 | Munição que a classe não aceita, ou que não cabe no paiol, vira a mistura padrão | `Loadout::or_standard`, em `Plan::battle` | `nobody_loads_more_than_the_magazines_hold`, `interceptors_take_room_from_the_other_missiles` |
 | Caças de outra nação, ou em quem não tem hangar, viram as esquadrilhas padrão | `Loadout::fits` | `guests_only_bring_craft_their_hangars_take`, `hangars_only_take_craft_of_their_nation` |
 | Um caça precisa de um porta-naves que já está na batalha | `Newcomer::is_sound` | `craft_need_a_carrier_that_is_already_there` |
@@ -45,7 +45,7 @@ O anfitrião decide a batalha, mas nenhum dos lados confia no outro.
 | Uma isca ativa só se passa por uma nave presente | `Battle::correct`, em `sim/replica.rs` | `drones_that_pass_for_missing_ships_are_ignored` |
 | Um boletim só muda naves e mísseis que existem, e precisa de um ponto de referência válido | `Battle::correct`, em `sim/replica.rs` | `a_report_about_what_is_not_there_changes_nothing`, `a_report_from_nowhere_changes_nothing` |
 | Ordem para um caça que não existe é ignorada | `Console::controls` | `orders_to_craft_that_do_not_exist_are_dropped` |
-| Uma ordem à esquadra só cita naves que existem e só vale para o próprio lado | `Battle::allows`, em `sim/mission.rs` | `orders_that_make_no_sense_are_refused` |
+| Uma ordem à esquadra só cita naves que existem, só vale para o próprio lado, e o lugar de destino é um ponto válido a menos de mil quilômetros | `Battle::allows`, em `sim/mission.rs` | `orders_that_make_no_sense_are_refused` |
 | Eventos só citam naves e peças presentes | `Event::fits` | `events_about_missing_parts_are_ignored` |
 | Feitos só citam naves presentes, cada uma perdida uma vez | `Tally::fits` | `deeds_against_missing_ships_wait_until_they_arrive`, `nobody_is_lost_twice` |
 | Uma batalha tem até 400 naves | `Battle::welcome` | `a_crowd_of_newcomers_stops_at_the_limit` |
