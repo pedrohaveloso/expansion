@@ -7,9 +7,10 @@ use super::hud::describe_module;
 use super::plan::{self, Layout, Looks, Trace};
 use super::ui::{BAD, Clickable, FOE, FRIEND, Style, TRACK, Tone, WARN, clickable, set_text};
 use crate::sim::damage::{Impact, Outcome, Weapon};
+use crate::sim::mission::Fate;
 use crate::sim::ship::{Health, ModuleState, Ship};
 use crate::sim::spec::ModuleKind;
-use crate::sim::{Event, ShipId};
+use crate::sim::{Event, Loss, ShipId};
 use bevy::math::DVec3;
 use bevy::prelude::*;
 use bevy::ui_widgets::{Activate, observe};
@@ -27,8 +28,8 @@ pub struct Hit {
     /// We were the ones hit.
     pub ours: bool,
     pub weight: f32,
-    /// The ship was out of the fight right after it.
-    pub ended: bool,
+    /// How the ship left the fight, when this is the hit that put it out.
+    pub end: Option<Fate>,
     pub impact: Impact,
     /// The ship as the hit left it.
     pub ship: Box<Ship>,
@@ -39,6 +40,8 @@ pub struct Chronicle {
     hits: Vec<Hit>,
     /// The one being replayed on the report.
     shown: Option<usize>,
+    /// Ships already out: what strikes a wreck explains nothing.
+    out: Vec<ShipId>,
 }
 
 impl Chronicle {
@@ -53,7 +56,7 @@ impl Chronicle {
     fn note(&mut self, hit: Hit) {
         self.hits.push(hit);
         if self.hits.len() > KEPT {
-            let light = |hit: &Hit| (hit.ended, hit.weight);
+            let light = |hit: &Hit| (hit.end.is_some(), hit.weight);
             let least = (0..self.hits.len()).min_by(|a, b| {
                 let (a, b) = (light(&self.hits[*a]), light(&self.hits[*b]));
                 a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
@@ -71,7 +74,7 @@ impl Chronicle {
                 .filter(|&index| self.hits[index].ours == ours)
                 .max_by(|a, b| {
                     let (a, b) = (&self.hits[*a], &self.hits[*b]);
-                    a.ended.cmp(&b.ended).then(a.weight.total_cmp(&b.weight))
+                    (a.end.is_some().cmp(&b.end.is_some())).then(a.weight.total_cmp(&b.weight))
                 })
         };
         best(lost).or_else(|| best(!lost))
@@ -82,7 +85,7 @@ impl Chronicle {
         let mut order: Vec<usize> = (0..self.hits.len()).collect();
         order.sort_by(|a, b| {
             let (a, b) = (&self.hits[*a], &self.hits[*b]);
-            b.ended.cmp(&a.ended).then(b.weight.total_cmp(&a.weight))
+            (b.end.is_some().cmp(&a.end.is_some())).then(b.weight.total_cmp(&a.weight))
         });
         order.truncate(LISTED);
         order.sort_unstable();
@@ -94,7 +97,7 @@ impl Chronicle {
         let wounds: Vec<&Hit> = self
             .hits
             .iter()
-            .filter(|hit| hit.ours && pierced(hit.impact.outcome))
+            .filter(|hit| hit.ours && hit.impact.outcome.pierced())
             .collect();
         let all = wounds.len();
         if all < 3 {
@@ -118,13 +121,6 @@ impl Chronicle {
             .count();
         (missiles * 2 > all)
             .then(|| format!("{missiles} de {all} acertos graves foram de mísseis."))
-    }
-}
-
-fn pierced(outcome: Outcome) -> bool {
-    match outcome {
-        Outcome::Penetrated | Outcome::ThroughAndThrough => true,
-        Outcome::Ricochet | Outcome::Stopped => false,
     }
 }
 
@@ -173,38 +169,84 @@ fn record(game: Res<Game>, mut log: ResMut<Chronicle>) {
     if game.events.is_empty() || game.reported {
         return;
     }
-    let me = game.player;
     for event in &game.events {
         match event {
             Event::Impact { ship, by, impact } => {
-                let value = weight(me, *ship, *by, impact);
-                if value < GRAVE {
-                    continue;
-                }
-                let ours = *ship == me;
-                log.note(Hit {
-                    time: game.battle.time,
-                    ours,
-                    weight: value,
-                    ended: false,
-                    impact: (**impact).clone(),
-                    ship: Box::new(game.battle.ship(*ship).clone()),
-                });
+                log.hear(
+                    game.player,
+                    game.battle.time,
+                    *by,
+                    impact,
+                    game.battle.ship(*ship),
+                );
             }
-            Event::ShipDestroyed { ship, .. } | Event::Defeated { ship, .. } => {
-                mark_end(&mut log, &game, *ship);
-            }
+            Event::Defeated { ship, fate, .. } => log.close(*ship, *fate, game.battle.time),
             _ => {}
         }
     }
 }
 
-/// The last hit on a ship that just left the fight is what ended it.
-fn mark_end(log: &mut Chronicle, game: &Game, ship: ShipId) {
-    let last = log.hits.iter_mut().rev().find(|hit| hit.ship.id == ship);
-    // A ship may also succumb to its fires, long after the last hit.
-    if let Some(hit) = last.filter(|hit| game.battle.time - hit.time < 25.0) {
-        hit.ended = true;
+impl Chronicle {
+    /// Keeps a hit on `ship`, if it matters to whoever flies `me`.
+    fn hear(&mut self, me: ShipId, time: f64, by: ShipId, impact: &Impact, ship: &Ship) {
+        if self.out.contains(&ship.id) {
+            return;
+        }
+        let end = impact.fatal.map(fate_of);
+        if end.is_some() {
+            self.out.push(ship.id);
+        }
+        let value = weight(me, ship.id, by, impact);
+        if value < GRAVE {
+            return;
+        }
+        self.note(Hit {
+            time,
+            ours: ship.id == me,
+            weight: value,
+            end,
+            impact: impact.clone(),
+            ship: Box::new(ship.clone()),
+        });
+    }
+
+    /// A ship is out and no hit of its own blew it up: finds the one that led to it.
+    fn close(&mut self, ship: ShipId, fate: Fate, now: f64) {
+        /// A ship may succumb to its fires long after the last hit.
+        const LATER: f64 = 25.0;
+        if self.out.contains(&ship) {
+            return;
+        }
+        self.out.push(ship);
+        let part = match fate {
+            Fate::ReactorExploded => Some(ModuleKind::Reactor),
+            Fate::MagazineExploded => Some(ModuleKind::Magazine),
+            Fate::CargoExploded => Some(ModuleKind::Tank),
+            Fate::CrewLost | Fate::Disabled => None,
+            // Nobody's shot did it.
+            Fate::Collision | Fate::Withdrew => return,
+        };
+        let recent = |hit: &&mut Hit| hit.ship.id == ship && now - hit.time < LATER;
+        let touched = |hit: &Hit| {
+            let mut parts = hit.impact.modules.iter();
+            parts.any(|(module, state)| {
+                Some(hit.ship.spec.modules[*module].kind) == part && *state != ModuleState::Working
+            })
+        };
+        let mut hits: Vec<&mut Hit> = self.hits.iter_mut().rev().filter(recent).collect();
+        let guilty = hits.iter().position(|hit| touched(hit)).unwrap_or(0);
+        if let Some(hit) = hits.get_mut(guilty) {
+            hit.end = Some(fate);
+        }
+    }
+}
+
+fn fate_of(loss: Loss) -> Fate {
+    match loss {
+        Loss::Reactor => Fate::ReactorExploded,
+        Loss::Magazine => Fate::MagazineExploded,
+        Loss::Collision => Fate::Collision,
+        Loss::Cargo => Fate::CargoExploded,
     }
 }
 
@@ -226,6 +268,9 @@ pub fn weight(subject: ShipId, ship: ShipId, by: ShipId, impact: &Impact) -> f32
             ModuleState::Critical => 0.7,
             ModuleState::Destroyed => 1.0,
         };
+    }
+    if impact.fatal.is_some() {
+        weight += 10.0;
     }
     weight + impact.crew.len() as f32 * 1.2
 }
@@ -373,7 +418,7 @@ pub fn spawn(
         ));
         for (index, middle) in listed.into_iter().zip(spots(&times, end, WIDTH)) {
             let hit = &log.hits[index];
-            let glyph = if hit.ended {
+            let glyph = if hit.end.is_some() {
                 Glyph::Skull
             } else {
                 weapon_glyph(hit.impact.weapon)
@@ -544,7 +589,11 @@ fn tell(hit: &Hit) -> String {
         }
         names
     };
-    let gone = parts(&|state| state == ModuleState::Destroyed);
+    let mut gone = parts(&|state| state == ModuleState::Destroyed);
+    if let Some(loss) = impact.fatal {
+        // Told by itself, as the last thing the shot did.
+        gone.retain(|name| *name != with_article(loss.part()));
+    }
     let hurt: Vec<String> =
         parts(&|state| matches!(state, ModuleState::Damaged | ModuleState::Critical));
     let people = |health: Health| {
@@ -568,16 +617,28 @@ fn tell(hit: &Hit) -> String {
     if let Some(wounded) = people(Health::Wounded) {
         deeds.push(format!("feriu {wounded}"));
     }
-    let end = if hit.ended {
-        " A nave saiu da batalha logo depois."
-    } else {
-        ""
+    match impact.fatal {
+        Some(Loss::Magazine) => deeds.push("detonou o paiol".into()),
+        Some(Loss::Reactor) => deeds.push("atravessou o núcleo do reator".into()),
+        Some(Loss::Cargo) => deeds.push("incendiou a carga".into()),
+        Some(Loss::Collision) | None => {}
+    }
+    let end = match hit.end {
+        Some(_) if impact.fatal.is_some() => " A nave explodiu.",
+        Some(Fate::ReactorExploded) => " O reator falhou e explodiu depois.",
+        Some(Fate::MagazineExploded) => " O paiol detonou depois.",
+        Some(Fate::CargoExploded) => " A carga explodiu depois.",
+        Some(Fate::CrewLost) => " Não restou ninguém vivo a bordo.",
+        Some(Fate::Disabled) => " A nave ficou à deriva, sem motor nem armas.",
+        Some(Fate::Collision | Fate::Withdrew) | None => "",
     };
     if deeds.is_empty() {
         return format!("{entered} sem quebrar nada.{end}");
     }
     let last = deeds.pop().unwrap_or_default();
     let deeds = match deeds.last() {
+        // One thing alone follows from how it came in.
+        None if !entered.contains(" e ") => return format!("{entered} e {last}.{end}"),
         None => last,
         // "a ponte e o paiol e danificou" would run together.
         Some(before) if before.contains(" e ") => format!("{}, e {last}", deeds.join(", ")),
@@ -608,7 +669,7 @@ mod tests {
             time: f64::from(weight),
             ours,
             weight,
-            ended,
+            end: ended.then_some(Fate::Disabled),
             impact: Impact {
                 weapon: Weapon::Slug,
                 outcome: Outcome::Penetrated,
@@ -620,6 +681,7 @@ mod tests {
                 spall: Vec::new(),
                 modules: Vec::new(),
                 crew: Vec::new(),
+                fatal: None,
             },
             ship: Box::new(ship),
         }
@@ -634,6 +696,55 @@ mod tests {
         assert_eq!(log.decisive(true), Some(1));
         assert_eq!(log.decisive(false), Some(2));
         assert_eq!(Chronicle::default().decisive(true), None);
+    }
+
+    /// Two slugs in the same instant: the first sets off the magazine and the second finds a
+    /// wreck. The report once blamed the second, which had broken nothing.
+    #[test]
+    fn what_strikes_a_wreck_does_not_take_the_blame() {
+        let me = ShipId(0);
+        let mut killer = hit(true, 4.0, false, DVec3::NEG_X);
+        let mut magazines = killer.ship.spec.modules.iter();
+        let magazine = magazines
+            .position(|module| module.kind == ModuleKind::Magazine)
+            .expect("aboard");
+        killer.impact.modules = vec![(magazine, ModuleState::Destroyed)];
+        killer.impact.fatal = Some(Loss::Magazine);
+        let after = hit(true, 4.0, false, DVec3::Z);
+        let mut log = Chronicle::default();
+        for shot in [&killer, &after] {
+            log.hear(me, 18.0, ShipId(1), &shot.impact, &shot.ship);
+        }
+        log.close(me, Fate::MagazineExploded, 18.0);
+        assert_eq!(log.hits.len(), 1);
+        let told = &log.hits[log.decisive(true).expect("the killer")];
+        assert_eq!(
+            tell(told),
+            "O tiro de railgun entrou por boreste e detonou o paiol. A nave explodiu."
+        );
+    }
+
+    #[test]
+    fn a_reactor_that_fails_later_blames_the_hit_that_broke_it() {
+        let me = ShipId(0);
+        let mut breach = hit(true, 4.0, false, DVec3::X);
+        let mut parts = breach.ship.spec.modules.iter();
+        let reactor = parts
+            .position(|module| module.kind == ModuleKind::Reactor)
+            .expect("aboard");
+        breach.impact.modules = vec![(reactor, ModuleState::Destroyed)];
+        let scratch = hit(true, 4.0, false, DVec3::Z);
+        let build = |fate: Fate| {
+            let mut log = Chronicle::default();
+            log.hear(me, 40.0, ShipId(1), &breach.impact, &breach.ship);
+            log.hear(me, 45.0, ShipId(1), &scratch.impact, &scratch.ship);
+            log.close(me, fate, 54.0);
+            log.hits.iter().map(|hit| hit.end).collect::<Vec<_>>()
+        };
+        let exploded = Some(Fate::ReactorExploded);
+        assert_eq!(build(Fate::ReactorExploded), [exploded, None]);
+        assert_eq!(build(Fate::Disabled), [None, Some(Fate::Disabled)]);
+        assert_eq!(build(Fate::Collision), [None, None]);
     }
 
     #[test]
@@ -691,7 +802,7 @@ mod tests {
             log.note(hit(true, 4.0 + index as f32, false, DVec3::X));
         }
         assert_eq!(log.hits.len(), KEPT);
-        assert!(log.hits.iter().any(|hit| hit.ended));
+        assert!(log.hits.iter().any(|hit| hit.end.is_some()));
         assert!(log.listed().is_sorted() && log.listed().len() == LISTED);
     }
 }

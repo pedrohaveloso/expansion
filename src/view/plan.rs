@@ -274,17 +274,19 @@ impl Layout {
 
     /// Upper edge of the hull at a point of the sheet, straight from one stretch to the next.
     fn edge(&self, x: f32) -> f32 {
-        let at = self.hull.iter().position(|stretch| x <= stretch.area.max.x);
-        let at = at.unwrap_or(self.hull.len().saturating_sub(1));
-        let Some(here) = self.hull.get(at) else {
+        let mut hull: Vec<Rect> = self.hull.iter().map(|stretch| stretch.area).collect();
+        hull.sort_by(|a, b| a.min.x.total_cmp(&b.min.x));
+        let at = hull.iter().position(|area| x <= area.max.x);
+        let at = at.unwrap_or(hull.len().saturating_sub(1));
+        let Some(here) = hull.get(at) else {
             return self.sheet.y / 2.0;
         };
-        match at.checked_sub(1).map(|last| self.hull[last].area) {
-            Some(last) if x < here.area.min.x => {
-                let share = (x - last.max.x) / (here.area.min.x - last.max.x).max(1e-3);
-                last.min.y + (here.area.min.y - last.min.y) * share
+        match at.checked_sub(1).map(|last| hull[last]) {
+            Some(last) if x < here.min.x => {
+                let share = (x - last.max.x) / (here.min.x - last.max.x).max(1e-3);
+                last.min.y + (here.min.y - last.min.y) * share
             }
-            _ => here.area.min.y,
+            _ => here.min.y,
         }
     }
 
@@ -305,7 +307,7 @@ impl Layout {
         let (from, to) = self.around(along);
         let share = ((along - from.0) / (to.0 - from.0).max(1e-3)).clamp(-0.2, 1.2);
         let x = from.1 + (to.1 - from.1) * share;
-        let half = self.sheet.y / 2.0 - self.top(x);
+        let half = self.sheet.y / 2.0 - self.edge(x);
         let aside = (point.dot(up) as f32 / self.beam).clamp(-1.0, 1.0);
         Vec2::new(x, self.sheet.y / 2.0 - aside * half)
     }
@@ -320,24 +322,13 @@ impl Layout {
         if point.x < left + self.chip * 0.5 || point.x > right - self.chip * 0.5 {
             return point;
         }
-        let edge = self.top(point.x);
+        let edge = self.edge(point.x);
         let y = if point.y < self.sheet.y / 2.0 {
             edge
         } else {
             self.sheet.y - edge
         };
         Vec2::new(point.x, y)
-    }
-
-    /// Upper edge of the hull, whichever way the ship is drawn.
-    fn top(&self, x: f32) -> f32 {
-        if !self.flipped {
-            return self.edge(x);
-        }
-        self.hull
-            .iter()
-            .find(|stretch| (stretch.area.min.x..=stretch.area.max.x).contains(&x))
-            .map_or(self.sheet.y * 0.3, |stretch| stretch.area.min.y)
     }
 
     /// Metres and pixels of the two bulkheads around a point along the ship.
@@ -960,6 +951,24 @@ mod tests {
         }
     }
 
+    #[test]
+    fn turning_a_ship_around_changes_nothing_else() {
+        for class in [ShipClass::Gibraltar, ShipClass::Tasman, ShipClass::Atla] {
+            let sheet = Vec2::new(242.0, 120.0);
+            let plain = Layout::of(spec(class), sheet, 13.0);
+            let turned = Layout::of(spec(class), sheet, 13.0).flip();
+            for step in 0..=24 {
+                let x = sheet.x * step as f32 / 24.0;
+                let gap = (plain.edge(x) - turned.edge(sheet.x - x)).abs();
+                // On a bulkhead either side of it is right.
+                let near = |stretch: &Stretch| {
+                    (stretch.area.min.x - x).abs() < 0.1 || (stretch.area.max.x - x).abs() < 0.1
+                };
+                assert!(gap < 0.1 || plain.hull.iter().any(near), "{class:?} at {x}");
+            }
+        }
+    }
+
     fn impact(entry: DVec3, dir: DVec3, modules: Vec<(usize, ModuleState)>) -> Impact {
         Impact {
             weapon: Weapon::Slug,
@@ -971,6 +980,7 @@ mod tests {
             path_end: entry + dir * 5.0,
             spall: Vec::new(),
             modules,
+            fatal: None,
             crew: Vec::new(),
         }
     }

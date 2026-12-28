@@ -72,6 +72,16 @@ pub enum Outcome {
     ThroughAndThrough,
 }
 
+impl Outcome {
+    /// Whether the shot got past the armour.
+    pub fn pierced(self) -> bool {
+        match self {
+            Self::Penetrated | Self::ThroughAndThrough => true,
+            Self::Ricochet | Self::Stopped => false,
+        }
+    }
+}
+
 /// Everything the hit camera needs to replay a hit.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Impact {
@@ -92,6 +102,8 @@ pub struct Impact {
     pub modules: Vec<(usize, ModuleState)>,
     /// Crew touched and the condition they were left in.
     pub crew: Vec<(usize, Health)>,
+    /// What this hit set off, when it is the one that blew the ship up.
+    pub fatal: Option<Loss>,
 }
 
 enum Boundary {
@@ -105,6 +117,18 @@ const SPALL_RANGE: f64 = 9.0;
 
 /// Runs a projectile through a ship. `None` when it misses every solid part.
 pub fn strike(
+    ship: &mut Ship,
+    shot: &Penetrator,
+    rng: &mut Rng,
+    events: &mut Vec<Event>,
+) -> Option<Impact> {
+    let whole = !ship.destroyed;
+    let mut impact = run_through(ship, shot, rng, events)?;
+    impact.fatal = ship.lost_to.filter(|_| whole && ship.destroyed);
+    Some(impact)
+}
+
+fn run_through(
     ship: &mut Ship,
     shot: &Penetrator,
     rng: &mut Rng,
@@ -155,6 +179,7 @@ pub fn strike(
         spall: Vec::new(),
         modules: Vec::new(),
         crew: Vec::new(),
+        fatal: None,
     };
 
     let mut penetration = shot.penetration;
@@ -309,6 +334,7 @@ fn pierce(
     match ship.spec.modules[index].kind {
         ModuleKind::Reactor if ship.core == Core::Online => {
             if offset < CORE {
+                ship.modules[index].integrity = 0.0;
                 ship.blow_up(Loss::Reactor, events);
             } else if offset < VESSEL {
                 ship.modules[index].integrity = 0.0;
@@ -319,6 +345,7 @@ fn pierce(
         ModuleKind::Magazine => {
             let loaded = ship.racks();
             if rng.chance(1.0 - (-length * WARHEADS_PER_METRE * loaded).exp()) {
+                ship.modules[index].integrity = 0.0;
                 ship.blow_up(Loss::Magazine, events);
             }
         }
@@ -327,6 +354,7 @@ fn pierce(
             if is_volatile(ship.spec.class)
                 && rng.chance(1.0 - (-length * WARHEADS_PER_METRE).exp()) =>
         {
+            ship.modules[index].integrity = 0.0;
             ship.blow_up(Loss::Cargo, events);
         }
         _ => {}
@@ -559,6 +587,32 @@ mod tests {
             "{half} half loaded, {full} full"
         );
         assert_eq!(empty, 0);
+    }
+
+    #[test]
+    fn the_shot_that_sets_off_the_magazine_says_so() {
+        let shot = slug(DVec3::new(100.0, -2.4, -16.5), DVec3::NEG_X);
+        let mut told = 0;
+        for seed in 0..40 {
+            let mut ship = ship();
+            let mut rng = Rng::new(seed);
+            let first = strike(&mut ship, &shot, &mut rng, &mut Vec::new()).expect("hit");
+            assert_eq!(first.fatal.is_some(), ship.destroyed);
+            if !ship.destroyed {
+                continue;
+            }
+            told += 1;
+            assert_eq!(first.fatal, Some(Loss::Magazine));
+            let broken = |(module, state): &(usize, ModuleState)| {
+                ship.spec.modules[*module].kind == ModuleKind::Magazine
+                    && *state == ModuleState::Destroyed
+            };
+            assert!(first.modules.iter().any(broken), "the plan shows it whole");
+            // The next one finds a wreck.
+            let next = strike(&mut ship, &shot, &mut rng, &mut Vec::new()).expect("hit");
+            assert_eq!(next.fatal, None);
+        }
+        assert!(told > 10, "{told} of 40");
     }
 
     #[test]

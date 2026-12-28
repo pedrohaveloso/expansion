@@ -184,6 +184,7 @@ impl Impact {
     pub fn absorb(&mut self, other: Self) {
         self.spall
             .push((other.entry - other.dir * 6.0, other.path_end));
+        self.fatal = self.fatal.or(other.fatal);
         for entry in other.modules {
             self.modules.retain(|(module, _)| *module != entry.0);
             self.modules.push(entry);

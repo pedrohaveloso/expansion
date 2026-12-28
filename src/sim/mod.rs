@@ -17,8 +17,8 @@ pub mod replica;
 pub mod scenario;
 pub mod sense;
 mod share;
-pub mod signature;
 pub mod ship;
+pub mod signature;
 pub mod spec;
 pub mod special;
 pub mod stores;
@@ -711,7 +711,7 @@ impl Battle {
                 &mut self.rng,
                 &mut self.events,
             ) {
-                self.ships[index].last_hit = Some((round.owner, round.weapon));
+                self.blame(index, round.owner, round.weapon, &impact);
                 if round.weapon == Weapon::Slug
                     && let Some(tally) = self.tallies.get_mut(leader.0)
                 {
@@ -730,6 +730,14 @@ impl Battle {
             }
         }
         false
+    }
+
+    /// Keeps who hurt a ship last. What strikes a wreck changes nothing about how it was lost.
+    fn blame(&mut self, target: usize, by: ShipId, weapon: Weapon, impact: &Impact) {
+        let ship = &mut self.ships[target];
+        if !ship.destroyed || impact.fatal.is_some() {
+            ship.last_hit = Some((by, weapon));
+        }
     }
 
     /// Warhead going off at `pos` against one ship: a jet plus a cloud of fragments.
@@ -809,7 +817,7 @@ impl Battle {
             }
         }
         if let Some(impact) = result {
-            self.ships[target].last_hit = Some((by, weapon));
+            self.blame(target, by, weapon, &impact);
             let leader = self.leader(by);
             if weapon == Weapon::Torpedo
                 && let Some(tally) = self.tallies.get_mut(leader.0)

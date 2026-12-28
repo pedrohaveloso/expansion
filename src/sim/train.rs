@@ -167,7 +167,7 @@ impl Battle {
         }
         let Some(impact) = total else { return };
         self.ships[index].heat += 0.4 * strength;
-        self.ships[index].last_hit = Some((torpedo.owner, Weapon::Torpedo));
+        self.blame(index, torpedo.owner, Weapon::Torpedo, &impact);
         let leader = self.leader(torpedo.owner);
         self.tallies[leader.0].torpedoes_hit += 1;
         self.events.push(Event::Impact {

@@ -252,7 +252,7 @@ impl Battle {
             &mut self.events,
         );
         if let Some(impact) = hit {
-            self.ships[prey].last_hit = Some((ShipId(by), Weapon::Laser));
+            self.blame(prey, ShipId(by), Weapon::Laser, &impact);
             self.events.push(Event::Impact {
                 ship: ShipId(prey),
                 by: ShipId(by),
