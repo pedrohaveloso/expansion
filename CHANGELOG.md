@@ -4,6 +4,7 @@ O que muda para quem joga, da versão mais nova para a mais antiga.
 
 ## Não publicado
 
+- As bocas dos lançadores de mísseis não piscam mais.
 - Na campanha, os dados de uma nave muito avariada não saem mais do quadro dela.
 
 ## 0.5.0 (2026-12-28)

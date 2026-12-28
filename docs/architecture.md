@@ -97,6 +97,7 @@ src/
     hulls/train.rs  guerra eletrônica, apoio, civis e a estação
     hulls/trim.rs   placas, radiadores e baia que a oficina prende em qualquer casco
     hulls/mooring.rs  suportes que prendem peças soltas ao casco
+    hulls/flush.rs  separa faces no mesmo plano, que piscariam
     hulls/earth.rs, venus.rs, saturn.rs  um modelo por classe
     hulls/signature.rs  modelos das armas que só uma nave tem
     hulls/yards.rs  cascos próprios das primeiras classes

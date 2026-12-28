@@ -4,6 +4,7 @@
 pub mod arsenal;
 mod decks;
 mod earth;
+mod flush;
 mod kit;
 mod mooring;
 mod saturn;
@@ -218,6 +219,9 @@ const LAMP_GREEN: Paint = [0.4, 7.0, 1.6];
 
 pub fn model(coat: Coat) -> ShipModel {
     let mut model = assemble_with(coat, true);
+    if !flush::separate(&mut model.sections) {
+        warn!("{:?} may flicker", coat.class);
+    }
     for section in &mut model.sections {
         model.surface.bake_occlusion(&mut section.hull);
         model.surface.bake_occlusion(&mut section.machinery);
@@ -730,22 +734,26 @@ fn nav_lamp(s: &mut Section, position: Vec3, lamp: Paint) {
 }
 
 /// Torpedo door: dark ring with a recessed hatch, facing local +Z.
+/// Everything seen from outside stands proud of the seat, which is often flush with a plate:
+/// two faces in one plane flicker.
 fn tube_mouth(s: &mut Section, radius: f32, paint: &Colors) {
+    const RIM: f32 = 0.34;
+    const FLOOR: f32 = 0.05;
     s.machinery.lathe(
         &[
             (-0.4, radius * 1.5),
-            (0.12, radius * 1.5),
-            (0.22, radius * 1.35),
-            (0.22, radius),
+            (RIM - 0.1, radius * 1.5),
+            (RIM, radius * 1.35),
+            (RIM, radius),
         ],
         28,
         |_| paint.metal,
     );
     s.machinery
-        .lathe(&[(0.22, radius), (-0.3, radius), (-0.3, 0.0)], 28, |_| {
+        .lathe(&[(RIM, radius), (FLOOR, radius), (FLOOR, 0.0)], 28, |_| {
             [0.035; 3]
         });
-    s.hull.at(Transform::from_xyz(0.0, 0.0, -0.28), |b| {
+    s.hull.at(Transform::from_xyz(0.0, 0.0, FLOOR + 0.02), |b| {
         b.lathe(
             &[(0.0, radius * 0.8), (0.08, radius * 0.7), (0.08, 0.0)],
             20,
@@ -879,7 +887,7 @@ fn fittings(ship: &ShipSpec, paint: &Colors, sections: &mut [Section; 3]) {
             tube_mouth(s, radius, paint);
             // Casing back into the hull, for mouths that hang below it.
             s.machinery.pipe(
-                Vec3::ZERO,
+                Vec3::NEG_Z * 0.2,
                 Vec3::NEG_Z * radius * 7.0,
                 radius * 1.3,
                 16,
