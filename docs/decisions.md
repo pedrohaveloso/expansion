@@ -531,3 +531,23 @@ A leitura direta pelo Vulkan exigiria `unsafe`, que o projeto proíbe. A `nvml-w
 ## 2026-12-28: uma falha da placa não perde a batalha
 
 Continuar desenhando depois do erro faria a tela piscar, e recriar a parte gráfica sem fechar exigiria reenviar modelos e texturas que não ficam na memória principal. Fechar, reabrir e refazer a batalha pela fita usa o que o replay já tinha e volta ao mesmo passo. A fita vai para o disco aos poucos, porque em um ensaio o processo morreu antes de o jogo ser avisado da falha. Em uma batalha longa, a volta leva algum tempo, e a tela mostra o andamento.
+
+## 2026-12-29: a tripulação é contada, e não simulada pessoa por pessoa
+
+Um encouraçado de 216 m tinha 24 pessoas, e uma nave de guerra desse tamanho levaria centenas. Simular cada uma custaria demais e daria à morte de uma pessoa um peso que ela não teria em uma nave dessas. As pessoas passaram a ser contadas por setor e compartimento, e as baixas são sorteadas em grupo. Só os oficiais têm nome.
+
+Com centenas a bordo, matar todos deixou de ser um jeito possível de vencer. Por isso uma nave sai de combate quando não tem mais a tripulação mínima, de 25% em uma nave pequena a 15% em uma grande.
+
+A campanha mudou de formato. Converter as antigas exigiria inventar de onde vieram as pessoas novas, então elas são recusadas, como nas outras vezes em que o formato mudou.
+
+## 2026-12-29: naves de até 500 m
+
+As árvores paravam em 218 m. Os postos IX e X vão de 280 a 500 m, com casco, interior e armas próprios. Operações, sobrevivência e campanha continuam com as naves até o posto VIII, para as gigantes não mudarem a dificuldade desses modos.
+
+A primeira versão explodia com um tiro. A chance de um paiol detonar dependia só do caminho percorrido dentro dele, e um paiol de 30 m parecia cheio de ponta a ponta. Nas gigantes a conta usa a densidade dos mísseis e a parte da carga em cada paiol. As naves menores continuam com a regra antiga.
+
+Os detalhes dos cascos eram sorteados pela posição da classe na lista, e acrescentar naves mudaria todas as outras. Cada classe tem agora um número fixo.
+
+## 2026-12-29: ficar sem propelente não encerra a batalha
+
+Um tanque furado esvaziava a nave inteira em cerca de dois minutos, e nada na tela explicava por que ela tinha parado. Cada tanque passou a guardar a sua parte. Quem seca mesmo assim junta uma reserva pequena e lenta: o bastante para fugir ou se reposicionar, e pouco para lutar como antes. Recolher gelo ou destroços ficou de fora, porque uma nave parada não chega até eles.

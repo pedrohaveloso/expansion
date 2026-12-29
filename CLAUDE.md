@@ -1,6 +1,6 @@
 # Expansion
 
-Jogo de batalha entre naves com física newtoniana e dano por módulo e tripulante. Rust, Bevy 0.20, Vulkan. O código fica em `pedrohaveloso/expansion` e o jogo compilado em `pedrohaveloso/expansion-releases`, os dois públicos.
+Jogo de batalha entre naves com física newtoniana e dano por módulo e tripulação. Rust, Bevy 0.20, Vulkan. O código fica em `pedrohaveloso/expansion` e o jogo compilado em `pedrohaveloso/expansion-releases`, os dois públicos.
 
 ## Regra de manutenção
 

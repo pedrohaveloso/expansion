@@ -25,7 +25,9 @@ src/
     fit.rs       peças da oficina: o que cada classe pode trocar e a nave que resulta
     stores.rs    paióis e o que cada classe pode levar
     yards/       desenho de cada classe: módulos, blindagem, armas, um arquivo por nação
-    ship.rs      voo, energia, calor, tripulação
+    ship.rs      voo, energia, calor
+    fuel.rs      tanques, vazamentos e a reserva de quem secou
+    crew.rs      pessoas por setor, oficiais, equipes de conserto e baixas
     repair.rs    engenheiros: quem vai aonde, incêndios e consertos
     passages.rs  caminhos dentro do casco e passarelas entre as partes
     packing.rs   números curtos para a rede
@@ -132,9 +134,13 @@ A simulação não conhece a tela. O mesmo `Battle` roda em testes sem janela.
 
 Uma batalha é a mesma sempre que a receita (`Plan`) e o que veio de fora são os mesmos. `Tape`, em `view/game.rs`, guarda os comandos da nossa nave, passo a passo, e as ordens à esquadra. "Rever" monta a batalha de novo e toca a fita, com a câmera de quem assiste. Lições e partidas com amigos ficam de fora: as primeiras mudam a batalha por conta própria, e nas outras os comandos dos convidados não estão na fita. A fita não é salva.
 
+Cada trecho da fita diz se quem pilotava era a pessoa ou o piloto automático. Os comandos de uma pessoa já estão na nave quando os outros capitães decidem, e os do piloto automático chegam junto com os deles (`Battle::script`). Trocar a ordem muda o que os aliados veem e separa o replay da batalha.
+
 Um campo novo em `Controls` já entra na fita. Qualquer outra mudança feita na batalha pela tela precisa entrar também, ou o replay toma outro rumo; `a_tape_gives_the_same_battle_again` confere isso.
 
 ## Batalhas grandes
+
+As pessoas não são simuladas uma a uma. `Squad` guarda quantas há em cada setor de um compartimento, e as baixas são sorteadas de uma vez (`Rng::binomial`). O custo depende do número de compartimentos, então 2.250 pessoas custam quase o mesmo que 20.
 
 Com 64 naves há até 15 mil projéteis no ar. Medido em uma GTX 1050 com um Ryzen 7 1800X, o jogo fica em 60 quadros por segundo, com cerca de 14 ms de trabalho na linha principal no pior momento, 1,2 GB de memória e de 560 a 680 MB na placa. A folga maior é da placa: o que costuma atrasar é o processador. `--meter` escreve essas medidas no log a cada segundo, e `cargo test --lib fleet_report -- --ignored --nocapture` mostra quanto custa um passo da simulação.
 
@@ -149,7 +155,9 @@ Com 64 naves há até 15 mil projéteis no ar. Medido em uma GTX 1050 com um Ryz
 - As cópias menores das texturas guardam a aspereza do relevo que elas perderam (`steadied`, em `textures.rs`), para as chapas distantes não cintilarem.
 - Um furo é um pedaço de malha plana sobre o casco. O shader segue o olhar para dentro e desenha a borda rasgada e as cavernas atrás dela, então não há geometria a mais. Cada nave guarda os 40 mais recentes.
 - As malhas vão comprimidas para a placa: 28 bytes por vértice, contra 64. As posições ficam de fora, porque com elas comprimidas os cascos somem da tela.
-- Os pedaços de uma nave destruída só vão para a placa quando a primeira daquela classe explode. Três classes são cortadas por vez.
+- O casco detalhado de uma classe só fica na placa enquanto alguém está perto de uma nave dela, ou ela é o alvo ou a nave seguida (`CloseUps`, em `view/ships.rs`). Ele sai 12 s depois da última vez, e o modelo intermediário aparece até ele voltar, dois ou três quadros depois.
+- Os pedaços de uma nave destruída só vão para a placa quando a primeira daquela classe explode, e saem 75 s depois, quando o destroço some. Se ainda há naves da classe, eles são cortados de novo na memória principal. Três classes são cortadas por vez.
+- Medido em 2026-12-29, com 32 naves dos postos IX e X: o pico do jogo na placa caiu de 925 para cerca de 800 MB, e o uso depois de quatro minutos, de 880 para cerca de 670 MB. Reduzir os blocos de malha (`max_slab_size`) não economizou nada, e blocos de 8 MB derrubaram o jogo.
 
 Depois de mexer no desenho, abra as capturas e confira se as naves aparecem: um quadro sem elas também roda mais rápido.
 
@@ -225,13 +233,14 @@ Cinco conjuntos ficam prontos em `assets/` porque demorariam para ser feitos na 
 
 ## Nova classe de nave
 
-1. Acrescente a classe a uma linha de `fleet!`, em `spec.rs`. Nação, linha e posto vêm da posição. Cada linha tem oito; porta-naves e naves de guerra eletrônica e apoio têm listas à parte.
+1. Acrescente a classe a uma linha de `fleet!`, em `spec.rs`. Nação, linha e posto vêm da posição. Cada linha tem dez; porta-naves e naves de guerra eletrônica e apoio têm listas à parte.
 2. Desenhe o interior em `sim/yards/`, com `Layout`. `launch` calcula tripulação, motor e tamanho; `guns`, `missiles` e `engines` ajustam o resto. Ligue a função em `drawing`.
 3. Modele o casco em `view/hulls/`, com `Kit`, e ligue a função em `assemble`. Comece pelo que a nave faz: cada uma tem uma silhueta própria.
 4. Dê a ela um lugar no tabuleiro, em `lineage.rs`, e uma lista de munição, em `options`, de `stores.rs`.
 5. Refaça os suportes com `pack_moorings`, compile de novo e refaça os cartões com `pack_portraits`.
 6. Rode os testes. Eles conferem se cada arma atira sem atravessar o próprio casco, se nada flutua e se o modelo coincide com o volume atingível.
-7. Olhe a nave: `GALLERY=earth:3 cargo test --lib gallery -- --ignored` desenha a linha inteira em `target/gallery`, sem abrir o jogo. A linha 5 mostra os porta-naves e os caças, e a 6, as naves de guerra eletrônica, de apoio, as civis e as estações.
+7. Olhe a nave: `GALLERY=earth:3 cargo test --lib gallery -- --ignored` desenha a linha inteira em `target/gallery`, sem abrir o jogo. A linha 7 mostra as naves dos postos IX e X, a 5, os porta-naves e os caças, e a 6, as naves de guerra eletrônica, de apoio, as civis e as estações.
+   Naves de mais de 220 m ficam em `sim/yards/giants/` e `view/hulls/giants/`. O desenho dos detalhes é sorteado por `ShipClass::serial`: uma classe nova recebe o número seguinte, e as antigas não mudam.
 8. Rode o relatório de balanceamento e aumente `PROTOCOL`.
 
 ## Nova arma
@@ -248,7 +257,7 @@ A imagem dos menus e da barra de armas sai do mesmo modelo.
 
 `loading.rs` cobre a tela enquanto faltam modelos e enquanto a placa de vídeo prepara materiais (`Unready`). Na batalha, ele segura o relógio por `hold.loading`, e o convidado de uma partida pela rede só avisa que está pronto depois disso.
 
-Os modelos das naves são feitos sob demanda em metade dos núcleos (`Slipway`), porque são 131. Na árvore, parar o cursor sobre uma nave já começa o modelo dela, e uma imagem fica no lugar até ele chegar. Uma batalha que precise de um modelo ainda inexistente espera por ele. Os últimos 14 ficam na memória principal, e só as classes da batalha, ou a nave do menu, ocupam a placa de vídeo. `cargo test --lib startup_report -- --ignored --nocapture` mostra quanto custa cada etapa.
+Os modelos das naves são feitos sob demanda em metade dos núcleos (`Slipway`), porque são 179. Na árvore, parar o cursor sobre uma nave já começa o modelo dela, e uma imagem fica no lugar até ele chegar. Uma batalha que precise de um modelo ainda inexistente espera por ele. Os últimos 14 ficam na memória principal, e só as classes da batalha, ou a nave do menu, ocupam a placa de vídeo. `cargo test --lib startup_report -- --ignored --nocapture` mostra quanto custa cada etapa.
 
 ## Modelos guardados
 

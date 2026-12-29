@@ -42,6 +42,8 @@ O anfitrião decide a batalha, mas nenhum dos lados confia no outro.
 | Uma campanha recebida passa pela mesma conferência de uma salva | `Campaign::is_usable` | `campaigns_from_nowhere_are_refused`, `impossible_campaigns_are_refused` |
 | Posição que não é um número não tem como ser escrita | `Steps`, em `sim/packing.rs` | `amounts_survive_the_trip`, `ships_reported_nowhere_stay_where_they_are` |
 | Mísseis só citam naves presentes | `Torpedo::is_sound` | `torpedoes_of_missing_ships_are_ignored` |
+| A tripulação de um boletim só vale se somar as pessoas que a classe leva | `Condition::write`, em `sim/replica.rs` | `a_crew_that_does_not_add_up_is_ignored` |
+| Uma campanha só é aceita com a lotação exata de cada nave | `ShipRecord::is_crew_sound`, em `campaign.rs` | `a_save_with_more_people_than_the_ship_holds_is_refused` |
 | Uma isca ativa só se passa por uma nave presente | `Battle::correct`, em `sim/replica.rs` | `drones_that_pass_for_missing_ships_are_ignored` |
 | Um boletim só muda naves e mísseis que existem, e precisa de um ponto de referência válido | `Battle::correct`, em `sim/replica.rs` | `a_report_about_what_is_not_there_changes_nothing`, `a_report_from_nowhere_changes_nothing` |
 | Ordem para um caça que não existe é ignorada | `Console::controls` | `orders_to_craft_that_do_not_exist_are_dropped` |

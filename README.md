@@ -28,11 +28,11 @@ Precisa de uma placa de vídeo com Vulkan. A referência de desempenho é uma GT
 
 ## Naves
 
-São 132 naves, 44 por nação, cada uma com modelo próprio. Cada nação tem um tabuleiro dividido em eras, em que as naves descendem umas das outras. Elas se dividem em escolta, mísseis, linha, artilharia e assalto, e as últimas eras trazem os porta-naves. Cada nação tem ainda uma nave de guerra eletrônica, que cega os sensores inimigos, e uma de apoio, que conserta e reabastece a esquadra.
+São 165 naves, 55 por nação, cada uma com modelo próprio. Cada nação tem um tabuleiro dividido em eras, em que as naves descendem umas das outras. Elas se dividem em escolta, mísseis, linha, artilharia e assalto, e as últimas eras trazem os porta-naves. Cada nação tem ainda uma nave de guerra eletrônica, que cega os sensores inimigos, e uma de apoio, que conserta e reabastece a esquadra.
 
 ![Árvore de tecnologia do Diretório de Vênus](docs/images/tree.jpg)
 
-A menor nave tem 28 m e a maior, 218 m. Clicar em uma a abre em 3D, com a ficha ao lado. Cada nação tem seus próprios mísseis, railguns, canhões, lasers, obuseiros, foguetes, minas e canhões de bobinas, e nenhum é igual ao de outra. Vinte e quatro naves dos postos altos têm ainda uma arma que só elas levam.
+A menor nave tem 28 m e a maior, 500 m, com 2.250 pessoas a bordo. Clicar em uma a abre em 3D, com a ficha ao lado. Cada nação tem seus próprios mísseis, railguns, canhões, lasers, obuseiros, foguetes, minas e canhões de bobinas, e nenhum é igual ao de outra. Vinte e quatro naves dos postos altos têm ainda uma arma que só elas levam.
 
 Na **Oficina** você troca railgun, canhões, casco, radiadores e o que vai na baia de serviço. As peças vêm com a nave, mudam a aparência e os números dela, e o botão **Testar** abre um campo de tiro. Em **Paiol** ficam os mísseis e projéteis que ela leva e, nos porta-naves, o tipo de caça de cada esquadrilha.
 

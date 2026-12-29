@@ -109,7 +109,7 @@ As telas são desenhadas para as medidas `MENU` e `BATTLE`, em `src/view/setting
 
 Uma chapa só atravessa o pé da tela (`src/view/console.rs`), com um vão no meio para a nave de quem joga. O topo e os lados ficam livres. A chapa deixa passar um quarto do que está atrás (`GLASS`, em `ui.rs`); as faixas, a borda, o radar, as plantas e a luneta continuam opacos. A nave fica logo abaixo da mira e acima do painel (`RISE`, em `camera.rs`).
 
-- **À esquerda, nós:** radar, planta da nossa nave, tripulação, calor e propelente.
+- **À esquerda, nós:** radar, planta da nossa nave, tripulação, calor e propelente. A barra da tripulação tem uma marca no mínimo que ainda opera a nave.
 - **No centro:** velocidade, potência, armas e chaves (iscas, radiadores, ar, energia e baia).
 - **À direita, o alvo:** nome, planta virada para nós, luneta e a régua de alcance do míssil.
 - **No alto:** o objetivo e, abaixo dele, um só aviso de cada vez.

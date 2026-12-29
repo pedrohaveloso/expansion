@@ -4,7 +4,7 @@ Os números vivem no código. Esta página explica as regras e aponta onde cada 
 
 ## Árvores de tecnologia
 
-Cada nação tem 44 classes: cinco linhas de oito postos, dois porta-naves, nos postos VII e VIII, uma nave de guerra eletrônica, no V, e uma de apoio, no IV. A lista está em `fleet!`, em `src/sim/spec.rs`, e os desenhos em `src/sim/yards/`.
+Cada nação tem 55 classes: cinco linhas de dez postos, três porta-naves, nos postos VII, VIII e X, uma nave de guerra eletrônica, no V, e uma de apoio, no IV. A lista está em `fleet!`, em `src/sim/spec.rs`, e os desenhos em `src/sim/yards/`.
 
 | Linha | O que faz bem | O que falta |
 | --- | --- | --- |
@@ -21,11 +21,11 @@ As nações resolvem os mesmos papéis de jeitos diferentes. A Coalizão põe ch
 
 As classes da Coalizão levam nomes de estreitos, mares e oceanos; as do Diretório, de deusas do relevo de Vênus; as da Frente, de luas de Saturno. O prefixo do nome diz de quem é a nave: NCT, NDV, NFS, NM para cargueiros e NP para naves de passageiros.
 
-Operações e campanha usam `ShipClass::core` nos papéis fixos. O porte (`tier`) vem do posto: I e II são leves, III a VI pesadas, VII e VIII capitais.
+Operações e campanha usam `ShipClass::core` nos papéis fixos. O porte (`tier`) vem do posto: I e II são leves, III a VI pesadas, VII a X capitais. Os postos IX e X são as naves gigantes, de 280 a 500 m. Só entram em batalha por escolha de quem joga, na carreira, que reúne naves do mesmo posto, e na batalha livre. Operações, sobrevivência e campanha param em `COMMON_RANKS`, o posto VIII.
 
 ### Tabuleiro
 
-`src/lineage.rs` diz onde cada nave fica no tabuleiro da nação dela: coluna, linha, ano de entrada em serviço, história e de quais naves ela descende. Cada nação divide as dez linhas em cinco eras próprias. A forma de cada tabuleiro segue o jeito da nação: a Coalizão constrói por programas, o Diretório, por doutrinas, e a Frente aproveita o que já existia.
+`src/lineage.rs` diz onde cada nave fica no tabuleiro da nação dela: coluna, linha, ano de entrada em serviço, história e de quais naves ela descende. Cada nação divide as doze linhas em seis eras próprias. A forma de cada tabuleiro segue o jeito da nação: a Coalizão constrói por programas, o Diretório, por doutrinas, e a Frente aproveita o que já existia.
 
 ### Pesquisa
 
@@ -33,7 +33,7 @@ As regras ficam em `src/career.rs`.
 
 - Cada capitão começa com a primeira nave da Linha de cada nação.
 - Uma nave abre depois que você tem qualquer uma das que levam a ela (`parents`, em `lineage.rs`). As que não descendem de nenhuma já começam abertas para pesquisa.
-- Um posto custa 80, 200, 420, 750, 1.200, 1.800, 2.600 e 3.600 pontos, do I ao VIII. Os pontos são da nação da nave usada.
+- Um posto custa 80, 200, 420, 750, 1.200, 1.800, 2.600, 3.600, 5.000 e 7.000 pontos, do I ao X. Os pontos são da nação da nave usada.
 - Uma batalha rende por tempo, acertos, mísseis abatidos, ondas e abates. Vencer multiplica por 1,5, e postos altos rendem mais.
 - Carreira, operações, sobrevivência e campanha rendem pesquisa e só aceitam naves já abertas. A batalha livre aceita qualquer uma e não rende nada. Para quem joga na sala de outra pessoa, uma batalha rende no máximo 10.000 pontos.
 - Na carreira, os dois lados têm o mesmo número de naves, com no máximo um posto de diferença da sua. Metade das batalhas é até o último lado de pé; as outras pedem para escoltar dois cargueiros por 170 s, impedir a fuga de um cargueiro inimigo ou resistir a reforços por 210 s (`assign`). Às vezes os dois lados trazem uma nave de apoio ou de guerra eletrônica.
@@ -76,7 +76,7 @@ Não há pontos de vida do casco. Cada projétil é um raio (`src/sim/damage.rs`
 1. A blindagem gasta penetração conforme a espessura e o ângulo. Tiro rasante de baixa penetração ricocheteia.
 2. Dentro do casco, cada módulo no caminho recebe dano e freia o projétil.
 3. Estilhaços saem em cone atrás da blindagem e dos módulos atingidos.
-4. Tripulantes na trajetória principal morrem. Estilhaços ferem ou matam.
+4. O tiro atinge a parte das pessoas do compartimento que cabe no volume que ele varre. Na trajetória principal elas morrem; estilhaços ferem ou matam.
 5. Se sobrar penetração, o projétil sai pelo outro lado.
 
 ### Furos
@@ -92,6 +92,8 @@ Não há limite de dano por tiro nem sorteio de morte súbita sem motivo. O que 
 - pela borda do reator: dano comum;
 - por um paiol carregado: a chance de detonar cresce com o caminho percorrido dentro dele e com a carga. Um paiol vazio não explode.
 
+Nas naves com mais de 250 m há espaço para separar o que explode. A chance de um paiol levar a nave junto (`ShipSpec::exposure`) cai com a distância entre os mísseis e com a parte da carga que está naquele paiol. O núcleo do reator para de crescer em reatores de 20 m, e um compartimento maior que isso precisa de mais dano para ser destruído (`ShipSpec::toughness`).
+
 Projéteis de canhão e estilhaços não têm energia para isso; eles só danificam módulos aos poucos. Atirar de frente, através do escudo de proa, ou de lado, direto no reator, dá resultados bem diferentes.
 
 Estados de um módulo: operante, danificado (65% do rendimento), crítico (30%) e destruído. Os externos (canhões, radiadores, sensores, propulsores, motor) não têm conserto depois de destruídos. Os internos voltam até um estado precário se houver engenheiros vivos.
@@ -103,8 +105,8 @@ Estados de um módulo: operante, danificado (65% do rendimento), crítico (30%) 
 | Suporte de vida | a cabine não mantém pressão, e a tripulação demora quatro vezes mais para se recuperar do esforço |
 | Railguns, canhões, tubos e armas especiais | cada peça destruída para de atirar; as outras continuam |
 | Paiol | perde os mísseis guardados; quanto mais cheio, maior a chance de explodir a nave |
-| Tanque | vaza Δv |
-| Ponte | sem leme até outro tripulante assumir |
+| Tanque | vaza o propelente que havia nele; os outros tanques guardam a parte deles |
+| Ponte | sem leme até outra equipe assumir |
 | Sensores | canhões e railgun perdem precisão |
 | Radiadores | o calor acumula |
 | Controle de avarias | reparos e combate a incêndio mais lentos |
@@ -116,15 +118,17 @@ A nave mostra o que perdeu (`src/view/ruins.rs`). Canhões, armas especiais e ra
 
 Partes do casco que não se tocam são ligadas por passarelas (`src/sim/passages.rs`). Quem vai de uma peça a outra passa por dentro dos compartimentos e das passarelas.
 
-Uma nave sai de combate quando explode, quando fica sem tripulação ou quando perde motor, railguns e mísseis.
+Uma nave sai de combate quando explode, quando tem menos gente que a tripulação mínima ou quando perde motor, railguns e mísseis.
 
 ## Início da batalha
 
 As railguns e os mísseis de todos ficam travados por 12 s, e reforços chegam com 6 s de trava. Os canhões de defesa funcionam desde o começo. A tripulação inimiga ainda erra mais nos primeiros 40 s, enquanto acerta a solução de tiro.
 
+Medidas de 2026-12-29 com as naves dos postos IX e X, só entre si: um duelo dura em média 86 s, e a maioria vence entre 30% e 70%. Devana (14%) e Thiazzi (21%) ficam abaixo, como outras naves de canhão fixo, que o computador aproveita mal.
+
 ## Destruição
 
-Quando a nave explode, o casco é cortado em 9 a 26 pedaços irregulares, com conveses, vigas e máquinas à mostra. Os pedaços partem do módulo que falhou: uma explosão de reator espalha a popa, e um paiol na proa arranca a frente. Isso é só visual e não muda a simulação.
+Quando a nave explode, o casco é cortado em 9 a 26 pedaços irregulares, com conveses, vigas e máquinas à mostra. Os pedaços partem do módulo que falhou: uma explosão de reator espalha a popa, e um paiol na proa arranca a frente. Isso é só visual e não muda a simulação. Uma nave destruída não para tiros nem mísseis: eles passam pelo lugar onde ela estava (`Ship::is_solid`). O fogo sai dos pedaços e vai diminuindo até eles sumirem, 75 s depois.
 
 ## Depois de perder a nave
 
@@ -132,13 +136,34 @@ A batalha continua, e quem ficou sem nave assiste. Pode acompanhar qualquer nave
 
 ## Tripulação
 
-Cada pessoa tem função e posto: piloto, artilheiro, engenheiro e operador de sensores. Artilheiros afetam recarga e precisão, engenheiros consertam e apagam fogo. Se os pilotos morrem, outro tripulante assume depois de 7 s.
+Cada nave leva a quantidade de gente de uma nave de guerra do mesmo tamanho (`COMPLEMENT`, em `src/sim/crew.rs`):
+
+| Comprimento | 28 m | 46 m | 102 m | 152 m | 200 m | 282 m | 376 m | 500 m |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Pessoas | 5 | 16 | 32 | 70 | 430 | 1.080 | 1.400 | 2.250 |
+
+Porta-naves levam 20% a mais, naves de assalto, 10% a mais, e naves de mísseis, 10% a menos. Cargueiros têm um quarto disso, e caças, duas pessoas.
+
+As pessoas são contadas por setor e compartimento (`Squad`): aptas, feridas e mortas. Um ferido vale meia pessoa. Pilotos ficam na ponte e na engenharia, artilheiros, nos paióis, na ponte e nos alojamentos, engenheiros, na engenharia, no reator e nos hangares, e operadores de sensores, na ponte e nos alojamentos.
+
+- **Rendimento.** Artilheiros afetam recarga e precisão, operadores, o alcance dos sensores. O rendimento de um setor é `1 - (perda)^1,4`: 5% de baixas quase não aparecem, e metade custa 38%.
+- **Tripulação mínima.** Com menos de 25% das pessoas em uma nave pequena, ou 15% em uma grande, ninguém consegue operar a nave, e ela fica à deriva.
+- **Consertos.** Engenheiros andam em equipes: 2 em uma corveta e até 15 na maior nave. Uma equipe com menos gente trabalha mais devagar. Quem está fora do posto pode ser atingido no caminho.
+- **Compartimento destruído.** Quando uma peça quebra, até 30% de quem trabalha nela é atingido, na proporção do estrago, e metade dessas pessoas morre.
+- **Leme.** Se todos os pilotos morrem, outra equipe assume depois de 7 s.
+- **Oficiais.** Cada nave tem quatro oficiais com nome, ou seis a partir de 40 pessoas. Eles correm o mesmo risco do setor em que estão.
 
 A cabine começa em vácuo, com a tripulação de traje: nada pega fogo. Pressurizar com `K` acelera os reparos, mas abre a porta para incêndios.
 
+## Propelente
+
+As regras ficam em `src/sim/fuel.rs`. Cada tanque guarda uma parte do Δv, na proporção do volume. Abaixo de 70% de integridade ele vaza, até 0,8% da carga da nave por segundo, e o conserto fecha o furo sem devolver o que saiu. Os engenheiros cuidam de um tanque que vaza logo depois do reator.
+
+Uma nave que ficou sem nada recupera até 5% da carga em 120 s, de linhas e água de bordo. Isso exige o reator ligado, um tanque sem vazamento e o motor parado. O motor só volta quando ela junta 2%, cerca de 48 s. Os caças não têm tanque e não recuperam nada.
+
 ## Calor
 
-Reator, motor e railgun geram calor, e só os radiadores o jogam fora. Abertos, eles podem ser atingidos. Recolhidos com `L`, ficam protegidos e a nave esquenta. Acima de 100%, o reator corta a potência pela metade e começa a se danificar.
+Reator, motor e railgun geram calor, e só os radiadores o jogam fora. Um tiro esquenta menos uma nave de mais de 220 m, que tem mais massa para absorver o calor (`ShipSpec::warming`). Abertos, eles podem ser atingidos. Recolhidos com `L`, ficam protegidos e a nave esquenta. Acima de 100%, o reator corta a potência pela metade e começa a se danificar.
 
 ### Tanque de calor
 
@@ -378,7 +403,7 @@ As naves com railgun fixa na proa se viram para atirar; as outras têm torres. N
 
 ## Porta-naves
 
-Cada um leva de 6 a 12 caças, divididos nas esquadrilhas Alfa e Bravo (`src/sim/hangar.rs`). O capitão decide o que cada uma faz. Tocar `5` troca quem ouve: todos, Alfa ou Bravo. Segurar `5` abre quatro ordens em volta da mira, e mover o mouse para uma delas e soltar dá a ordem (`Errand`, em `src/view/camera.rs`):
+Cada um leva de 6 a 16 caças, divididos nas esquadrilhas Alfa e Bravo (`src/sim/hangar.rs`). O capitão decide o que cada uma faz. Tocar `5` troca quem ouve: todos, Alfa ou Bravo. Segurar `5` abre quatro ordens em volta da mira, e mover o mouse para uma delas e soltar dá a ordem (`Errand`, em `src/view/camera.rs`):
 
 - **atacar** o alvo ou, sem alvo, o inimigo mais próximo;
 - **proteger** o porta-naves;
@@ -459,7 +484,7 @@ Naves também batem umas nas outras, aliadas ou não. A mais pesada sofre menos,
 
 ## Recuar
 
-Uma nave em retirada escapa quando fica a 22 km de todos os inimigos. Capitães automáticos recuam quando perdem as armas ou mais de dois terços da tripulação, exceto quem defende uma estação.
+Uma nave em retirada escapa quando fica a 22 km de todos os inimigos. Capitães automáticos recuam quando perdem as armas ou mais da metade da tripulação, exceto quem defende uma estação.
 
 ## Mira e reparos
 
@@ -476,14 +501,16 @@ As regras ficam em `src/campaign.rs`, sem nada de tela.
 - Quatro setores, cada um com cinco colunas de paradas e um bloqueio no fim.
 - No setor 1 só aparecem naves de posto I e II, inimigas ou à venda; cada setor seguinte traz mais dois postos.
 - Cada viagem aumenta a perseguição em 1. Em 6, a próxima batalha fica mais dura; vencer zera a conta.
-- Entre paradas, a tripulação recupera 12% de cada sistema não destruído, um pouco de munição e um ferido.
+- Entre paradas, a tripulação recupera 12% de cada sistema não destruído, um pouco de munição, um quarto dos feridos e um oficial ferido.
+- Uma nave com pouca gente recebe parte da tripulação das outras. Se a esquadra não tem de onde tirar, ela fica para trás, e quem estava a bordo se divide entre as que seguem.
+- Recrutar preenche todos os postos vazios. Os recrutas não têm experiência e baixam a média da nave.
 - Nave que não pode voar é rebocada se a batalha foi vencida e perdida se não foi.
 - Batalhas sobrevividas melhoram a pontaria em até 25%.
 - Fechar o jogo no meio de uma batalha conta como retirada às pressas.
 
 ### Abordagem
 
-Vencida a batalha, até três naves inimigas que ficaram à deriva podem ser abordadas, uma por vez e só antes de seguir viagem (`src/boarding.rs`). A equipe leva até oito pessoas em condições, e pelo menos duas ficam em cada nave.
+Vencida a batalha, até três naves inimigas que ficaram à deriva podem ser abordadas, uma por vez e só antes de seguir viagem (`src/boarding.rs`). A equipe leva um terço das pessoas aptas que não fazem falta para voar, até 120.
 
 | Alvo | Chance de partida | O que rende |
 | --- | --- | --- |
@@ -491,7 +518,7 @@ Vencida a batalha, até três naves inimigas que ficaram à deriva podem ser abo
 | Peças | 60% | 14, 26 ou 44 suprimentos, conforme o porte |
 | A nave | 34% | ela entra na esquadra, avariada e com um terço da munição |
 
-Cada pessoa a mais do nosso lado soma 4 pontos, cada defensor tira 4, e uma tripulação experiente soma até 15. Quem resiste a bordo fere ou mata gente da equipe, principalmente quando a abordagem falha. O resultado é sorteado com a semente da campanha, então reabrir o jogo não muda nada.
+O que conta é a proporção entre a equipe e quem ficou a bordo: sozinha, a equipe soma 30 pontos, e em número igual, nenhum. Uma tripulação experiente soma até 15. Quem resiste a bordo fere ou mata gente da equipe, principalmente quando a abordagem falha. O resultado é sorteado com a semente da campanha, então reabrir o jogo não muda nada.
 
 ## Com mais gente
 

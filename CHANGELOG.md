@@ -4,6 +4,18 @@ O que muda para quem joga, da versão mais nova para a mais antiga.
 
 ## Não publicado
 
+- Trinta e três naves novas, onze por nação, de 280 a 500 m. Cada linha das árvores ganhou os postos IX e X, e cada nação tem um superporta-naves com dezesseis caças. Elas entram na carreira e na batalha livre.
+- As naves levam a tripulação que uma nave de guerra desse tamanho teria: 16 pessoas na menor da Coalizão, cerca de 500 em um encouraçado e 2.250 na maior. Perder alguns tripulantes quase não se nota. Perder muitos piora a mira, a recarga e os consertos.
+- Uma nave com menos gente que o mínimo fica à deriva. A barra no painel mostra onde está esse limite.
+- Quando um compartimento é destruído, parte de quem trabalha nele se fere ou morre. O quadro de avarias mostra quantas pessoas restam em cada setor.
+- Tiros e mísseis não batem mais no lugar vazio de uma nave destruída, e o fogo sai dos destroços em vez de aparecer do nada para sempre.
+- Batalhas grandes e longas ocupam menos memória da placa de vídeo.
+- Um tanque furado só perde o que havia nele, e um aviso mostra em quanto tempo ele seca. Uma nave que ficou sem propelente recupera um pouco sozinha, se tiver reator e um tanque inteiro.
+- No quadro de avarias, a explicação de uma peça aparece embaixo da planta e não cobre as outras.
+- Na campanha, cada nave tem comandante e chefes de setor com nome. Os que morrem entram na lista de quem não voltou.
+- Na campanha, uma nave com pouca gente recebe tripulantes das outras.
+- As campanhas começadas em versões anteriores não continuam nesta, porque a tripulação salva é outra. A carreira e as naves pesquisadas continuam como estavam.
+- "Rever" e a volta depois de uma falha da placa mostram a mesma batalha também quando o piloto automático foi usado.
 - Cada nave é modelada uma vez só e fica guardada no computador, em até 1 GB: da segunda vez em diante, ela aparece bem mais rápido. "Configurações" mostra quanto espaço isso ocupa e tem um botão para apagar.
 - Batalhas grandes ocupam cerca de 200 MB a menos na placa de vídeo.
 - Quando a memória da placa de vídeo está quase cheia, a batalha passa a usar sombras e bordas mais simples até terminar. Suas configurações não mudam.
