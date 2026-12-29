@@ -1,5 +1,6 @@
 //! Performance readings for development, one line per second in the log with `--meter`.
 
+use super::budget::{Gauge, Thrift};
 use super::game::Game;
 use super::sharpness::{Sharpness, recent};
 use bevy::diagnostic::DiagnosticsStore;
@@ -36,6 +37,7 @@ fn report(
     store: Res<DiagnosticsStore>,
     game: Option<Res<Game>>,
     sharpness: Res<Sharpness>,
+    (gauge, thrift): (Res<Gauge>, Res<Thrift>),
     mut meter: ResMut<Meter>,
 ) {
     let work = meter.began.map(|began| began.elapsed().as_secs_f32());
@@ -74,11 +76,13 @@ fn report(
     let clock = game.as_ref().map_or(0.0, |game| game.battle.time);
     let shots = game.as_ref().map_or(0, |game| game.battle.rounds.len());
     info!(
-        "meter t={clock:.0} shots={shots} fps={} worst={:.0}ms work={:.1}ms ram={}MB step={} card={:.1}ms passes:{detail}",
+        "meter t={clock:.0} shots={shots} fps={} worst={:.0}ms work={:.1}ms ram={}MB left={}MB thrift={} step={} card={:.1}ms passes:{detail}",
         frames.len(),
         frames.iter().copied().fold(0.0, f32::max) * 1000.0,
         works.iter().sum::<f32>() / works.len() as f32 * 1000.0,
         resident(),
+        gauge.free().map_or(-1, |free| free as i64),
+        thrift.step(),
         sharpness.step,
         recent(&store).map_or(0.0, |(card, _)| card),
     );

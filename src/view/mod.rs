@@ -6,6 +6,7 @@ mod arcs;
 mod audio;
 mod bearing;
 mod blocks;
+mod budget;
 mod cache;
 mod camera;
 mod campaign;
@@ -131,6 +132,8 @@ pub struct Options {
     pub guests: usize,
     /// Enter the room with this code at once.
     pub join: Option<String>,
+    /// Percentage of the memory of the card the game may use, to try it on a smaller one.
+    pub card: Option<u8>,
     /// Write performance readings to the log every second.
     pub meter: bool,
     /// Save every frame of a stretch of the battle, then quit.
@@ -270,6 +273,7 @@ pub fn run(options: Options) -> AppExit {
             fx::FxPlugin,
             sprites::SpritesPlugin,
             sharpness::SharpnessPlugin,
+            budget::BudgetPlugin,
         ),
         (camera::CameraPlugin, chart::ChartPlugin),
         (

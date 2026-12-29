@@ -51,6 +51,7 @@ src/
     menu.rs      páginas do menu
     sprites.rs   traçantes, fumaça e clarões, desenhados pela placa
     sharpness.rs resolução automática da cena
+    budget.rs    memória livre na placa e o que se simplifica quando ela acaba
     cache.rs     texturas e modelos guardados em disco
     meter.rs     medidas de desempenho no log
     quantity.rs  números que podem ser digitados
@@ -141,6 +142,7 @@ Com 64 naves há até 15 mil projéteis no ar. Medido em uma GTX 1050 com um Ryz
 - Cada nave tem três modelos (`Detail`, em `view/ships.rs`). Abaixo de 15% da altura da tela, o casco perde o que é menor que um ponto e as torres viram parte dele. Abaixo de 6,5%, sobram poucos milhares de triângulos, sem chamas nem radiadores. A nave seguida, o alvo e os destroços têm sempre o modelo completo. Cada modelo é uma entidade sem pai comum, para que os escondidos não precisem acompanhar a nave.
 - Traçantes, faíscas, fumaça e clarões vão para a placa como registros de 48 bytes, e `sprites.wesl` calcula os cantos de cada um e desenha fogo, gás, cascas e clarões a partir de uma textura de ruído (`cloud_noise`). Refazer as malhas no processador custava 8 ms por quadro, somadas a linha principal e a do desenho.
 - `sharpness.rs` reduz a cena a até 70% da largura e da altura quando a placa passa do tempo de um quadro, e `upscale.wesl` a espalha de volta antes do brilho. A interface fica fora disso. Se o atraso for do processador, nada muda, porque desenhar menos pontos não ajudaria.
+- `budget.rs` lê a cada meio segundo quanta memória resta na placa, somados todos os programas. Há três simplificações, na ordem em que se notam menos: sombras com metade da resolução, bordas com metade da suavização e bordas sem suavização, cerca de 115 MB ao todo. Mudar a suavização faz a placa preparar os materiais de novo, e as naves somem por quase um segundo. Por isso ela é decidida atrás da tela de carregamento, quando restam menos de 256 MB. Durante a luta, com menos de 128 MB, só as sombras mudam, e com menos de 64 MB tudo é simplificado de uma vez, para o jogo não fechar. Nada volta até a batalha acabar, e as preferências salvas não mudam. A leitura vem do driver da NVIDIA ou, em placas AMD no Linux, de um arquivo do sistema. Nas outras placas não há leitura, e nada disso acontece.
 - A memória da placa é reservada em blocos de 8 MB. Com os de 64 MB, o tamanho que o wgpu escolhe para economizar, uma batalha de 64 naves reservava quase 200 MB a mais, e o que era liberado não voltava para a placa.
 - O telescópio é desenhado um quadro sim, outro não. No `--meter`, o custo dele aparece separado, com `telescope:` na frente.
 - As cópias menores das texturas guardam a aspereza do relevo que elas perderam (`steadied`, em `textures.rs`), para as chapas distantes não cintilarem.
@@ -322,7 +324,8 @@ cargo run -- --demo --mode 2 --rate 4 --shot /caminho/b.png 8 --burst 6
 | `--keys` | abre a lista completa de teclas |
 | `--film` | pasta, início e fim em segundos de batalha: salva cada quadro desse trecho, sem interface, com o relógio manual |
 | `--seed` | faz a batalha acontecer sempre do mesmo jeito |
-| `--meter` | escreve no log, a cada segundo, quadros, tempo da linha principal e da placa, memória e resolução |
+| `--meter` | escreve no log, a cada segundo, quadros, tempo da linha principal e da placa, memória usada, memória livre na placa (`left`), simplificações em vigor (`thrift`) e resolução |
+| `--card` | porcentagem da memória da placa que o jogo pode usar, para ensaiar uma placa menor |
 | `--host` | abre uma sala e escreve o código no log; com `--page`, mostra essa página com a sala aberta; com `--demo`, inicia quando alguém entra |
 | `--guests` | com `--host --demo`, quantas pessoas esperar |
 | `--join` | entra na sala do código |

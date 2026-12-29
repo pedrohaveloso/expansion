@@ -521,3 +521,9 @@ Uma versão para navegador foi avaliada e descartada. Lá o Bevy usa uma linha d
 ## 2026-12-28: nada visível fica no plano da chapa
 
 As bocas dos lançadores tinham a tampa no ponto exato de montagem, que costuma coincidir com a chapa. A placa de vídeo não sabe qual das duas está na frente, e elas piscavam. Tudo o que se vê da boca agora fica alguns centímetros para fora.
+
+## 2026-12-28: o jogo cede antes de a memória da placa acabar
+
+Uma batalha grande em uma placa de 2 GB, com outros programas abertos, fechava o jogo sem aviso. Agora ele acompanha a memória livre e simplifica sombras e bordas perto do limite, só durante aquela batalha. Devolver a qualidade no meio dela faria a imagem mudar várias vezes, então tudo volta no fim. A primeira versão mudava a suavização durante a luta, e uma filmagem mostrou o planeta e a nossa nave sumindo por quase um segundo. Ela passou a ser decidida no carregamento.
+
+A leitura direta pelo Vulkan exigiria `unsafe`, que o projeto proíbe. A `nvml-wrapper` cobre as placas NVIDIA nos dois sistemas. As bibliotecas que cobrem todas as placas eram recentes e pouco usadas.

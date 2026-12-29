@@ -6,6 +6,7 @@ O que muda para quem joga, da versão mais nova para a mais antiga.
 
 - Cada nave é modelada uma vez só e fica guardada no computador, em até 1 GB: da segunda vez em diante, ela aparece bem mais rápido. "Configurações" mostra quanto espaço isso ocupa e tem um botão para apagar.
 - Batalhas grandes ocupam cerca de 200 MB a menos na placa de vídeo.
+- Quando a memória da placa de vídeo está quase cheia, a batalha passa a usar sombras e bordas mais simples até terminar. Suas configurações não mudam.
 - As bocas dos lançadores de mísseis não piscam mais.
 - Na campanha, os dados de uma nave muito avariada não saem mais do quadro dela.
 - Na página de teclas, "Voltar às originais" cabe inteiro na tela.

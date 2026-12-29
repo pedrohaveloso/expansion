@@ -48,6 +48,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Options {
                     to,
                 });
             }
+            "--card" => options.card = Some(number().clamp(1, 100) as u8),
             "--meter" => options.meter = true,
             "--join" => options.join = args.next(),
             "--doom" => options.doom = Some(number() as f64),

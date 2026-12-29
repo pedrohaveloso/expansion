@@ -1,11 +1,13 @@
 //! Player preferences: stored on disk, applied live, edited from the menu or while paused.
 
+use super::budget::Thrift;
 use super::cache;
 use super::camera::{MainCamera, TelescopeCamera};
 use super::game::Screen;
 use super::glyphs::Glyph;
 use super::ui::{Clickable, Drawing, Style, Tone, clickable, column, row, set_text};
 use crate::store;
+use bevy::light::DirectionalLightShadowMap;
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::ui_widgets::{Activate, observe};
@@ -364,15 +366,18 @@ fn keep(settings: Res<Settings>) {
 fn apply(
     mut commands: Commands,
     settings: Res<Settings>,
+    thrift: Res<Thrift>,
     options: Res<super::Options>,
+    mut shadows: ResMut<DirectionalLightShadowMap>,
     mut window: Single<&mut Window, With<PrimaryWindow>>,
     mut suns: Query<&mut DirectionalLight>,
     main: Single<(Entity, &mut Bloom), With<MainCamera>>,
     telescope: Single<Entity, With<TelescopeCamera>>,
 ) {
-    if !settings.is_changed() {
+    if !settings.is_changed() && !thrift.is_changed() {
         return;
     }
+    shadows.size = thrift.shadow_size();
     let placed = options.windowed || options.at.is_some();
     let mode = if settings.fullscreen && !placed {
         WindowMode::BorderlessFullscreen(MonitorSelection::Primary)
@@ -382,7 +387,7 @@ fn apply(
     if window.mode != mode {
         window.mode = mode;
     }
-    let samples = match settings.edges() {
+    let samples = match thrift.edges(settings.edges()) {
         Edges::Rough => Msaa::Off,
         Edges::Smooth => Msaa::Sample2,
         Edges::Smoothest => Msaa::Sample4,
