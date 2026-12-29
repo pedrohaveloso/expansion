@@ -1,0 +1,15 @@
+{
+  "effects": 3,
+  "music": 1,
+  "sensitivity": 17,
+  "invert_y": true,
+  "fullscreen": false,
+  "quality": "Low",
+  "shadows": true,
+  "edges": "Rough",
+  "lavish": false,
+  "pace": "Forty",
+  "adapt": false,
+  "interface": 130,
+  "flight": "Raw"
+}

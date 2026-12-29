@@ -1,0 +1,24 @@
+{
+  "lessons": [
+    0,
+    2,
+    4
+  ],
+  "operations": {
+    "Barril de pólvora": 551.25,
+    "Carga proibida": 61.25,
+    "Comboio de gelo": 122.5,
+    "Pedra sobre pedra": 367.5,
+    "Peso morto": 490.0,
+    "Porto fechado": 183.75,
+    "Quatro braços": 673.75,
+    "Quatro minutos": 306.25,
+    "Rota de cruzeiro": 612.5,
+    "Rota de fuga": 245.0,
+    "Três bandeiras": 428.75,
+    "Uma só ogiva": 735.0
+  },
+  "best_wave": 9,
+  "battles_won": 31,
+  "ships_defeated": 74
+}

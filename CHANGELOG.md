@@ -4,6 +4,8 @@ O que muda para quem joga, da versão mais nova para a mais antiga.
 
 ## Não publicado
 
+## 0.6.0 (2026-12-29)
+
 - Trinta e três naves novas, onze por nação, de 280 a 500 m. Cada linha das árvores ganhou os postos IX e X, e cada nação tem um superporta-naves com dezesseis caças. Elas entram na carreira e na batalha livre.
 - As naves levam a tripulação que uma nave de guerra desse tamanho teria: 16 pessoas na menor da Coalizão, cerca de 500 em um encouraçado e 2.250 na maior. Perder alguns tripulantes quase não se nota. Perder muitos piora a mira, a recarga e os consertos.
 - Uma nave com menos gente que o mínimo fica à deriva. A barra no painel mostra onde está esse limite.
