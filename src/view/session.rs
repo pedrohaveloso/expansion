@@ -122,7 +122,7 @@ fn hold_cursor(
 }
 
 /// Sheet of metal in the middle of the screen.
-fn sheet(f: &Style, width: f32) -> impl Bundle {
+pub fn sheet(f: &Style, width: f32) -> impl Bundle {
     (
         Node {
             width: px(width),
@@ -133,7 +133,7 @@ fn sheet(f: &Style, width: f32) -> impl Bundle {
     )
 }
 
-fn curtain() -> impl Bundle {
+pub fn curtain(screen: Screen) -> impl Bundle {
     (
         Node {
             position_type: PositionType::Absolute,
@@ -145,7 +145,7 @@ fn curtain() -> impl Bundle {
         },
         BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.55)),
         GlobalZIndex(20),
-        DespawnOnExit(Screen::Battle),
+        DespawnOnExit(screen),
     )
 }
 
@@ -173,7 +173,7 @@ fn toggle_pause_menu(
     let guest = game.battle.is_replica();
     let campaign = game.mode == Mode::Campaign && !guest;
     commands
-        .spawn((PauseMenu(players.clone()), curtain()))
+        .spawn((PauseMenu(players.clone()), curtain(Screen::Battle)))
         .with_children(|screen| {
             screen.spawn(sheet(f, 800.0)).with_children(|page| {
                 let title = if game.online { "Menu" } else { "Pausa" };
@@ -270,7 +270,7 @@ fn open_report(
     let game = &*game;
     let lost = game.battle.tallies[game.player.0].fate.is_some();
     commands
-        .spawn((ReportScreen, curtain()))
+        .spawn((ReportScreen, curtain(Screen::Battle)))
         .with_children(|screen| {
             screen.spawn(sheet(f, REPORT)).with_children(|page| {
                 spawn_heading(page, f, game, verdict, progress.0.last, !log.is_blank());

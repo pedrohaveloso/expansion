@@ -39,6 +39,7 @@ mod radar;
 mod reach;
 mod records;
 pub mod reel;
+mod rescue;
 mod roam;
 mod rocks;
 mod ruins;
@@ -150,6 +151,11 @@ impl Options {
     /// Nobody is at the mouse: a picture is about to be taken.
     pub fn is_capture(&self) -> bool {
         self.shot.is_some() || self.album.is_some()
+    }
+
+    /// Runs by itself and closes when it is done: nobody would answer if it opened again.
+    fn is_unattended(&self) -> bool {
+        self.is_capture() || self.film.is_some() || self.tour
     }
 
     /// What `--mode` stands for.
@@ -273,7 +279,7 @@ pub fn run(options: Options) -> AppExit {
             fx::FxPlugin,
             sprites::SpritesPlugin,
             sharpness::SharpnessPlugin,
-            budget::BudgetPlugin,
+            (budget::BudgetPlugin, rescue::RescuePlugin),
         ),
         (camera::CameraPlugin, chart::ChartPlugin),
         (

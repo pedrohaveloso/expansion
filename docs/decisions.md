@@ -527,3 +527,7 @@ As bocas dos lançadores tinham a tampa no ponto exato de montagem, que costuma 
 Uma batalha grande em uma placa de 2 GB, com outros programas abertos, fechava o jogo sem aviso. Agora ele acompanha a memória livre e simplifica sombras e bordas perto do limite, só durante aquela batalha. Devolver a qualidade no meio dela faria a imagem mudar várias vezes, então tudo volta no fim. A primeira versão mudava a suavização durante a luta, e uma filmagem mostrou o planeta e a nossa nave sumindo por quase um segundo. Ela passou a ser decidida no carregamento.
 
 A leitura direta pelo Vulkan exigiria `unsafe`, que o projeto proíbe. A `nvml-wrapper` cobre as placas NVIDIA nos dois sistemas. As bibliotecas que cobrem todas as placas eram recentes e pouco usadas.
+
+## 2026-12-28: uma falha da placa não perde a batalha
+
+Continuar desenhando depois do erro faria a tela piscar, e recriar a parte gráfica sem fechar exigiria reenviar modelos e texturas que não ficam na memória principal. Fechar, reabrir e refazer a batalha pela fita usa o que o replay já tinha e volta ao mesmo passo. A fita vai para o disco aos poucos, porque em um ensaio o processo morreu antes de o jogo ser avisado da falha. Em uma batalha longa, a volta leva algum tempo, e a tela mostra o andamento.

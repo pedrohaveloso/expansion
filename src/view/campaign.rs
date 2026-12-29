@@ -69,6 +69,11 @@ fn bring_home(game: Res<Game>, mut journey: ResMut<Journey>, mut done: Local<boo
         return;
     }
     *done = true;
+    settle(&game, &mut journey);
+}
+
+/// What a finished battle leaves for the rest of the voyage.
+pub fn settle(game: &Game, journey: &mut Journey) {
     if let Some(campaign) = &mut journey.0 {
         campaign.absorb(&game.battle, game.verdict == Some(Verdict::Won(0)));
         journey.store();

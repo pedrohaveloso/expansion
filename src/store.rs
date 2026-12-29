@@ -2,6 +2,7 @@
 
 use bevy::log::warn;
 use serde::{Serialize, de::DeserializeOwned};
+use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -40,6 +41,24 @@ pub fn forget(name: &str) -> io::Result<()> {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
         Ok(()) | Err(_) => Ok(()),
     }
+}
+
+/// Contents of a file as they are, or `None` when there is no such file to read.
+pub fn load_bytes(name: &str) -> Option<Vec<u8>> {
+    std::fs::read(directory()?.join(name)).ok()
+}
+
+/// An empty file to be written little by little.
+pub fn create(name: &str) -> io::Result<File> {
+    let directory = directory().ok_or(io::ErrorKind::NotFound)?;
+    std::fs::create_dir_all(&directory)?;
+    File::create(directory.join(name))
+}
+
+/// The end of a file that is already there.
+pub fn open_end(name: &str) -> io::Result<File> {
+    let directory = directory().ok_or(io::ErrorKind::NotFound)?;
+    File::options().append(true).open(directory.join(name))
 }
 
 fn load_from<T: DeserializeOwned>(

@@ -52,6 +52,7 @@ src/
     sprites.rs   traçantes, fumaça e clarões, desenhados pela placa
     sharpness.rs resolução automática da cena
     budget.rs    memória livre na placa e o que se simplifica quando ela acaba
+    rescue.rs    falha da placa: guarda a batalha, reabre o jogo e volta a ela
     cache.rs     texturas e modelos guardados em disco
     meter.rs     medidas de desempenho no log
     quantity.rs  números que podem ser digitados
@@ -142,7 +143,7 @@ Com 64 naves há até 15 mil projéteis no ar. Medido em uma GTX 1050 com um Ryz
 - Cada nave tem três modelos (`Detail`, em `view/ships.rs`). Abaixo de 15% da altura da tela, o casco perde o que é menor que um ponto e as torres viram parte dele. Abaixo de 6,5%, sobram poucos milhares de triângulos, sem chamas nem radiadores. A nave seguida, o alvo e os destroços têm sempre o modelo completo. Cada modelo é uma entidade sem pai comum, para que os escondidos não precisem acompanhar a nave.
 - Traçantes, faíscas, fumaça e clarões vão para a placa como registros de 48 bytes, e `sprites.wesl` calcula os cantos de cada um e desenha fogo, gás, cascas e clarões a partir de uma textura de ruído (`cloud_noise`). Refazer as malhas no processador custava 8 ms por quadro, somadas a linha principal e a do desenho.
 - `sharpness.rs` reduz a cena a até 70% da largura e da altura quando a placa passa do tempo de um quadro, e `upscale.wesl` a espalha de volta antes do brilho. A interface fica fora disso. Se o atraso for do processador, nada muda, porque desenhar menos pontos não ajudaria.
-- `budget.rs` lê a cada meio segundo quanta memória resta na placa, somados todos os programas. Há três simplificações, na ordem em que se notam menos: sombras com metade da resolução, bordas com metade da suavização e bordas sem suavização, cerca de 115 MB ao todo. Mudar a suavização faz a placa preparar os materiais de novo, e as naves somem por quase um segundo. Por isso ela é decidida atrás da tela de carregamento, quando restam menos de 256 MB. Durante a luta, com menos de 128 MB, só as sombras mudam, e com menos de 64 MB tudo é simplificado de uma vez, para o jogo não fechar. Nada volta até a batalha acabar, e as preferências salvas não mudam. A leitura vem do driver da NVIDIA ou, em placas AMD no Linux, de um arquivo do sistema. Nas outras placas não há leitura, e nada disso acontece.
+- `budget.rs` lê a cada meio segundo quanta memória resta na placa, somados todos os programas. Há três simplificações, na ordem em que se notam menos: sombras com metade da resolução, bordas com metade da suavização e bordas sem suavização, cerca de 115 MB ao todo. Mudar a suavização faz a placa preparar os materiais de novo, e as naves somem por quase um segundo. Por isso ela é decidida atrás da tela de carregamento, quando restam menos de 256 MB. Durante a luta, com menos de 128 MB, só as sombras mudam, e com menos de 64 MB tudo é simplificado de uma vez, para o jogo não fechar. Nada volta até a batalha acabar, e as preferências salvas não mudam. A leitura vem do driver da NVIDIA ou, em placas AMD no Linux, de um arquivo do sistema. Nas outras placas não há leitura, e só vale o resgate, abaixo.
 - A memória da placa é reservada em blocos de 8 MB. Com os de 64 MB, o tamanho que o wgpu escolhe para economizar, uma batalha de 64 naves reservava quase 200 MB a mais, e o que era liberado não voltava para a placa.
 - O telescópio é desenhado um quadro sim, outro não. No `--meter`, o custo dele aparece separado, com `telescope:` na frente.
 - As cópias menores das texturas guardam a aspereza do relevo que elas perderam (`steadied`, em `textures.rs`), para as chapas distantes não cintilarem.
@@ -151,6 +152,19 @@ Com 64 naves há até 15 mil projéteis no ar. Medido em uma GTX 1050 com um Ryz
 - Os pedaços de uma nave destruída só vão para a placa quando a primeira daquela classe explode. Três classes são cortadas por vez.
 
 Depois de mexer no desenho, abra as capturas e confira se as naves aparecem: um quadro sem elas também roda mais rápido.
+
+## Quando a placa de vídeo falha
+
+O Bevy fecha o jogo se a placa ficar sem memória, e muitas vezes o wgpu entra em pânico antes, no mesmo quadro. Não dá para contar com o momento da falha para salvar. Por isso `rescue.rs` grava a batalha enquanto ela acontece: `interrupted.bin` começa com a receita (`Plan`) e recebe, a cada segundo, o trecho novo da fita (`Tape`). Fechar o jogo do jeito normal ou terminar a batalha apaga o arquivo.
+
+Na falha, o jogo reabre e oferece a volta. Ela luta a batalha de novo em outra thread, sem desenhar, até o último trecho gravado, e confere se a nossa nave terminou no mesmo lugar. O arquivo só vale para a mesma compilação.
+
+- A campanha volta a como estava antes da batalha, sem as avarias de quem fecha o jogo no meio. Se o jogo sumiu sem dizer por quê, as avarias só valem para quem escolhe não voltar.
+- Lições e partidas com amigos não têm como ser refeitas. O jogo só reabre e explica.
+- Depois de uma falha por falta de memória, as batalhas já começam com tudo simplificado até o jogo ser fechado.
+- Se o jogo reaberto falhar de novo em menos de um minuto, ele fica fechado, para não reabrir sem parar. A mensagem aparece na próxima abertura.
+
+Para ensaiar em uma placa folgada, `--card 40` faz o jogo contar só com 40% da memória dela. As simplificações entram mais cedo e, quando essa parte enche, ele pede um bloco grande demais, que o driver recusa com o mesmo erro de uma placa cheia. Com `--demo` junto, a batalha começa sozinha, com a nossa nave parada, e é gravada como a de quem joga.
 
 ## Páginas dos menus
 

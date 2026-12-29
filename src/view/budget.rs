@@ -40,11 +40,18 @@ const SHADOWS: [usize; 2] = [2048, 1024];
 #[derive(Resource, Debug, Default, Clone, Copy, PartialEq)]
 pub struct Thrift {
     step: u8,
+    /// Where battles start, once the card has already failed.
+    floor: u8,
     rest: f32,
 }
 
 impl Thrift {
     const LAST: u8 = 3;
+
+    /// Every battle until the game closes starts with everything given up.
+    pub fn stay_low(&mut self) {
+        self.floor = Self::LAST;
+    }
 
     pub fn step(self) -> u8 {
         self.step
@@ -69,6 +76,7 @@ impl Thrift {
             (self.step, self.rest) = (0, 0.0);
             return;
         }
+        self.step = self.step.max(self.floor);
         self.rest = (self.rest - elapsed).max(0.0);
         let Some(free) = free.filter(|_| self.rest <= 0.0) else {
             return;
@@ -333,6 +341,12 @@ mod tests {
         after(&mut thrift, 0, Stage::Fighting, 30.0);
         thrift.judge(Some(0), Stage::Away, FRAME);
         assert_eq!(thrift, Thrift::default());
+        // Unless the card already failed once: then the next battle starts low.
+        thrift.stay_low();
+        thrift.judge(Some(900), Stage::Away, FRAME);
+        assert_eq!(thrift.step, 0, "the menus are not what fills it");
+        thrift.judge(Some(900), Stage::Loading, FRAME);
+        assert_eq!(thrift.step, Thrift::LAST);
     }
 
     #[test]

@@ -59,6 +59,8 @@ O anfitrião ainda pode trapacear dentro desses limites, por exemplo inventando 
 | --- | --- | --- |
 | Uma textura guardada só é usada se o arquivo estiver íntegro e tiver sido pintada pelo mesmo código | `open`, em `view/cache.rs` | `a_damaged_or_foreign_file_is_painted_again` |
 | Um modelo guardado só é usado se o arquivo estiver íntegro e tiver sido feito pela mesma compilação do jogo | `read`, em `view/cache.rs` | `a_damaged_model_or_one_from_another_build_is_made_again` |
+| Uma batalha interrompida só volta se o arquivo for da mesma compilação do jogo, e só até o último trecho inteiro | `Note::read`, em `view/rescue.rs` | `a_note_from_another_build_or_with_nothing_in_it_is_ignored`, `a_file_cut_short_leads_to_the_last_whole_part` |
+| Uma batalha refeita que não termina no mesmo lugar é recusada | `Interrupted::relive`, em `view/rescue.rs` | `a_battle_that_comes_out_different_is_refused` |
 | Apagar o cache só remove o que o jogo gravou | `files`, em `view/cache.rs` | `clearing_takes_what_the_game_made_and_nothing_else` |
 
 ## Repositório

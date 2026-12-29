@@ -248,7 +248,7 @@ const PROPELLANT: f64 = 0.24;
 pub const SINK_ROOM: f64 = 0.65;
 
 /// What the pilot, human or not, is asking for.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "each one is an independent switch on the console"

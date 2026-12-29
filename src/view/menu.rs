@@ -138,7 +138,11 @@ impl Plugin for MenuPlugin {
                     (await_ship, show_ship, clear_stage).chain(),
                     orbit,
                     (
-                        (start_keys, quantity::type_digits)
+                        (
+                            // Nothing else starts while there is a battle to go back to.
+                            start_keys.run_if(not(resource_exists::<super::rescue::Pending>)),
+                            quantity::type_digits,
+                        )
                             .chain()
                             .before(show_page),
                         quantity::show_digits.in_set(Drawing::Fill),
@@ -1238,7 +1242,8 @@ fn start_keys(
             fixed: options.seed,
             ..Plan::new(mode, &setup)
         };
-        launch(commands, &plan, true, next);
+        // A rehearsal is a battle as anybody would have it, only with idle hands.
+        launch(commands, &plan, options.card.is_none(), next);
         return;
     }
     if online.is_typing() || typing.is_open() {

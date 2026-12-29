@@ -40,7 +40,7 @@ pub enum Mode {
 }
 
 /// The battle about to start or under way, kept so it can be replayed and shared.
-#[derive(Resource, Debug, Clone)]
+#[derive(Resource, Debug, Clone, Serialize, Deserialize)]
 pub struct Plan {
     pub mode: Mode,
     pub setup: Setup,
@@ -167,7 +167,7 @@ pub fn launch(
 
 /// Everything that came from outside the simulation during a battle. Together with the plan it
 /// is enough to have the same battle again.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Tape {
     /// Controls of our ship, whoever set them, from the step written beside them on.
     controls: Vec<(u64, Controls)>,
@@ -204,6 +204,25 @@ impl Tape {
             battle.ships[ship.0].controls = controls.clone();
             self.played[0] += 1;
         }
+    }
+
+    /// How much of each there is.
+    pub fn length(&self) -> [usize; 2] {
+        [self.controls.len(), self.commands.len()]
+    }
+
+    /// What was written down after the tape had this length.
+    pub fn since(&self, [controls, commands]: [usize; 2]) -> Self {
+        Self {
+            controls: self.controls[controls..].to_vec(),
+            commands: self.commands[commands..].to_vec(),
+            played: [0; 2],
+        }
+    }
+
+    pub fn append(&mut self, mut rest: Self) {
+        self.controls.append(&mut rest.controls);
+        self.commands.append(&mut rest.commands);
     }
 
     pub fn rewind(mut self) -> Self {
@@ -590,6 +609,27 @@ impl Game {
         let mut game = Self::new(plan.battle().0, plan.mode, ShipId(0), false);
         (game.tape, game.replay) = (tape, true);
         game
+    }
+
+    /// Takes a step as it was lived the first time.
+    pub fn relive_step(&mut self) {
+        self.tape.play(&mut self.battle, self.player);
+        self.battle.step();
+        // Nobody is watching: old sparks and sounds would only pile up.
+        self.battle.events.clear();
+    }
+
+    /// Takes a step of a battle that is ours alone, and writes down what ruled it.
+    #[cfg(test)]
+    pub fn live_step(&mut self) {
+        self.battle.step();
+        self.tape.note(&self.battle, self.player);
+    }
+
+    /// The battle stops being a replay and goes on from here, once the player says so.
+    pub fn take_command(&mut self) {
+        self.replay = false;
+        self.hold.menu = true;
     }
 
     /// Whether what happened can be shown again: lessons change the battle on their own, and in
