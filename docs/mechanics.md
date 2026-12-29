@@ -124,8 +124,6 @@ Uma nave sai de combate quando explode, quando tem menos gente que a tripulaçã
 
 As railguns e os mísseis de todos ficam travados por 12 s, e reforços chegam com 6 s de trava. Os canhões de defesa funcionam desde o começo. A tripulação inimiga ainda erra mais nos primeiros 40 s, enquanto acerta a solução de tiro.
 
-Medidas de 2026-12-29 com as naves dos postos IX e X, só entre si: um duelo dura em média 86 s, e a maioria vence entre 30% e 70%. Devana (14%) e Thiazzi (21%) ficam abaixo, como outras naves de canhão fixo, que o computador aproveita mal.
-
 ## Destruição
 
 Quando a nave explode, o casco é cortado em 9 a 26 pedaços irregulares, com conveses, vigas e máquinas à mostra. Os pedaços partem do módulo que falhou: uma explosão de reator espalha a popa, e um paiol na proa arranca a frente. Isso é só visual e não muda a simulação. Uma nave destruída não para tiros nem mísseis: eles passam pelo lugar onde ela estava (`Ship::is_solid`). O fogo sai dos pedaços e vai diminuindo até eles sumirem, 75 s depois.
@@ -531,20 +529,20 @@ O que conta é a proporção entre a equipe e quem ficou a bordo: sozinha, a equ
 
 ## Balanceamento
 
-Medido em 2026-12-28, sempre com o piloto automático dos dois lados.
+Medido em 2026-12-29, sempre com o piloto automático dos dois lados.
 
 Mísseis que passam de uma salva de 8, com a nave parada, em média das três nações:
 
-| Linha | I | II | III | IV | V | VI | VII | VIII |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Escolta | 4,4 | 1,0 | 0,1 | 0,9 | 0 | 0 | 0 | 0 |
-| Mísseis | 5,6 | 4,7 | 3,5 | 4,0 | 0 | 0,9 | 0,2 | 0 |
-| Linha | 3,8 | 3,3 | 2,3 | 1,6 | 1,8 | 1,4 | 0,5 | 2,2 |
-| Artilharia | 4,7 | 4,0 | 3,2 | 4,8 | 2,4 | 2,4 | 1,0 | 0,2 |
-| Assalto | 5,6 | 4,7 | 4,1 | 2,2 | 2,1 | 1,0 | 4,3 | 2,0 |
-| Porta-naves | | | | | | | 0 | 0 |
-| Guerra eletrônica | | | | | 0 | | | |
-| Apoio | | | | 0,1 | | | | |
+| Linha | I | II | III | IV | V | VI | VII | VIII | IX | X |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Escolta | 2,9 | 1,0 | 0,1 | 0,9 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Mísseis | 4,5 | 3,5 | 2,0 | 2,7 | 0 | 0,8 | 0,2 | 0 | 0 | 0 |
+| Linha | 3,8 | 3,4 | 2,3 | 1,6 | 1,8 | 1,4 | 0,5 | 2,2 | 0,1 | 0 |
+| Artilharia | 3,0 | 4,0 | 3,0 | 4,8 | 2,4 | 2,2 | 1,0 | 0,2 | 0,5 | 0 |
+| Assalto | 4,2 | 4,7 | 3,8 | 2,0 | 2,1 | 1,1 | 4,3 | 2,0 | 0,5 | 0,4 |
+| Porta-naves | | | | | | | 0 | 0 | | 0 |
+| Guerra eletrônica | | | | | 0 | | | | | |
+| Apoio | | | | 0,1 | | | | | | |
 
 O assalto deixa passar mais mísseis porque sai do estaleiro com a fita de tungstênio, feita contra naves. Nos dois últimos postos, o Ferrão e o Martelete também trocam cadência por perfuração.
 
@@ -552,23 +550,23 @@ Duelos vencidos contra todas as outras naves do mesmo posto, a 14 km:
 
 | Linha | Coalizão | Diretório | Frente | Todas |
 | --- | --- | --- | --- | --- |
-| Escolta | 52% | 58% | 52% | 54% |
-| Mísseis | 36% | 53% | 42% | 44% |
-| Linha | 51% | 48% | 52% | 50% |
-| Artilharia | 47% | 50% | 48% | 48% |
-| Assalto | 59% | 74% | 59% | 64% |
-| Porta-naves | 27% | 36% | 35% | 33% |
-| Guerra eletrônica | 30% | 46% | 25% | 34% |
-| Apoio | 13% | 44% | 15% | 24% |
-| Todas | 46% | 55% | 49% | |
+| Escolta | 52% | 56% | 51% | 53% |
+| Mísseis | 39% | 55% | 47% | 47% |
+| Linha | 48% | 46% | 49% | 48% |
+| Artilharia | 48% | 43% | 40% | 44% |
+| Assalto | 64% | 75% | 59% | 66% |
+| Porta-naves | 34% | 47% | 40% | 40% |
+| Guerra eletrônica | 33% | 47% | 27% | 36% |
+| Apoio | 8% | 48% | 21% | 25% |
+| Todas | 48% | 54% | 48% | |
 
-Um duelo dura em média 95 s, e 0,38 nave explode em cada um. Das 132 classes, 103 vencem entre 30% e 70%. Hathor (79%), Anat e Maat (77%) são as que mais passam dessa faixa, e Hudson (13%), Suttung (15%) e Coral (17%) ficam mais abaixo. Entre as que têm arma própria, Atla (75%) e Afrodite (18%) são os extremos. Artilharia, mísseis pesados, porta-naves e as naves que acompanham a esquadra dependem de distância e de companhia, que o duelo não dá a eles. O Diretório ganhou quatro pontos desde a 0.4.0.
+Um duelo dura em média 91 s, e 0,44 nave explode em cada um. Das 165 classes, 134 vencem entre 30% e 70%. Hathor (89%), Anat (85%) e Teia (80%) são as que mais passam dessa faixa, e Hudson (8%), Coral (15%) e Devana (17%) ficam mais abaixo. Artilharia, mísseis pesados, porta-naves e as naves que acompanham a esquadra dependem de distância e de companhia, que o duelo não dá a eles. As naves de canhão fixo, como Devana, Thiazzi e Fornjot, vencem pouco porque o piloto automático as aproveita mal.
 
 `docs/balance` tem o relatório completo de cada versão. Para medir de novo, depois de mudar um número:
 
 ```bash
-./scripts/balance.sh 0.5.0      # grava docs/balance/0.5.0.txt
-git diff --no-index docs/balance/0.4.0.txt docs/balance/0.5.0.txt
+./scripts/balance.sh 0.6.0      # grava docs/balance/0.6.0.txt
+git diff --no-index docs/balance/0.5.0.txt docs/balance/0.6.0.txt
 ```
 
 As sementes são fixas, então o mesmo código dá sempre o mesmo arquivo, e qualquer diferença vem do que mudou. Uma piora não impede a publicação, mas precisa ser intencional: se o motivo não for óbvio, registre-o em `docs/decisions.md`. Para rodar um só relatório, use o nome dele, como em `cargo test --release --lib leakage_report -- --ignored --nocapture`.
