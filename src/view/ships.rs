@@ -7,7 +7,7 @@ use super::hulls::{self, Coat, Section, ShipModel, Skin, arsenal};
 use super::markings;
 use super::meshes::{Builder, Bvh};
 use super::world::{Effect, GlowMaterial, Palette, SpriteBatch, faction_index};
-use super::wrecks::Broken;
+use super::wrecks::{Broken, REMAINS};
 use crate::sim::ShipId;
 use crate::sim::arms::{Cannon, Method, Missile, Rail, Special};
 use crate::sim::fit::{Bay, Cooling, Plating};
@@ -33,6 +33,38 @@ pub struct ClassMeshes {
     pub surface: Arc<Bvh>,
     middle: Parts,
     distant: Handle<Mesh>,
+    /// Frames since `sections` went to the graphics card, or `None` while they are not there.
+    /// They are most of the model, and a fleet far away never shows them.
+    close: Option<u32>,
+    /// Seconds since anybody looked at the ship from close by.
+    idle: f32,
+}
+
+impl ClassMeshes {
+    /// Whether the detailed hull can be drawn; the card has it a frame or two after it goes.
+    fn is_close(&self) -> bool {
+        self.close.is_some_and(|frames| frames > 2)
+    }
+
+    /// Sends the detailed hull to the graphics card, or takes it back.
+    fn bring(&mut self, model: &Hull, meshes: &mut Assets<Mesh>, close: bool) {
+        if close == self.close.is_some() {
+            return;
+        }
+        let handles = self.sections.iter().flatten();
+        for (handle, mesh) in handles.zip(model.sections.iter().flatten()) {
+            let (Some(handle), Some(mesh)) = (handle, mesh) else {
+                continue;
+            };
+            if close {
+                // Fails only for a handle of a table that is gone.
+                meshes.insert(handle.id(), mesh.clone()).ok();
+            } else {
+                meshes.remove(handle.id());
+            }
+        }
+        self.close = close.then_some(0);
+    }
 }
 
 /// What makes one ship look unlike others of its class: the parts from the workshop.
@@ -379,6 +411,10 @@ impl Detail {
 #[derive(Resource, Default)]
 struct Details(Vec<Detail>);
 
+/// Ships somebody is close enough to for their detailed hull to be worth its memory.
+#[derive(Resource, Default)]
+struct CloseUps(HashSet<Coat>);
+
 impl Details {
     fn of(&self, ship: ShipId) -> Detail {
         self.0.get(ship.0).copied().unwrap_or_default()
@@ -430,6 +466,7 @@ impl Plugin for ShipsPlugin {
         app.init_resource::<Wrecks>()
             .init_resource::<Scars>()
             .init_resource::<Details>()
+            .init_resource::<CloseUps>()
             .add_systems(Startup, build_shipyard)
             .add_systems(
                 Update,
@@ -460,6 +497,9 @@ impl Plugin for ShipsPlugin {
             );
     }
 }
+
+/// Seconds a detailed hull stays on the graphics card after the last look at it.
+const LINGER: f32 = 12.0;
 
 /// Finished models kept in main memory for ships that are not on screen.
 const KEPT: usize = 14;
@@ -608,6 +648,7 @@ fn launch_hulls(
     next: Res<super::tree::Anticipated>,
     screen: Res<State<Screen>>,
     game: Option<Res<Game>>,
+    (asked, time): (Res<CloseUps>, Res<Time>),
     mut yard: ResMut<Shipyard>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
@@ -671,7 +712,31 @@ fn launch_hulls(
     }
     // Ships still on screen hold their own handles, so nothing vanishes early.
     classes.retain(|coat, _| wanted.contains(coat));
+    let fighting = *screen.get() == Screen::Battle;
+    let mut sent = false;
+    for (coat, class) in classes.iter_mut() {
+        class.close = class.close.map(|frames| frames.saturating_add(1));
+        let Some(model) = models.get(coat) else {
+            continue;
+        };
+        // The ship on the menu is always looked at from close by.
+        if !fighting || asked.0.contains(coat) {
+            class.idle = 0.0;
+            if class.close.is_none() && !sent {
+                class.bring(model, &mut meshes, true);
+                sent = true;
+            }
+        } else {
+            class.idle += time.delta_secs();
+            if class.idle > LINGER {
+                class.bring(model, &mut meshes, false);
+            }
+        }
+    }
     // One upload per frame, so none of them causes a hitch.
+    if sent {
+        return;
+    }
     let next = wanted
         .into_iter()
         .filter(|coat| !classes.contains_key(coat))
@@ -762,12 +827,15 @@ fn middle(ship: &ShipSpec, model: &ShipModel, coat: Coat) -> Section {
 }
 
 fn load(meshes: &mut Assets<Mesh>, hull: &Hull) -> ClassMeshes {
+    let sections = hull.sections.each_ref().map(|section| {
+        let reserve = |mesh: &Option<Mesh>| mesh.as_ref().map(|_| meshes.reserve_handle());
+        section.each_ref().map(reserve)
+    });
     let mut add = |mesh: &Mesh| meshes.add(mesh.clone());
     ClassMeshes {
-        sections: hull
-            .sections
-            .each_ref()
-            .map(|section| section.each_ref().map(|mesh| mesh.as_ref().map(&mut add))),
+        close: None,
+        idle: 0.0,
+        sections,
         flags: hull.flags.clone(),
         nozzles: hull.nozzles.clone(),
         surface: hull.surface.clone(),
@@ -1143,7 +1211,7 @@ fn move_ships(
 ) {
     for (Body(id, role), mut transform, mut visibility) in &mut bodies {
         let ship = game.battle.ship(*id);
-        let gone = !ship.is_present() || wrecks.0.get(id).is_some_and(|age| *age > 75.0);
+        let gone = !ship.is_present() || wrecks.0.get(id).is_some_and(|age| *age > REMAINS);
         if gone || !details.of(*id).shows(*role) {
             visibility.set_if_neq(Visibility::Hidden);
             continue;
@@ -1156,6 +1224,8 @@ fn move_ships(
 fn choose_detail(
     game: Res<Game>,
     camera: Single<(&Transform, &Projection), With<MainCamera>>,
+    (yard, broken): (Res<Shipyard>, Res<Broken>),
+    mut asked: ResMut<CloseUps>,
     mut details: ResMut<Details>,
 ) {
     let (camera, lens) = *camera;
@@ -1164,18 +1234,32 @@ fn choose_detail(
         Projection::Orthographic(_) | Projection::Custom(_) => 1.0,
     };
     let before = std::mem::take(&mut details.0);
+    asked.0.clear();
     for ship in &game.battle.ships {
         let now = before.get(ship.id.0).copied().unwrap_or_default();
         // The telescope is always on the target, and a wreck is made of the detailed parts.
         let special =
             ship.destroyed || game.target == Some(ship.id) || game.watched().id == ship.id;
-        details.0.push(if special {
+        if ship.destroyed && !broken.contains(ship.id) {
+            // For the moment it takes to come apart it stays as it was.
+            details.0.push(now);
+            continue;
+        }
+        let wanted = if special {
             Detail::Near
         } else {
             let away = game.place(game.position(ship)).distance(camera.translation);
             let share = ship.spec.length as f32 / (away * 2.0 * (fov / 2.0).tan()).max(1e-3);
             Detail::choose(share, now)
-        });
+        };
+        // A wreck is made of its own pieces, and needs no hull.
+        if wanted != Detail::Near || ship.destroyed {
+            details.0.push(wanted);
+            continue;
+        }
+        asked.0.insert(Coat::of(&ship.spec));
+        let close = yard.hull(&ship.spec).is_some_and(ClassMeshes::is_close);
+        details.0.push(if close { wanted } else { Detail::Middle });
     }
 }
 

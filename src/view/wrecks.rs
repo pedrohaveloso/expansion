@@ -455,7 +455,7 @@ impl Plugin for WrecksPlugin {
             .add_systems(OnEnter(Screen::Battle), clear_field)
             .add_systems(
                 Update,
-                (cut_hulls, break_ships, drift)
+                (cut_hulls, break_ships, clear_remains, drift)
                     .chain()
                     .after(step_battle)
                     .run_if(in_state(Screen::Battle)),
@@ -692,6 +692,31 @@ fn break_ships(
             }
         });
     }
+}
+
+/// Seconds a wreck stays in sight.
+pub const REMAINS: f32 = 75.0;
+
+/// Takes away the wrecks nobody sees any more, and the pieces of a class once none is left.
+/// Those are cut again, away from the graphics card, while a ship of the class still flies.
+fn clear_remains(
+    mut commands: Commands,
+    game: Res<Game>,
+    wrecks: Res<Wrecks>,
+    broken: Res<Broken>,
+    mut breakers: ResMut<Breakers>,
+    pieces: Query<(Entity, &Piece)>,
+) {
+    for (entity, piece) in &pieces {
+        if wrecks.age(piece.ship) > REMAINS {
+            commands.entity(entity).despawn();
+        }
+    }
+    let ships = &game.battle.ships;
+    breakers.ready.retain(|coat, _| {
+        let mut wrecked = ships.iter().filter(|ship| broken.contains(ship.id));
+        wrecked.any(|ship| Coat::of(&ship.spec) == *coat && wrecks.age(ship.id) <= REMAINS)
+    });
 }
 
 fn drift(

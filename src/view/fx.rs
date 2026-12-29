@@ -5,9 +5,10 @@ use super::game::{Game, Screen, step_battle};
 use super::hulls::{pod_nozzles, pod_scale};
 use super::noise::hash;
 use super::settings::Settings;
-use super::ships::{Scars, Shipyard};
+use super::ships::{Scars, Shipyard, Wrecks};
 use super::sprites::{Batches, Kind, Page, Sheet, Spot, SpriteMaterial};
 use super::world::Palette;
+use super::wrecks::{Piece, REMAINS};
 use crate::sim::arms::{Method, Missile};
 use crate::sim::damage::{Impact, Outcome, Weapon};
 use crate::sim::ship::{Core, ModuleState, Ship};
@@ -651,8 +652,8 @@ fn react(
             | Event::ModuleDamaged { .. }
             | Event::ModuleRepaired { .. }
             | Event::CrewHurt { .. }
-            | Event::HelmRelieved { .. }
             | Event::OfficerHurt { .. }
+            | Event::HelmRelieved { .. }
             | Event::FireStarted { .. }
             | Event::CoreBreaching { .. } => {}
         }
@@ -762,7 +763,25 @@ fn show_impact(
     fx.trim_leaks();
 }
 
-fn simulate(game: Res<Game>, mut fx: ResMut<Fx>) {
+/// A piece of a wreck: where it is and how fast it leaves, in the world.
+fn shard(
+    game: &Game,
+    pieces: &Query<(&Piece, &Transform), With<Children>>,
+    ship: &Ship,
+    pick: impl Fn(&Piece) -> f32,
+) -> Option<(DVec3, DVec3)> {
+    let own = pieces.iter().filter(|(piece, _)| piece.ship == ship.id);
+    let (piece, place) = own.min_by(|a, b| pick(a.0).total_cmp(&pick(b.0)))?;
+    let at = game.position(ship) + ship.rot * place.translation.as_dvec3();
+    Some((at, ship.vel + ship.rot * piece.velocity.as_dvec3()))
+}
+
+fn simulate(
+    game: Res<Game>,
+    wrecks: Res<Wrecks>,
+    pieces: Query<(&Piece, &Transform), With<Children>>,
+    mut fx: ResMut<Fx>,
+) {
     if game.paused {
         return;
     }
@@ -795,7 +814,12 @@ fn simulate(game: Res<Game>, mut fx: ResMut<Fx>) {
     });
     for (ship, place, size) in due {
         let ship = game.battle.ship(ship);
-        fx.explosion(game.position(ship) + place, ship.vel, size);
+        // It goes off in the piece that was closest, wherever that is by now.
+        let local = (ship.rot.inverse() * place).as_vec3();
+        let near = |piece: &Piece| piece.center.distance_squared(local);
+        let (at, vel) =
+            shard(&game, &pieces, ship, near).unwrap_or((game.position(ship) + place, ship.vel));
+        fx.explosion(at, vel, size);
     }
 
     let leaks = std::mem::take(&mut fx.leaks);
@@ -837,10 +861,17 @@ fn simulate(game: Res<Game>, mut fx: ResMut<Fx>) {
             }
         }
         let burning = ship.modules.iter().any(|m| m.fire > 0.05);
-        if ship.destroyed && fx.roll() < dt * 6.0 {
-            let pos = ship.to_world(fx.direction() * ship.spec.length * 0.2);
-            fx.fire(pos, ship.vel, [1.4, 5.5], 0.7);
-            fx.gas(pos, ship.vel, [2.0, 9.0], 2.0, SOOT, 0.22);
+        if ship.destroyed {
+            // The pieces smoulder less and less, until nothing is left to see.
+            let left = 1.0 - wrecks.age(ship.id) / REMAINS;
+            if fx.roll() < dt * 6.0 * left {
+                let spot = (fx.direction() * ship.spec.length * 0.4).as_vec3();
+                let near = |piece: &Piece| piece.center.distance_squared(spot);
+                if let Some((pos, vel)) = shard(&game, &pieces, ship, near) {
+                    fx.fire(pos, vel, [1.4, 5.5], 0.7);
+                    fx.gas(pos, vel, [2.0, 9.0], 2.0, SOOT, 0.22);
+                }
+            }
         } else if burning && fx.roll() < dt * 10.0 {
             let pos = ship.to_world(fx.direction() * ship.spec.length * 0.08);
             fx.fire(pos, ship.vel, [0.8, 3.2], 0.45);
