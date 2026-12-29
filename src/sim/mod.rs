@@ -37,7 +37,7 @@ use ordnance::{Decoy, Round, Seek, Torpedo};
 use sense::{SIDES, Track};
 use serde::{Deserialize, Serialize};
 use share::among_cores;
-use ship::{Health, ModuleState, Ship};
+use ship::{Controls, Health, ModuleState, Ship};
 use spec::{ModuleKind, Role, ShipClass, ShipSpec, spec};
 use special::Beam;
 use std::sync::Arc;
@@ -209,6 +209,8 @@ pub struct Battle {
     /// Filled by `step`; the caller drains it.
     pub events: Vec<Event>,
     pilots: Vec<Option<Pilot>>,
+    /// Controls on their way to a ship; see `script`.
+    script: Option<(ShipId, Controls)>,
     /// What each side makes of each ship, in the same order as the ships.
     tracks: Vec<[Track; SIDES]>,
     /// Nobody hides from anybody.
@@ -314,6 +316,7 @@ impl Battle {
             tallies: Vec::new(),
             events: Vec::new(),
             pilots: Vec::new(),
+            script: None,
             tracks: Vec::new(),
             bare: false,
             gift: None,
@@ -431,6 +434,9 @@ impl Battle {
                 ship.controls = orders;
             }
         }
+        if let Some((ship, controls)) = self.script.take() {
+            self.ships[ship.0].controls = controls;
+        }
         if self.replica.is_some() {
             self.step_replica();
             return;
@@ -472,6 +478,15 @@ impl Battle {
                 self.ships[index].withdrawn = true;
             }
         }
+    }
+
+    /// Controls a ship takes in the next step, at the moment the captains decide.
+    pub fn script(&mut self, ship: ShipId, controls: Controls) {
+        self.script = Some((ship, controls));
+    }
+
+    pub fn has_pilot(&self, ship: ShipId) -> bool {
+        self.pilots[ship.0].is_some()
     }
 
     /// Every ship of a side that can still fly leaves at once.

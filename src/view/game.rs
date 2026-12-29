@@ -169,8 +169,9 @@ pub fn launch(
 /// is enough to have the same battle again.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Tape {
-    /// Controls of our ship, whoever set them, from the step written beside them on.
-    controls: Vec<(u64, Controls)>,
+    /// Controls of our ship from the step written beside them on, and whether the autopilot
+    /// set them.
+    controls: Vec<(u64, bool, Controls)>,
     /// Orders to the squadron and the step they were given at.
     commands: Vec<(u64, Command)>,
     /// How much of each was played.
@@ -181,8 +182,10 @@ impl Tape {
     /// Writes down what ruled the step just taken.
     fn note(&mut self, battle: &Battle, ship: ShipId) {
         let now = &battle.ship(ship).controls;
-        if self.controls.last().is_none_or(|(_, last)| last != now) {
-            self.controls.push((battle.ticks, now.clone()));
+        let pilot = battle.has_pilot(ship);
+        let same = |(_, by, last): &(u64, bool, Controls)| *by == pilot && last == now;
+        if !self.controls.last().is_some_and(same) {
+            self.controls.push((battle.ticks, pilot, now.clone()));
         }
     }
 
@@ -196,12 +199,18 @@ impl Tape {
             battle.order_wing(ship, *command);
             self.played[1] += 1;
         }
-        while let Some((_, controls)) = self
+        while let Some((_, pilot, controls)) = self
             .controls
             .get(self.played[0])
-            .filter(|(tick, _)| *tick <= battle.ticks + 1)
+            .filter(|(tick, ..)| *tick <= battle.ticks + 1)
         {
-            battle.ships[ship.0].controls = controls.clone();
+            // A person has their hands on the controls before the others think, and the
+            // autopilot decides along with them.
+            if *pilot {
+                battle.script(ship, controls.clone());
+            } else {
+                battle.ships[ship.0].controls = controls.clone();
+            }
             self.played[0] += 1;
         }
     }
