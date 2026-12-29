@@ -3,7 +3,8 @@
 
 use super::camera::{Assist, Helm, MainCamera, TelescopeImage, Trigger, concerns};
 use super::chart::{Chart, trip};
-use super::console::{self, HOT, Names};
+use super::chronicle::toll_words;
+use super::console::{self, HOT, Names, clock};
 use super::damage::{self, state_color};
 use super::game::{Game, Mode, Screen, step_battle};
 use super::glyphs::{Glyph, of_module};
@@ -13,13 +14,15 @@ use super::ui::{
     BAD, CONSOLE, DIM, FOE, FRIEND, GOOD, INK, PLATE, RIM, Style, TEXT, WARN, column, distance,
     row, set_text, side_color,
 };
+use crate::sim::crew::{Health, Toll};
+use crate::sim::fuel::Fuel;
 use crate::sim::hangar::{FLIGHTS, Sortie};
 use crate::sim::math::lead_direction;
 use crate::sim::mission::{Fate, Objective};
 use crate::sim::navigation::{AT_REST, stopping_distance};
 use crate::sim::ordnance::{Decoy, rail_solution};
-use crate::sim::ship::{Core, Health, ModuleState, Ship};
-use crate::sim::spec::ModuleKind;
+use crate::sim::ship::{Core, ModuleState, Ship};
+use crate::sim::spec::{ModuleKind, Role};
 use crate::sim::{Battle, ESCAPE_RANGE, Event, Loss, ShipId, Verdict};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
@@ -121,6 +124,8 @@ struct Note {
     age: f32,
     /// How many times it happened in a row.
     times: u32,
+    /// People this line counts, all of one trade.
+    lost: Option<(Role, Toll)>,
 }
 
 #[derive(Resource, Default)]
@@ -141,8 +146,35 @@ impl Log {
                 color,
                 age: 0.0,
                 times: 1,
+                lost: None,
             });
         }
+        self.trim();
+    }
+
+    /// People lost one after the other add up on the line of their trade.
+    fn count(&mut self, role: Role, toll: Toll) {
+        let same = |note: &Note| note.lost.is_some_and(|(trade, _)| trade == role);
+        let before = self.0.iter().position(same).map(|at| self.0.remove(at));
+        let before = before.and_then(|note| note.lost);
+        let toll = before.map_or(toll, |(_, before)| before.plus(toll));
+        let (glyph, color) = if toll.dead > 0 {
+            (Glyph::Skull, BAD)
+        } else {
+            (Glyph::Crew, WARN)
+        };
+        self.0.push(Note {
+            glyph,
+            text: format!("{}: {}", role.department(), toll_words(toll)),
+            color,
+            age: 0.0,
+            times: 1,
+            lost: Some((role, toll)),
+        });
+        self.trim();
+    }
+
+    fn trim(&mut self) {
         let excess = self.0.len().saturating_sub(LOG_LINES);
         self.0.drain(..excess);
     }
@@ -560,6 +592,11 @@ fn write_log(
         if !mine && is_noise(&game, event) {
             continue;
         }
+        if let Event::CrewHurt { ship, squad, toll } = event
+            && mine
+        {
+            log.count(game.battle.ship(*ship).crew[*squad].role, *toll);
+        }
         if let Some((text, color)) = describe(&game, event, mine) {
             log.add(mark(&game, event), text, color);
         }
@@ -609,8 +646,10 @@ fn mark(game: &Game, event: &Event) -> Glyph {
         Event::ModuleDamaged { ship, module, .. } | Event::ModuleRepaired { ship, module, .. } => {
             of_module(game.battle.ship(*ship).spec.modules[*module].kind)
         }
-        Event::CrewHurt { health, .. } if *health == Health::Dead => Glyph::Skull,
-        Event::CrewHurt { .. } | Event::HelmRelieved { .. } => Glyph::Crew,
+        Event::OfficerHurt { health, .. } if *health == Health::Dead => Glyph::Skull,
+        Event::CrewHurt { .. } | Event::OfficerHurt { .. } | Event::HelmRelieved { .. } => {
+            Glyph::Crew
+        }
         Event::CoreBreaching { .. } | Event::CoreEjected { .. } => Glyph::Reactor,
         Event::TorpedoLaunched { .. } | Event::TorpedoKilled { .. } => Glyph::Missiles,
         Event::Collision { .. } | Event::RockHit { .. } => Glyph::Rock,
@@ -754,21 +793,20 @@ fn describe(game: &Game, event: &Event, mine: bool) -> Option<(String, Color)> {
             ),
             GOOD,
         ),
-        Event::CrewHurt {
+        Event::OfficerHurt {
             ship,
-            member,
-            role,
+            officer,
             health,
         } if mine => {
-            let name = &game.battle.ship(*ship).crew[*member].name;
-            let post = role.department();
+            let officer = &game.battle.ship(*ship).officers[*officer];
+            let who = format!("{} ({})", officer.name, officer.post.name());
             if *health == Health::Dead {
-                (format!("Perdemos {name} ({post})"), BAD)
+                (format!("Perdemos {who}"), BAD)
             } else {
-                (format!("{name} ({post}) com ferimentos"), WARN)
+                (format!("{who} com ferimentos"), WARN)
             }
         }
-        Event::HelmRelieved { .. } if mine => ("Outro tripulante assumiu o leme".into(), WARN),
+        Event::HelmRelieved { .. } if mine => ("Outra equipe assumiu o leme".into(), WARN),
         Event::FireStarted { ship, module } if mine => {
             (format!("Fogo: {}", part(ship, *module).name()), BAD)
         }
@@ -799,7 +837,7 @@ fn describe(game: &Game, event: &Event, mine: bool) -> Option<(String, Color)> {
         Event::Defeated { ship, fate, .. } => {
             let name = game.call(*ship);
             let text = match fate {
-                Fate::CrewLost => format!("{name}: ninguém responde a bordo"),
+                Fate::CrewLost => format!("{name}: sem gente para operar"),
                 Fate::Disabled => format!("{name} à deriva"),
                 Fate::Withdrew => format!("{name} escapou"),
                 // The explosion already has its own line.
@@ -823,6 +861,7 @@ fn describe(game: &Game, event: &Event, mine: bool) -> Option<(String, Color)> {
         Event::Lance { .. } => ("Ogiva dirigida detonada".into(), WARN),
         Event::ModuleRepaired { .. }
         | Event::CrewHurt { .. }
+        | Event::OfficerHurt { .. }
         | Event::HelmRelieved { .. }
         | Event::FireStarted { .. }
         | Event::RailFired { .. }
@@ -878,7 +917,7 @@ fn last_words(game: &Game) -> String {
         Some((Fate::MagazineExploded, _)) => "Nave perdida: o paiol explodiu",
         Some((Fate::CargoExploded, _)) => "Nave perdida: a carga explodiu",
         Some((Fate::Collision, _)) => "Nave perdida em uma colisão",
-        Some((Fate::CrewLost, _)) => "Nave perdida: a tripulação morreu",
+        Some((Fate::CrewLost, _)) => "Nave perdida: sem gente para operar",
         Some((Fate::Disabled, _)) => "Nave à deriva",
         Some((Fate::Withdrew, _)) => "Você deixou a batalha",
         None => "",
@@ -946,6 +985,19 @@ fn alert(me: &Ship, threats: &[(usize, f64)], clarity: f64) -> (String, Color) {
         let plural = if count > 1 { "mísseis" } else { "míssil" };
         let tint = if *time < 6.0 { BAD } else { WARN };
         return (format!("{count} {plural}, {time:.0} s"), tint);
+    }
+    match me.fuel() {
+        Fuel::Dry(None) => {
+            return (say("Sem propelente: conserte um tanque {N}"), BAD);
+        }
+        Fuel::Dry(Some(wait)) => {
+            let words = format!("Sem propelente: o motor volta em {}", clock(wait));
+            return (words, WARN);
+        }
+        Fuel::Leaking(left) => {
+            return (format!("Tanque vazando: seca em {}", clock(left)), BAD);
+        }
+        Fuel::Fine => {}
     }
     if clarity < 0.6 {
         return ("Sensores sob interferência".into(), WARN);

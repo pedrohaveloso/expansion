@@ -4,7 +4,7 @@
 use super::camera::MainCamera;
 use super::chronicle::{damage_lines, outcome_words};
 use super::game::Screen;
-use super::ghost::{HologramAssets, Inside, spawn_ghost};
+use super::ghost::{HologramAssets, Inside, health_at, seats, spawn_ghost};
 use super::menu::{CONTENT, Page, group_title, page_title, spawn_sheet};
 use super::sheet;
 use super::ships::Shipyard;
@@ -14,7 +14,8 @@ use super::ui::{
 };
 use crate::sim::ShipId;
 use crate::sim::arms::{Belt, Cannon, Method, Missile, Rail, Slug, Special};
-use crate::sim::ship::{Health, Ship};
+use crate::sim::crew::Health;
+use crate::sim::ship::Ship;
 use crate::sim::spec::{Faction, ShipClass, ShipSpec, spec};
 use crate::sim::trial::{Threat, Trial, shoot};
 use bevy::math::DVec3;
@@ -503,7 +504,7 @@ fn paint_parts(
         };
         let wanted = match *part {
             Inside::Module(index) => assets.part(trial.ship.modules[index].state()),
-            Inside::Person(index) => assets.person(trial.ship.crew[index].health),
+            Inside::Person(squad, seat) => assets.person(health_at(&trial.ship.crew[squad], seat)),
         };
         if material.0 != wanted {
             material.0 = wanted;
@@ -547,10 +548,13 @@ fn write_readings(
                 (percent_of(trial.odds.failing), ink(trial.odds.failing))
             }
             (Reading::Hurt, Some(trial)) => {
-                let aboard = trial.ship.crew.len();
+                let aboard = trial.ship.spec.complement();
                 let hurt = format!("{:.1}", trial.odds.hurt).replace('.', ",");
-                let share = trial.odds.hurt / aboard as f64;
-                (format!("{hurt} de {aboard}"), ink(share))
+                let share = trial.odds.hurt / f64::from(aboard);
+                (
+                    format!("{hurt} de {}", sheet::thousands(f64::from(aboard))),
+                    ink(share),
+                )
             }
             (Reading::Line(index), Some(_)) => {
                 let rest = lines.len().saturating_sub(LINES);
@@ -610,9 +614,12 @@ fn draw_path(page: Res<Page>, stand: Res<Stand>, mut gizmos: Gizmos<Path>) {
             .circle(ring, (spread as f32).max(1.0), TEXT.with_alpha(0.55))
             .resolution(64);
     }
-    for person in trial.ship.crew.iter().filter(|c| c.health == Health::Dead) {
-        let at = Isometry3d::from_translation(person.position.as_vec3());
-        gizmos.sphere(at, length / 90.0, BAD);
+    for (index, squad) in trial.ship.crew.iter().enumerate() {
+        for (seat, place) in seats(&trial.ship.spec, index).enumerate() {
+            if health_at(squad, seat) == Health::Dead {
+                gizmos.sphere(Isometry3d::from_translation(place), length / 90.0, BAD);
+            }
+        }
     }
 }
 

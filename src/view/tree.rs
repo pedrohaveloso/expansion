@@ -498,12 +498,12 @@ fn left(column: usize) -> f32 {
 }
 
 /// The skies each nation fought under, era by era.
-fn skies(faction: Faction) -> [field::Place; 5] {
+fn skies(faction: Faction) -> [field::Place; 6] {
     use field::Place::{Belt, Comet, Earth, Graveyard, Jupiter, Mars, Moon, Rings, Saturn, Venus};
     match faction {
-        Faction::Earth => [Earth, Moon, Mars, Belt, Jupiter],
-        Faction::Venus => [Venus, Moon, Comet, Mars, Saturn],
-        Faction::Saturn => [Rings, Belt, Saturn, Graveyard, Jupiter],
+        Faction::Earth => [Earth, Moon, Mars, Belt, Jupiter, Saturn],
+        Faction::Venus => [Venus, Moon, Comet, Mars, Saturn, Jupiter],
+        Faction::Saturn => [Rings, Belt, Saturn, Graveyard, Jupiter, Comet],
     }
 }
 

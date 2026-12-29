@@ -167,7 +167,7 @@ const TILE: Paint = [0.045, 0.047, 0.055];
 pub fn trim(ship: &ShipSpec, surface: &Bvh) -> Section {
     let paint = coated(ship.faction, ship.fit.paint);
     let mut s = Section::new();
-    let mut dice = Dice(ship.class as u32 * 11 + 3, 0);
+    let mut dice = Dice(ship.class.serial() * 11 + 3, 0);
     let long = (ship.length as f32 / 20.0).clamp(2.4, 7.0);
     match ship.fit.plating {
         Plating::Plain => {}

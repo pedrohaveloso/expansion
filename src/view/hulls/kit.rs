@@ -97,8 +97,10 @@ impl<'a> Kit<'a> {
             ship,
             p,
             s: Section::new(),
-            dice: Dice(ship.class as u32 * 7 + 211, 0),
-            k: (ship.length as f32 / 66.0).powf(0.45).clamp(0.7, 1.7),
+            dice: Dice(ship.class.serial() * 7 + 211, 0),
+            k: (ship.length as f32 / 66.0)
+                .powf(0.45)
+                .clamp(0.7, if ship.length > 220.0 { 2.4 } else { 1.7 }),
             flags: Vec::new(),
         }
     }

@@ -35,6 +35,34 @@ impl Rng {
         self.unit() < probability
     }
 
+    /// How many of `count` tries succeed, each with the same chance.
+    pub fn binomial(&mut self, count: u32, chance: f64) -> u32 {
+        let chance = chance.clamp(0.0, 1.0);
+        if count == 0 || chance <= 0.0 {
+            return 0;
+        }
+        if chance > 0.5 {
+            return count - self.binomial(count, 1.0 - chance);
+        }
+        let (tries, miss) = (f64::from(count), 1.0 - chance);
+        let mean = tries * chance;
+        if mean > 30.0 {
+            let drawn = mean + self.normal() * (mean * miss).sqrt();
+            return drawn.round().clamp(0.0, tries) as u32;
+        }
+        // One number tells which slice of the distribution was drawn.
+        let mut left = self.unit();
+        let mut slice = miss.powf(tries);
+        for hits in 0..count {
+            if left < slice {
+                return hits;
+            }
+            left -= slice;
+            slice *= chance / miss * f64::from(count - hits) / f64::from(hits + 1);
+        }
+        count
+    }
+
     /// Index in `0..len`. `len` must not be zero.
     pub fn index(&mut self, len: usize) -> usize {
         (self.next_u64() % len as u64) as usize

@@ -753,7 +753,7 @@ pub fn ship_cannon(model: Cannon, coat: Coat) -> Section {
 fn dress(s: &mut Section, coat: Coat) {
     let class = coat.class;
     let paint = coated(class.faction(), coat.paint);
-    let mut dice = Dice(class as u32 * 13 + 5, 0);
+    let mut dice = Dice(class.serial() * 13 + 5, 0);
     let tone = match (dice.roll() * 4.0) as u32 {
         0 => paint.main,
         1 => paint.second,

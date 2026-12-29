@@ -6,10 +6,11 @@ use super::glyphs::Glyph;
 use super::hud::describe_module;
 use super::plan::{self, Layout, Looks, Trace};
 use super::ui::{BAD, Clickable, FOE, FRIEND, Style, TRACK, Tone, WARN, clickable, set_text};
+use crate::sim::crew::Toll;
 use crate::sim::damage::{Impact, Outcome, Weapon};
 use crate::sim::mission::Fate;
-use crate::sim::ship::{Health, ModuleState, Ship};
-use crate::sim::spec::ModuleKind;
+use crate::sim::ship::{ModuleState, Ship};
+use crate::sim::spec::{ModuleKind, Role};
 use crate::sim::{Event, Loss, ShipId};
 use bevy::math::DVec3;
 use bevy::prelude::*;
@@ -196,7 +197,7 @@ impl Chronicle {
         if end.is_some() {
             self.out.push(ship.id);
         }
-        let value = weight(me, ship.id, by, impact);
+        let value = weight(me, ship.id, by, ship.spec.complement(), impact);
         if value < GRAVE {
             return;
         }
@@ -250,8 +251,9 @@ fn fate_of(loss: Loss) -> Fate {
     }
 }
 
-/// How much a hit matters to whoever flies `subject`; zero means not at all.
-pub fn weight(subject: ShipId, ship: ShipId, by: ShipId, impact: &Impact) -> f32 {
+/// How much a hit matters to whoever flies `subject`; zero means not at all. `crew` is how
+/// many people the ship that was hit sails with.
+pub fn weight(subject: ShipId, ship: ShipId, by: ShipId, crew: u32, impact: &Impact) -> f32 {
     if ship != subject && by != subject {
         return 0.0;
     }
@@ -272,7 +274,33 @@ pub fn weight(subject: ShipId, ship: ShipId, by: ShipId, impact: &Impact) -> f32
     if impact.fatal.is_some() {
         weight += 10.0;
     }
-    weight + impact.crew.len() as f32 * 1.2
+    let toll = impact.toll();
+    let lost = f32::from(toll.dead) + f32::from(toll.wounded) * 0.5;
+    // A tenth of the crew matters as much as a part.
+    weight + (lost / crew.max(1) as f32 * 10.0).min(6.0)
+}
+
+/// Trades of a crew, in the order the screens show them.
+pub const ROLES: [(Role, Glyph); 4] = [
+    (Role::Pilot, Glyph::Bridge),
+    (Role::Gunner, Glyph::Turret),
+    (Role::Engineer, Glyph::Wrench),
+    (Role::Sensors, Glyph::Sensors),
+];
+
+/// How many died and how many were hurt.
+pub fn toll_words(toll: Toll) -> String {
+    let many = |count: u16, one: &str, more: &str| match count {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        _ => Some(format!("{count} {more}")),
+    };
+    let words = [
+        many(toll.dead, "morto", "mortos"),
+        many(toll.wounded, "ferido", "feridos"),
+    ];
+    let words: Vec<String> = words.into_iter().flatten().collect();
+    words.join(" e ")
 }
 
 pub fn outcome_words(outcome: Outcome) -> &'static str {
@@ -287,12 +315,15 @@ pub fn outcome_words(outcome: Outcome) -> &'static str {
 /// What a hit did, people first and then the parts, the worst ones on top.
 pub fn damage_lines(ship: &Ship, impact: &Impact) -> Vec<(String, Color)> {
     let mut lines: Vec<(String, Color)> = Vec::new();
-    for (member, health) in &impact.crew {
-        let role = ship.crew[*member].role.name();
-        lines.push(match health {
-            Health::Dead => (format!("{role} morto"), BAD),
-            Health::Wounded | Health::Fit => (format!("{role} ferido"), WARN),
-        });
+    for (role, _) in ROLES {
+        let squads = impact.crew.iter();
+        let toll = squads
+            .filter(|(squad, _)| ship.crew[*squad].role == role)
+            .fold(Toll::default(), |sum, (_, toll)| sum.plus(*toll));
+        if !toll.is_empty() {
+            let tint = if toll.dead > 0 { BAD } else { WARN };
+            lines.push((format!("{}: {}", role.department(), toll_words(toll)), tint));
+        }
     }
     let mut modules: Vec<_> = impact.modules.iter().collect();
     modules.sort_by(|a, b| {
@@ -596,14 +627,6 @@ fn tell(hit: &Hit) -> String {
     }
     let hurt: Vec<String> =
         parts(&|state| matches!(state, ModuleState::Damaged | ModuleState::Critical));
-    let people = |health: Health| {
-        let count = impact.crew.iter().filter(|(_, h)| *h == health).count();
-        match count {
-            0 => None,
-            1 => Some("1 tripulante".to_string()),
-            _ => Some(format!("{count} tripulantes")),
-        }
-    };
     let mut deeds = Vec::new();
     if !gone.is_empty() {
         deeds.push(format!("destruiu {}", list_of(&gone)));
@@ -611,11 +634,13 @@ fn tell(hit: &Hit) -> String {
     if !hurt.is_empty() {
         deeds.push(format!("danificou {}", list_of(&hurt)));
     }
-    if let Some(dead) = people(Health::Dead) {
-        deeds.push(format!("matou {dead}"));
-    }
-    if let Some(wounded) = people(Health::Wounded) {
-        deeds.push(format!("feriu {wounded}"));
+    let toll = impact.toll();
+    for (count, verb) in [(toll.dead, "matou"), (toll.wounded, "feriu")] {
+        match count {
+            0 => {}
+            1 => deeds.push(format!("{verb} 1 tripulante")),
+            _ => deeds.push(format!("{verb} {count} tripulantes")),
+        }
     }
     match impact.fatal {
         Some(Loss::Magazine) => deeds.push("detonou o paiol".into()),
@@ -628,7 +653,7 @@ fn tell(hit: &Hit) -> String {
         Some(Fate::ReactorExploded) => " O reator falhou e explodiu depois.",
         Some(Fate::MagazineExploded) => " O paiol detonou depois.",
         Some(Fate::CargoExploded) => " A carga explodiu depois.",
-        Some(Fate::CrewLost) => " Não restou ninguém vivo a bordo.",
+        Some(Fate::CrewLost) => " Restou gente de menos para operar a nave.",
         Some(Fate::Disabled) => " A nave ficou à deriva, sem motor nem armas.",
         Some(Fate::Collision | Fate::Withdrew) | None => "",
     };
@@ -777,7 +802,13 @@ mod tests {
             (bridge, ModuleState::Destroyed),
             (sensors, ModuleState::Critical),
         ];
-        shot.impact.crew = vec![(0, Health::Dead)];
+        shot.impact.crew = vec![(
+            0,
+            Toll {
+                dead: 1,
+                wounded: 0,
+            },
+        )];
         assert_eq!(
             tell(&shot),
             "O tiro de railgun entrou pela proa, destruiu a ponte, danificou os sensores \

@@ -4,9 +4,8 @@
 use super::super::arms::{Cannon, Missile, Rail};
 use super::super::fit::Fit;
 use super::super::passages::Passages;
-use super::super::spec::{Faction, ModuleKind as K, Role, ShipClass, ShipSpec};
+use super::super::spec::{Faction, ModuleKind as K, ShipClass, ShipSpec};
 use super::{Layout, arms, turn_acceleration, turn_rate};
-use Role::{Engineer, Gunner, Pilot, Sensors};
 
 /// Saturn raider: a converted ice tug with a truss spine and bolted-on armament.
 pub(super) fn prometheus() -> ShipSpec {
@@ -15,8 +14,8 @@ pub(super) fn prometheus() -> ShipSpec {
     l.hull([0.0, 0.0, 0.0], [1.7, 1.7, 13.0], 21.0);
     l.hull([6.2, -0.5, -2.0], [2.6, 3.0, 6.0], 23.0);
     l.hull([0.0, 0.0, 17.5], [5.2, 5.2, 5.0], 31.0);
-    let bridge = l.module(K::Bridge, [0.0, 1.0, -21.5], [3.2, 2.4, 2.4]);
-    let engineering = l.module(K::Engineering, [0.0, 0.4, -16.0], [3.2, 2.4, 1.8]);
+    l.module(K::Bridge, [0.0, 1.0, -21.5], [3.2, 2.4, 2.4]);
+    l.module(K::Engineering, [0.0, 0.4, -16.0], [3.2, 2.4, 1.8]);
     l.module(K::Quarters, [6.2, -0.5, -4.4], [1.8, 2.0, 2.4]);
     l.module(K::Reactor, [0.0, 0.0, 18.0], [3.2, 3.2, 3.6]);
     l.module(K::Drive, [0.0, 0.0, 27.0], [3.8, 3.8, 3.8]);
@@ -57,8 +56,6 @@ pub(super) fn prometheus() -> ShipSpec {
     l.pdc([0.0, -3.7, -15.0], [0.0, -1.0, 0.0]);
     l.pdc([8.8, 0.0, -4.0], [1.0, 0.0, 0.0]);
     l.pdc([-5.2, 0.0, 15.0], [-1.0, 0.0, 0.2]);
-    l.crew(bridge, &[Pilot, Gunner, Sensors, Gunner]);
-    l.crew(engineering, &[Engineer, Engineer, Pilot, Engineer]);
     ShipSpec {
         class: ShipClass::Prometheus,
         faction: Faction::Saturn,
@@ -84,7 +81,9 @@ pub(super) fn prometheus() -> ShipSpec {
         arms: arms(Missile::Arpao, Rail::Pua, Cannon::Prego),
         hull: l.hull,
         modules: l.modules,
-        crew: l.crew,
+        crew: Vec::new(),
+        skeleton: 0,
+        parties: 0,
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
@@ -103,9 +102,9 @@ pub(super) fn iapetus() -> ShipSpec {
     l.hull([12.0, 0.0, -18.0], [6.5, 7.0, 16.0], 58.0);
     l.hull([-12.0, 0.0, -18.0], [6.5, 7.0, 16.0], 58.0);
     l.hull([0.0, 0.0, 46.0], [11.0, 11.0, 13.0], 74.0);
-    let bridge = l.module(K::Bridge, [0.0, 2.0, -60.0], [6.0, 4.0, 3.5]);
-    let quarters = l.module(K::Quarters, [0.0, 1.0, -50.0], [6.5, 4.5, 4.0]);
-    let engineering = l.module(K::Engineering, [0.0, 0.0, 37.0], [6.0, 6.0, 3.0]);
+    l.module(K::Bridge, [0.0, 2.0, -60.0], [6.0, 4.0, 3.5]);
+    l.module(K::Quarters, [0.0, 1.0, -50.0], [6.5, 4.5, 4.0]);
+    l.module(K::Engineering, [0.0, 0.0, 37.0], [6.0, 6.0, 3.0]);
     l.module(K::Reactor, [0.0, 0.0, 49.0], [6.8, 6.8, 7.0]);
     l.module(K::Drive, [0.0, 0.0, 69.0], [8.6, 8.6, 9.0]);
     l.mirrored(K::Tank, [12.5, 0.0, 17.0], [8.0, 8.0, 8.0]);
@@ -151,9 +150,6 @@ pub(super) fn iapetus() -> ShipSpec {
     l.pdc([0.0, 11.0, 40.0], [0.0, 1.0, 0.1]);
     l.pdc([7.0, -11.0, 50.0], [0.4, -1.0, 0.2]);
     l.pdc([-7.0, -11.0, 50.0], [-0.4, -1.0, 0.2]);
-    l.crew(bridge, &[Pilot, Gunner, Sensors, Gunner, Pilot, Sensors]);
-    l.crew(quarters, &[Gunner, Engineer, Gunner, Engineer, Pilot]);
-    l.crew(engineering, &[Engineer, Engineer, Engineer, Engineer]);
     ShipSpec {
         class: ShipClass::Iapetus,
         faction: Faction::Saturn,
@@ -179,7 +175,9 @@ pub(super) fn iapetus() -> ShipSpec {
         arms: arms(Missile::Picareta, Rail::Malho, Cannon::Lixa),
         hull: l.hull,
         modules: l.modules,
-        crew: l.crew,
+        crew: Vec::new(),
+        skeleton: 0,
+        parties: 0,
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
@@ -198,8 +196,8 @@ pub(super) fn daphnis() -> ShipSpec {
     l.hull([4.2, 0.0, -1.0], [2.0, 2.2, 5.6], 21.0);
     l.hull([-4.2, 0.0, -1.0], [2.0, 2.2, 5.6], 21.0);
     l.hull([0.0, 0.0, 10.4], [3.4, 3.4, 3.6], 28.0);
-    let bridge = l.module(K::Bridge, [0.0, 0.8, -14.4], [1.9, 1.5, 1.6]);
-    let engineering = l.module(K::Engineering, [0.0, 0.6, -10.8], [1.9, 1.5, 1.3]);
+    l.module(K::Bridge, [0.0, 0.8, -14.4], [1.9, 1.5, 1.6]);
+    l.module(K::Engineering, [0.0, 0.6, -10.8], [1.9, 1.5, 1.3]);
     l.module(K::Quarters, [0.0, 0.0, 7.6], [1.8, 1.8, 0.8]);
     l.module(K::Reactor, [0.0, 0.0, 10.8], [2.0, 2.0, 2.2]);
     l.module(K::Drive, [0.0, 0.0, 17.0], [2.6, 2.6, 3.0]);
@@ -226,8 +224,6 @@ pub(super) fn daphnis() -> ShipSpec {
     }
     l.pdc([0.0, 3.0, -9.6], [0.0, 1.0, 0.0]);
     l.pdc([0.0, -3.4, 10.0], [0.0, -1.0, 0.1]);
-    l.crew(bridge, &[Pilot, Gunner, Sensors]);
-    l.crew(engineering, &[Engineer, Engineer]);
     ShipSpec {
         class: ShipClass::Daphnis,
         faction: Faction::Saturn,
@@ -253,7 +249,9 @@ pub(super) fn daphnis() -> ShipSpec {
         arms: arms(Missile::Rebite, Rail::Pua, Cannon::Prego),
         hull: l.hull,
         modules: l.modules,
-        crew: l.crew,
+        crew: Vec::new(),
+        skeleton: 0,
+        parties: 0,
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
@@ -285,9 +283,9 @@ pub(super) fn titan() -> ShipSpec {
         l.hull([side, 0.0, -32.0], [9.0, 1.6, 1.6], 20.0);
         l.hull([0.0, side, -32.0], [1.6, 9.0, 1.6], 20.0);
     }
-    let bridge = l.module(K::Bridge, [0.0, 1.0, -70.0], [7.0, 5.0, 4.0]);
-    let quarters = l.module(K::Quarters, [0.0, 0.0, -57.0], [8.0, 6.0, 5.0]);
-    let engineering = l.module(K::Engineering, [0.0, 0.0, 47.0], [7.0, 7.0, 3.4]);
+    l.module(K::Bridge, [0.0, 1.0, -70.0], [7.0, 5.0, 4.0]);
+    l.module(K::Quarters, [0.0, 0.0, -57.0], [8.0, 6.0, 5.0]);
+    l.module(K::Engineering, [0.0, 0.0, 47.0], [7.0, 7.0, 3.4]);
     l.module(K::Reactor, [0.0, 0.0, 60.0], [8.4, 8.4, 8.0]);
     l.module(K::Drive, [0.0, 0.0, 84.0], [10.8, 10.8, 11.0]);
     l.module(K::Tank, [0.0, 14.0, 10.0], [8.4, 8.4, 8.4]);
@@ -337,14 +335,6 @@ pub(super) fn titan() -> ShipSpec {
     l.pdc([-14.0, 0.0, 46.0], [-1.0, 0.0, 0.0]);
     l.pdc([6.0, -14.0, 60.0], [0.2, -1.0, 0.2]);
     l.pdc([-6.0, -14.0, 60.0], [-0.2, -1.0, 0.2]);
-    l.crew(bridge, &[Pilot, Gunner, Sensors, Gunner, Pilot, Sensors]);
-    l.crew(
-        quarters,
-        &[
-            Gunner, Engineer, Gunner, Engineer, Pilot, Gunner, Gunner, Sensors,
-        ],
-    );
-    l.crew(engineering, &[Engineer; 7]);
     ShipSpec {
         class: ShipClass::Titan,
         faction: Faction::Saturn,
@@ -370,7 +360,9 @@ pub(super) fn titan() -> ShipSpec {
         arms: arms(Missile::Cascalho, Rail::Malho, Cannon::Lixa),
         hull: l.hull,
         modules: l.modules,
-        crew: l.crew,
+        crew: Vec::new(),
+        skeleton: 0,
+        parties: 0,
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
@@ -389,9 +381,9 @@ pub(super) fn hauler() -> ShipSpec {
     l.hull([9.4, 0.0, -8.0], [5.4, 6.4, 24.0], 14.0);
     l.hull([-9.4, 0.0, -8.0], [5.4, 6.4, 24.0], 14.0);
     l.hull([0.0, 0.0, 42.0], [7.6, 7.6, 7.0], 22.0);
-    let bridge = l.module(K::Bridge, [0.0, 1.6, -50.0], [4.4, 3.0, 2.6]);
-    let quarters = l.module(K::Quarters, [0.0, 1.0, -43.6], [4.6, 3.2, 2.8]);
-    let engineering = l.module(K::Engineering, [0.0, 0.0, 37.6], [4.0, 4.0, 2.0]);
+    l.module(K::Bridge, [0.0, 1.6, -50.0], [4.4, 3.0, 2.6]);
+    l.module(K::Quarters, [0.0, 1.0, -43.6], [4.6, 3.2, 2.8]);
+    l.module(K::Engineering, [0.0, 0.0, 37.6], [4.0, 4.0, 2.0]);
     l.module(K::Reactor, [0.0, 0.0, 43.6], [4.6, 4.6, 4.0]);
     l.module(K::Drive, [0.0, 0.0, 56.0], [6.2, 6.2, 6.4]);
     l.mirrored(K::Tank, [8.4, 0.0, 25.0], [5.2, 5.2, 5.2]);
@@ -401,9 +393,6 @@ pub(super) fn hauler() -> ShipSpec {
     l.mirrored(K::Radiator, [16.0, 6.6, 40.0], [7.0, 0.3, 6.0]);
     l.pdc([0.0, 6.6, -47.0], [0.0, 1.0, 0.0]);
     l.pdc([0.0, -7.6, 42.0], [0.0, -1.0, 0.1]);
-    l.crew(bridge, &[Pilot, Sensors, Gunner]);
-    l.crew(quarters, &[Pilot, Gunner]);
-    l.crew(engineering, &[Engineer, Engineer]);
     ShipSpec {
         class: ShipClass::Hauler,
         faction: Faction::Saturn,
@@ -429,7 +418,9 @@ pub(super) fn hauler() -> ShipSpec {
         arms: arms(Missile::Rebite, Rail::Pua, Cannon::Prego),
         hull: l.hull,
         modules: l.modules,
-        crew: l.crew,
+        crew: Vec::new(),
+        skeleton: 0,
+        parties: 0,
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
@@ -459,9 +450,9 @@ pub(super) fn depot() -> ShipSpec {
         l.hull([side, 0.0, -20.0], [10.6, 1.6, 1.6], 20.0);
         l.hull([0.0, side, -20.0], [1.6, 10.6, 1.6], 20.0);
     }
-    let bridge = l.module(K::Bridge, [0.0, 1.0, -56.0], [7.4, 5.4, 4.2]);
-    let quarters = l.module(K::Quarters, [0.0, 0.0, -44.0], [8.0, 6.4, 5.0]);
-    let engineering = l.module(K::Engineering, [0.0, 0.0, 46.0], [7.4, 7.4, 3.4]);
+    l.module(K::Bridge, [0.0, 1.0, -56.0], [7.4, 5.4, 4.2]);
+    l.module(K::Quarters, [0.0, 0.0, -44.0], [8.0, 6.4, 5.0]);
+    l.module(K::Engineering, [0.0, 0.0, 46.0], [7.4, 7.4, 3.4]);
     l.module(K::Reactor, [0.0, 0.0, 59.0], [8.0, 8.0, 7.6]);
     l.module(K::Tank, [0.0, 14.0, 16.0], [8.4, 8.4, 8.4]);
     l.module(K::Tank, [0.0, -14.0, 16.0], [8.4, 8.4, 8.4]);
@@ -508,14 +499,6 @@ pub(super) fn depot() -> ShipSpec {
         l.pdc([x * 6.0, -15.0, 60.0], [x * 0.2, -1.0, 0.2]);
         l.pdc([x * 6.0, 15.0, 62.0], [x * 0.2, 1.0, 0.2]);
     }
-    l.crew(bridge, &[Pilot, Gunner, Sensors, Gunner, Pilot, Sensors]);
-    l.crew(
-        quarters,
-        &[
-            Gunner, Engineer, Gunner, Engineer, Pilot, Gunner, Gunner, Sensors,
-        ],
-    );
-    l.crew(engineering, &[Engineer; 8]);
     ShipSpec {
         class: ShipClass::Depot,
         faction: Faction::Saturn,
@@ -541,7 +524,9 @@ pub(super) fn depot() -> ShipSpec {
         arms: arms(Missile::Arpao, Rail::Malho, Cannon::Prego),
         hull: l.hull,
         modules: l.modules,
-        crew: l.crew,
+        crew: Vec::new(),
+        skeleton: 0,
+        parties: 0,
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
@@ -558,8 +543,8 @@ pub(super) fn pan() -> ShipSpec {
     l.hull([0.0, 0.4, -10.4], [2.6, 2.2, 4.0], 36.0);
     l.hull([0.0, 0.0, -0.6], [1.1, 1.1, 6.6], 20.0);
     l.hull([0.0, 0.0, 8.6], [3.4, 3.4, 3.4], 31.0);
-    let bridge = l.module(K::Bridge, [0.0, 0.6, -11.4], [1.7, 1.4, 1.5]);
-    let engineering = l.module(K::Engineering, [0.0, 0.4, -8.2], [1.7, 1.3, 1.1]);
+    l.module(K::Bridge, [0.0, 0.6, -11.4], [1.7, 1.4, 1.5]);
+    l.module(K::Engineering, [0.0, 0.4, -8.2], [1.7, 1.3, 1.1]);
     l.module(K::Quarters, [0.0, 0.0, 5.8], [1.6, 1.6, 0.6]);
     l.module(K::Reactor, [0.0, 0.0, 8.8], [1.9, 1.9, 2.0]);
     l.module(K::Drive, [0.0, 0.0, 14.8], [2.5, 2.5, 2.8]);
@@ -585,8 +570,6 @@ pub(super) fn pan() -> ShipSpec {
     l.pdc([2.6, 0.2, -8.4], [1.0, 0.0, 0.0]);
     l.pdc([-2.6, 0.2, -8.4], [-1.0, 0.0, 0.0]);
     l.pdc([0.0, -3.4, 8.0], [0.0, -1.0, 0.0]);
-    l.crew(bridge, &[Pilot, Gunner, Sensors]);
-    l.crew(engineering, &[Engineer]);
     ShipSpec {
         class: ShipClass::Pan,
         faction: Faction::Saturn,
@@ -612,7 +595,9 @@ pub(super) fn pan() -> ShipSpec {
         arms: arms(Missile::Rebite, Rail::Pua, Cannon::Prego),
         hull: l.hull,
         modules: l.modules,
-        crew: l.crew,
+        crew: Vec::new(),
+        skeleton: 0,
+        parties: 0,
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
@@ -631,9 +616,9 @@ pub(super) fn mimas() -> ShipSpec {
     l.hull([9.0, 0.0, -4.0], [4.4, 5.0, 10.0], 70.0);
     l.hull([-9.0, 0.0, -4.0], [4.4, 5.0, 10.0], 70.0);
     l.hull([0.0, 0.0, 20.0], [8.4, 8.4, 9.0], 81.0);
-    let bridge = l.module(K::Bridge, [0.0, 0.0, -23.0], [5.0, 4.0, 2.8]);
-    let quarters = l.module(K::Quarters, [9.0, 0.0, -6.0], [3.0, 3.2, 3.4]);
-    let engineering = l.module(K::Engineering, [0.0, 0.0, 14.6], [4.4, 4.4, 2.4]);
+    l.module(K::Bridge, [0.0, 0.0, -23.0], [5.0, 4.0, 2.8]);
+    l.module(K::Quarters, [9.0, 0.0, -6.0], [3.0, 3.2, 3.4]);
+    l.module(K::Engineering, [0.0, 0.0, 14.6], [4.4, 4.4, 2.4]);
     l.module(K::Reactor, [0.0, 0.0, 21.6], [4.8, 4.8, 4.6]);
     l.module(K::Drive, [0.0, 0.0, 34.4], [6.4, 6.4, 6.0]);
     l.module(K::Tank, [0.0, 7.0, 2.0], [4.0, 4.0, 4.0]);
@@ -673,9 +658,6 @@ pub(super) fn mimas() -> ShipSpec {
         l.pdc([x * 8.4, 0.0, 16.0], [x, 0.0, 0.0]);
         l.pdc([x * 3.0, x * 8.4, 22.0], [0.0, x, 0.0]);
     }
-    l.crew(bridge, &[Pilot, Gunner, Sensors, Gunner]);
-    l.crew(quarters, &[Gunner, Engineer, Pilot]);
-    l.crew(engineering, &[Engineer, Engineer, Engineer]);
     ShipSpec {
         class: ShipClass::Mimas,
         faction: Faction::Saturn,
@@ -701,7 +683,9 @@ pub(super) fn mimas() -> ShipSpec {
         arms: arms(Missile::Arpao, Rail::Britadeira, Cannon::Prego),
         hull: l.hull,
         modules: l.modules,
-        crew: l.crew,
+        crew: Vec::new(),
+        skeleton: 0,
+        parties: 0,
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
@@ -721,9 +705,9 @@ pub(super) fn hyperion() -> ShipSpec {
         l.hull([x, y, -4.0], [4.6, 4.4, 15.0], 48.0);
     }
     l.hull([0.0, 0.0, 30.0], [7.6, 7.6, 9.0], 55.0);
-    let bridge = l.module(K::Bridge, [0.0, 1.2, -38.0], [4.0, 3.0, 2.6]);
-    let quarters = l.module(K::Quarters, [0.0, 0.6, -31.4], [4.2, 3.2, 2.8]);
-    let engineering = l.module(K::Engineering, [0.0, 0.0, 24.6], [4.2, 4.2, 2.4]);
+    l.module(K::Bridge, [0.0, 1.2, -38.0], [4.0, 3.0, 2.6]);
+    l.module(K::Quarters, [0.0, 0.6, -31.4], [4.2, 3.2, 2.8]);
+    l.module(K::Engineering, [0.0, 0.0, 24.6], [4.2, 4.2, 2.4]);
     l.module(K::Reactor, [0.0, 0.0, 31.6], [4.6, 4.6, 4.4]);
     l.module(K::Drive, [0.0, 0.0, 44.4], [6.0, 6.0, 6.2]);
     l.mirrored(K::Tank, [8.0, 0.0, 17.4], [4.0, 4.0, 4.0]);
@@ -749,9 +733,6 @@ pub(super) fn hyperion() -> ShipSpec {
     l.pdc([13.2, -6.4, -4.0], [1.0, -0.2, 0.0]);
     l.pdc([-13.2, -6.4, -4.0], [-1.0, -0.2, 0.0]);
     l.pdc([0.0, 7.6, 28.0], [0.0, 1.0, 0.1]);
-    l.crew(bridge, &[Pilot, Gunner, Sensors, Gunner]);
-    l.crew(quarters, &[Gunner, Engineer, Pilot, Gunner]);
-    l.crew(engineering, &[Engineer, Engineer, Engineer]);
     ShipSpec {
         class: ShipClass::Hyperion,
         faction: Faction::Saturn,
@@ -777,7 +758,9 @@ pub(super) fn hyperion() -> ShipSpec {
         arms: arms(Missile::Rebite, Rail::Pua, Cannon::Prego),
         hull: l.hull,
         modules: l.modules,
-        crew: l.crew,
+        crew: Vec::new(),
+        skeleton: 0,
+        parties: 0,
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
@@ -796,9 +779,9 @@ pub(super) fn enceladus() -> ShipSpec {
     l.hull([13.0, 0.0, -14.0], [6.0, 7.6, 14.0], 74.0);
     l.hull([-13.0, 0.0, 8.0], [6.0, 7.6, 14.0], 74.0);
     l.hull([0.0, 0.0, 47.0], [11.4, 11.4, 13.0], 89.0);
-    let bridge = l.module(K::Bridge, [0.0, 1.8, -58.0], [5.6, 4.0, 3.4]);
-    let quarters = l.module(K::Quarters, [0.0, 1.0, -49.0], [6.0, 4.6, 3.8]);
-    let engineering = l.module(K::Engineering, [0.0, 0.0, 38.6], [6.0, 6.0, 3.0]);
+    l.module(K::Bridge, [0.0, 1.8, -58.0], [5.6, 4.0, 3.4]);
+    l.module(K::Quarters, [0.0, 1.0, -49.0], [6.0, 4.6, 3.8]);
+    l.module(K::Engineering, [0.0, 0.0, 38.6], [6.0, 6.0, 3.0]);
     l.module(K::Reactor, [0.0, 0.0, 49.0], [6.8, 6.8, 7.0]);
     l.module(K::Drive, [0.0, 0.0, 67.6], [8.8, 8.8, 9.0]);
     l.module(K::Tank, [-13.0, 0.0, -18.0], [6.4, 6.4, 6.4]);
@@ -844,9 +827,6 @@ pub(super) fn enceladus() -> ShipSpec {
     l.pdc([19.0, 0.0, -16.0], [1.0, 0.0, 0.0]);
     l.pdc([-19.0, 0.0, 10.0], [-1.0, 0.0, 0.0]);
     l.pdc([0.0, 11.4, 50.0], [0.0, 1.0, 0.1]);
-    l.crew(bridge, &[Pilot, Gunner, Sensors, Gunner, Pilot]);
-    l.crew(quarters, &[Gunner, Engineer, Gunner, Engineer, Sensors]);
-    l.crew(engineering, &[Engineer; 5]);
     ShipSpec {
         class: ShipClass::Enceladus,
         faction: Faction::Saturn,
@@ -872,7 +852,9 @@ pub(super) fn enceladus() -> ShipSpec {
         arms: arms(Missile::Broca, Rail::Malho, Cannon::Prego),
         hull: l.hull,
         modules: l.modules,
-        crew: l.crew,
+        crew: Vec::new(),
+        skeleton: 0,
+        parties: 0,
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,

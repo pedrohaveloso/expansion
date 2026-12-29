@@ -16,7 +16,7 @@ use super::ui::{
 };
 use crate::sim::ShipId;
 use crate::sim::ai::{Formation, Order, Stance, Word};
-use crate::sim::ship::{Health, Ship};
+use crate::sim::ship::Ship;
 use crate::sim::spec::ModuleKind;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
@@ -225,8 +225,10 @@ fn list(
 /// How much is left of one of the vitals, or nothing for a ship built without it.
 fn vital(ship: &Ship, vital: usize) -> Option<f64> {
     let people = || {
-        let fit = ship.crew.iter().filter(|c| c.health == Health::Fit);
-        fit.count() as f64 / ship.crew.len().max(1) as f64
+        // Empty is the point where nobody can run the ship any more.
+        let least = f64::from(ship.spec.skeleton);
+        let room = (f64::from(ship.spec.complement()) - least).max(1.0);
+        ((ship.hands() - least) / room).clamp(0.0, 1.0)
     };
     let Some(kind) = VITALS[vital].1 else {
         return Some(people());
@@ -239,7 +241,7 @@ fn vital(ship: &Ship, vital: usize) -> Option<f64> {
 fn worst(ship: &Ship) -> Color {
     let left = (0..VITALS.len()).filter_map(|index| vital(ship, index));
     match left.fold(1.0, f64::min) {
-        left if left > 0.95 => FRIEND,
+        left if left > 0.9 => FRIEND,
         left if left > 0.35 => WARN,
         _ => BAD,
     }

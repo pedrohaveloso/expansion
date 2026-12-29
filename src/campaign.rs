@@ -3,10 +3,11 @@
 
 use crate::boarding::{Haul, Hulk, PARTY};
 use crate::sim::ai::{Order, Pilot};
+use crate::sim::crew::{Health, Post};
 use crate::sim::field::Place;
 use crate::sim::math::Rng;
 use crate::sim::mission::Objective;
-use crate::sim::ship::{Health, Ship};
+use crate::sim::ship::Ship;
 use crate::sim::spec::{Faction, ModuleKind, ShipClass, ShipSpec, spec};
 use crate::sim::stores::Loadout;
 use crate::sim::{Battle, ShipId, WEAPONS_LOCK};
@@ -16,7 +17,7 @@ use std::sync::Arc;
 
 pub const FILE: &str = "campaign.json";
 /// Bumped whenever an old save could no longer be read correctly.
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 pub const SECTORS: u32 = 4;
 const COLUMNS: usize = 5;
 pub const MAX_SQUADRON: usize = 6;
@@ -104,7 +105,11 @@ pub struct ShipRecord {
     pub class: ShipClass,
     pub name: String,
     pub modules: Vec<f64>,
-    pub crew: Vec<CrewRecord>,
+    /// People aboard, squad by squad.
+    pub crew: Vec<SquadRecord>,
+    pub officers: Vec<OfficerRecord>,
+    /// Battles the living have been through, on average.
+    pub practice: f64,
     pub slugs: u32,
     pub torpedoes: u32,
     pub decoys: u32,
@@ -118,9 +123,17 @@ pub struct ShipRecord {
     pub kills: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct CrewRecord {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SquadRecord {
+    pub fit: u16,
+    pub wounded: u16,
+    pub dead: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OfficerRecord {
     pub name: String,
+    pub post: Post,
     pub health: Health,
     /// Battles survived.
     pub battles: u32,
@@ -135,11 +148,12 @@ impl ShipRecord {
             0,
             DVec3::ZERO,
         );
-        let crew = ship
-            .crew
+        let officers = ship
+            .officers
             .iter()
-            .map(|member| CrewRecord {
-                name: member.name.clone(),
+            .map(|officer| OfficerRecord {
+                name: officer.name.clone(),
+                post: officer.post,
                 health: Health::Fit,
                 battles: 0,
             })
@@ -148,7 +162,9 @@ impl ShipRecord {
             class,
             name: ship.name.clone(),
             modules: Vec::new(),
-            crew,
+            crew: Vec::new(),
+            officers,
+            practice: 0.0,
             slugs: 0,
             torpedoes: 0,
             decoys: 0,
@@ -159,8 +175,9 @@ impl ShipRecord {
         };
         record.read(&ship);
         // Reading counts a battle; leaving the yard is not one.
-        for member in &mut record.crew {
-            member.battles = 0;
+        record.practice = 0.0;
+        for officer in &mut record.officers {
+            officer.battles = 0;
         }
         record
     }
@@ -208,9 +225,19 @@ impl ShipRecord {
         self.torpedoes = ship.torpedoes.total();
         self.decoys = ship.decoys;
         self.rounds = ship.pdcs.iter().map(|pdc| pdc.ammo).collect();
-        for (record, member) in self.crew.iter_mut().zip(&ship.crew) {
-            record.health = member.health;
-            if member.health != Health::Dead {
+        self.crew = ship
+            .crew
+            .iter()
+            .map(|squad| SquadRecord {
+                fit: squad.fit,
+                wounded: squad.wounded,
+                dead: squad.dead,
+            })
+            .collect();
+        self.practice += 1.0;
+        for (record, officer) in self.officers.iter_mut().zip(&ship.officers) {
+            record.health = officer.health;
+            if officer.health != Health::Dead {
                 record.battles += 1;
             }
         }
@@ -228,9 +255,12 @@ impl ShipRecord {
         for (pdc, rounds) in ship.pdcs.iter_mut().zip(&self.rounds) {
             pdc.ammo = *rounds;
         }
-        for (member, record) in ship.crew.iter_mut().zip(&self.crew) {
-            member.name.clone_from(&record.name);
-            member.health = record.health;
+        for (squad, record) in ship.crew.iter_mut().zip(&self.crew) {
+            (squad.fit, squad.wounded, squad.dead) = (record.fit, record.wounded, record.dead);
+        }
+        for (officer, record) in ship.officers.iter_mut().zip(&self.officers) {
+            officer.name.clone_from(&record.name);
+            officer.health = record.health;
         }
         ship.drill = self.drill();
         if self.refits.contains(&Refit::Workshop) {
@@ -240,16 +270,7 @@ impl ShipRecord {
 
     /// Accuracy bonus from experience: 1 for recruits, up to 1.25.
     pub fn drill(&self) -> f64 {
-        let alive: Vec<_> = self
-            .crew
-            .iter()
-            .filter(|c| c.health != Health::Dead)
-            .collect();
-        if alive.is_empty() {
-            return 1.0;
-        }
-        let battles: u32 = alive.iter().map(|member| member.battles.min(6)).sum();
-        1.0 + 0.25 * f64::from(battles) / (6.0 * alive.len() as f64)
+        1.0 + 0.25 * self.practice.min(6.0) / 6.0
     }
 
     /// Average condition of the systems, 0..=1.
@@ -257,11 +278,79 @@ impl ShipRecord {
         self.modules.iter().sum::<f64>() / self.modules.len().max(1) as f64
     }
 
-    pub fn count(&self, health: Health) -> usize {
-        self.crew
+    /// People aboard in some state.
+    pub fn count(&self, health: Health) -> u32 {
+        let counts = self.crew.iter().map(|squad| match health {
+            Health::Fit => squad.fit,
+            Health::Wounded => squad.wounded,
+            Health::Dead => squad.dead,
+        });
+        counts.map(u32::from).sum()
+    }
+
+    /// Whether a save tells of the people this class sails with, no more and no fewer.
+    fn is_crew_sound(&self) -> bool {
+        let layout = spec(self.class);
+        let aboard: u32 = [Health::Fit, Health::Wounded, Health::Dead]
+            .map(|health| self.count(health))
             .iter()
-            .filter(|member| member.health == health)
-            .count()
+            .sum();
+        self.crew.len() == layout.crew.len()
+            && aboard == layout.complement()
+            && self.practice.is_finite()
+            && self.practice >= 0.0
+            && self.officers.len() == Post::of(layout).len()
+    }
+
+    /// Fit people beyond what it takes to run the ship.
+    fn spare(&self) -> u32 {
+        self.count(Health::Fit)
+            .saturating_sub(spec(self.class).skeleton * 3 / 2)
+    }
+
+    /// Everybody wounded goes back to work.
+    fn heal(&mut self) {
+        for squad in &mut self.crew {
+            squad.fit += squad.wounded;
+            squad.wounded = 0;
+        }
+        for officer in &mut self.officers {
+            if officer.health == Health::Wounded {
+                officer.health = Health::Fit;
+            }
+        }
+    }
+
+    /// Takes up to `count` new people for the posts of the dead, the emptiest squads first.
+    fn enlist(&mut self, count: u32, practice: f64) -> u32 {
+        let living = f64::from(self.count(Health::Fit) + self.count(Health::Wounded));
+        let mut left = count;
+        while left > 0
+            && let Some(squad) = self.crew.iter_mut().max_by_key(|squad| squad.dead)
+            && squad.dead > 0
+        {
+            squad.dead -= 1;
+            squad.fit += 1;
+            left -= 1;
+        }
+        let taken = count - left;
+        let all = (living + f64::from(taken)).max(1.0);
+        self.practice = (self.practice * living + practice * f64::from(taken)) / all;
+        taken
+    }
+
+    /// Lets go of up to `count` fit people. Their posts stay empty.
+    fn release(&mut self, count: u32) -> u32 {
+        let mut left = count;
+        while left > 0
+            && let Some(squad) = self.crew.iter_mut().max_by_key(|squad| squad.fit)
+            && squad.fit > 0
+        {
+            squad.fit -= 1;
+            squad.dead += 1;
+            left -= 1;
+        }
+        count - left
     }
 
     /// Worst systems first, with their condition.
@@ -307,8 +396,12 @@ impl ShipRecord {
         missing.ceil() as u32
     }
 
+    /// Supplies needed to fill every post again.
     pub fn recruit_cost(&self) -> u32 {
-        self.count(Health::Dead) as u32 * 4
+        let missing =
+            f64::from(self.count(Health::Dead)) / f64::from(spec(self.class).complement());
+        let whole = [32.0, 60.0, 90.0][usize::from(self.class.tier())];
+        (missing * whole).ceil() as u32
     }
 
     fn repair_all(&mut self) {
@@ -340,9 +433,15 @@ impl ShipRecord {
         for rounds in &mut self.rounds {
             *rounds = some(*rounds, ship.pdc_rounds, 0.18);
         }
-        // One of the wounded gets back on their feet.
-        if let Some(member) = self.crew.iter_mut().find(|c| c.health == Health::Wounded) {
-            member.health = Health::Fit;
+        // A quarter of the wounded get back on their feet.
+        for squad in &mut self.crew {
+            let healed = squad.wounded.div_ceil(4);
+            squad.wounded -= healed;
+            squad.fit += healed;
+        }
+        let hurt = |officer: &&mut OfficerRecord| officer.health == Health::Wounded;
+        if let Some(officer) = self.officers.iter_mut().find(hurt) {
+            officer.health = Health::Fit;
         }
     }
 }
@@ -472,7 +571,7 @@ pub const SIGNALS: [Signal; 6] = [
                 label: "Recolher",
                 outcome: |c, rng| {
                     if rng.chance(0.75) {
-                        c.fill_seat("Um sobrevivente pediu para ficar a bordo.")
+                        c.take_aboard("Um sobrevivente pediu para ficar a bordo.")
                     } else {
                         c.supplies = c.supplies.saturating_sub(6);
                         "Eram saqueadores. Levaram parte dos suprimentos antes de serem contidos."
@@ -570,11 +669,7 @@ pub const SIGNALS: [Signal; 6] = [
                 label: "Dar carona",
                 outcome: |c, _| {
                     for ship in &mut c.squadron {
-                        for member in &mut ship.crew {
-                            if member.health == Health::Wounded {
-                                member.health = Health::Fit;
-                            }
-                        }
+                        ship.heal();
                     }
                     "Todos os feridos voltaram ao serviço.".into()
                 },
@@ -663,7 +758,7 @@ impl Campaign {
         let sound = |record: &ShipRecord| {
             let layout = spec(record.class);
             record.modules.len() == layout.modules.len()
-                && record.crew.len() == layout.crew.len()
+                && record.is_crew_sound()
                 // Some cannons have given way to other weapons since older saves.
                 && record.rounds.len() >= layout.pdcs.len()
         };
@@ -828,15 +923,12 @@ impl Campaign {
         }
     }
 
-    fn fill_seat(&mut self, news: &str) -> String {
-        let seat = self
-            .squadron
-            .iter_mut()
-            .flat_map(|ship| &mut ship.crew)
-            .find(|member| member.health == Health::Dead);
-        if let Some(member) = seat {
-            member.health = Health::Fit;
-            member.battles = 2;
+    /// Takes a few experienced people aboard, wherever there are empty posts.
+    fn take_aboard(&mut self, news: &str) -> String {
+        let short = |ship: &&mut ShipRecord| ship.count(Health::Dead) > 0;
+        if let Some(ship) = self.squadron.iter_mut().find(short) {
+            let some = spec(ship.class).complement().div_ceil(12);
+            ship.enlist(some, 2.0);
             news.into()
         } else {
             self.gain(6);
@@ -875,10 +967,12 @@ impl Campaign {
             let mut rng = self.dice();
             // Borrow names from a crew nobody has met.
             let class = self.squadron[ship].class;
-            let pool = ShipRecord::new(class, String::new(), 40 + rng.index(500)).crew;
-            for (member, fresh) in self.squadron[ship].crew.iter_mut().zip(pool) {
-                if member.health == Health::Dead {
-                    *member = fresh;
+            let pool = ShipRecord::new(class, String::new(), 40 + rng.index(500)).officers;
+            let record = &mut self.squadron[ship];
+            record.enlist(u32::MAX, 0.0);
+            for (officer, fresh) in record.officers.iter_mut().zip(pool) {
+                if officer.health == Health::Dead {
+                    *officer = fresh;
                 }
             }
         }
@@ -923,19 +1017,12 @@ impl Campaign {
     // --- Boarding ---
 
     /// People who can be sent over, the whole squadron together, and how well they work.
-    pub fn party(&self) -> (usize, f64) {
-        let fit: usize = self
-            .squadron
-            .iter()
-            .map(|ship| ship.count(Health::Fit))
-            .sum();
+    pub fn party(&self) -> (u32, f64) {
+        let fit = self.squadron.iter().map(ShipRecord::spare).sum::<u32>();
         let drill = self.squadron.iter().map(ShipRecord::drill);
         let drill = drill.sum::<f64>() / self.squadron.len().max(1) as f64;
-        // Somebody has to stay with every ship.
-        (
-            fit.saturating_sub(self.squadron.len() * 2).min(PARTY),
-            drill,
-        )
+        // Whoever runs the ships stays with them.
+        (fit.div_ceil(3).min(PARTY), drill)
     }
 
     /// Whether a haul makes sense: a ship needs a berth in the squadron and a hull that flies.
@@ -956,7 +1043,7 @@ impl Campaign {
         self.news.clear();
         let mut rng = self.dice();
         let outcome = hulk.attempt(haul, party, drill, &mut rng);
-        self.wound(outcome.hurt, outcome.lost, &mut rng);
+        self.wound(outcome.hurt, outcome.lost);
         let name = &hulk.name;
         let news = match (outcome.taken, haul) {
             (false, _) => format!("A equipe não conseguiu tomar {name} e voltou de mãos vazias."),
@@ -995,21 +1082,75 @@ impl Campaign {
         }
     }
 
-    /// Takes the fit of the squadron, ship after ship, and leaves some of them hurt or worse.
-    fn wound(&mut self, hurt: usize, lost: usize, rng: &mut Rng) {
-        for fate in (0..lost)
-            .map(|_| Health::Dead)
-            .chain((0..hurt).map(|_| Health::Wounded))
-        {
-            let mut fit: Vec<&mut CrewRecord> = (self.squadron.iter_mut())
-                .filter(|ship| ship.count(Health::Fit) > 2)
-                .flat_map(|ship| &mut ship.crew)
-                .filter(|member| member.health == Health::Fit)
-                .collect();
-            if !fit.is_empty() {
-                let unlucky = rng.index(fit.len());
-                fit[unlucky].health = fate;
+    /// Takes the hurt and the dead of a party from the ships that sent it.
+    fn wound(&mut self, hurt: u32, lost: u32) {
+        for (count, fate) in [(lost, Health::Dead), (hurt, Health::Wounded)] {
+            for _ in 0..count {
+                let sender = self.squadron.iter_mut().max_by_key(|ship| ship.spare());
+                let squad = sender.and_then(|ship| ship.crew.iter_mut().max_by_key(|s| s.fit));
+                if let Some(squad) = squad.filter(|squad| squad.fit > 0) {
+                    squad.fit -= 1;
+                    match fate {
+                        Health::Dead => squad.dead += 1,
+                        Health::Fit | Health::Wounded => squad.wounded += 1,
+                    }
+                }
             }
+        }
+    }
+
+    /// Ships with too few people borrow some from the others. One that still cannot be flown
+    /// is left behind, and whoever was aboard goes to the rest.
+    fn share_people(&mut self) {
+        let mut index = 0;
+        while index < self.squadron.len() {
+            let ship = &self.squadron[index];
+            let hands =
+                f64::from(ship.count(Health::Fit)) + f64::from(ship.count(Health::Wounded)) * 0.5;
+            // Enough to fly, and to go on flying after the first hit.
+            let wanted = f64::from(spec(ship.class).skeleton) * 1.25;
+            let missing = (wanted - hands).ceil().max(0.0) as u32;
+            let practice = ship.practice;
+            let others = |ships: &[ShipRecord]| -> u32 {
+                let rest = ships
+                    .iter()
+                    .enumerate()
+                    .filter(|(other, _)| *other != index);
+                rest.map(|(_, ship)| ship.spare()).sum()
+            };
+            if missing > 0 && others(&self.squadron) < missing {
+                if self.squadron.len() == 1 {
+                    return;
+                }
+                let left = self.squadron.remove(index);
+                let survivors = left.count(Health::Fit) + left.count(Health::Wounded);
+                let mut waiting = survivors;
+                for ship in &mut self.squadron {
+                    waiting -= ship.enlist(waiting, practice);
+                }
+                self.news.push(format!(
+                    "{} ficou para trás, sem gente para voar.",
+                    left.name
+                ));
+                self.fallen.push(left.name);
+                continue;
+            }
+            let mut needed = missing;
+            while needed > 0 {
+                let rest = (0..self.squadron.len()).filter(|other| *other != index);
+                let Some(lender) = rest.max_by_key(|other| self.squadron[*other].spare()) else {
+                    break;
+                };
+                let sent = needed.min(self.squadron[lender].spare().div_ceil(2));
+                if sent == 0 {
+                    break;
+                }
+                let practice = self.squadron[lender].practice;
+                self.squadron[lender].release(sent);
+                self.squadron[index].enlist(sent, practice);
+                needed -= sent;
+            }
+            index += 1;
         }
     }
 
@@ -1172,15 +1313,23 @@ impl Campaign {
         let aboard = std::mem::take(&mut self.squadron);
         for (mut record, ship) in aboard.into_iter().zip(&battle.ships) {
             let before = record.count(Health::Dead);
+            let officers = record.officers.clone();
             record.kills += battle.tallies[ship.id.0].kills.len() as u32;
             record.read(ship);
             // A dead drive on a won field can be towed; on a lost one it is left behind.
-            let saved = !ship.destroyed && ship.alive_crew() > 0 && (won || ship.withdrawn);
+            let saved = !ship.destroyed && ship.living() > 0 && (won || ship.withdrawn);
             if saved {
                 let lost = record.count(Health::Dead) - before;
                 if lost > 0 {
                     self.news
                         .push(format!("{} perdeu {lost} da tripulação.", record.name));
+                }
+                for (officer, was) in record.officers.iter().zip(officers) {
+                    if officer.health == Health::Dead && was.health != Health::Dead {
+                        let line = format!("{} ({})", officer.name, officer.post.name());
+                        self.news.push(format!("Perdemos {line}."));
+                        self.fallen.push(format!("{line}, de {}", record.name));
+                    }
                 }
                 kept.push(record);
             } else {
@@ -1189,6 +1338,7 @@ impl Campaign {
             }
         }
         self.squadron = kept;
+        self.share_people();
         if self.squadron.is_empty() {
             self.phase = Phase::Lost;
             return;
@@ -1292,25 +1442,90 @@ mod tests {
         let mut battle = campaign.battle().expect("battle");
         battle.ships[0].modules[0].integrity = 0.4;
         battle.ships[0].torpedoes.set_total(1);
-        battle.ships[0].crew[2].health = Health::Dead;
+        battle.ships[0].crew[2].fit -= 1;
+        battle.ships[0].crew[2].dead += 1;
+        battle.ships[0].officers[2].health = Health::Dead;
         battle.ships[1].destroyed = true;
-        let name = battle.ships[0].crew[2].name.clone();
+        let name = battle.ships[0].officers[2].name.clone();
         campaign.absorb(&battle, true);
         assert_eq!(campaign.squadron.len(), 1);
-        assert_eq!(campaign.fallen.len(), 1);
+        assert_eq!(campaign.fallen.len(), 2, "an officer and a ship");
         let flagship = &campaign.squadron[0];
         assert!((flagship.modules[0] - 0.4).abs() < 1e-9);
         assert_eq!(flagship.torpedoes, 1);
         assert_eq!(
-            (flagship.crew[2].name.as_str(), flagship.crew[2].health),
+            (
+                flagship.officers[2].name.as_str(),
+                flagship.officers[2].health
+            ),
             (name.as_str(), Health::Dead)
         );
-        assert_eq!(flagship.crew[0].battles, 1);
+        assert_eq!(flagship.crew[2].dead, 1);
+        assert_eq!(flagship.officers[0].battles, 1);
+        assert!((flagship.practice - 1.0).abs() < 1e-9);
         // And back into the next battle.
         campaign.at = campaign.nodes.iter().position(|n| n.stop.is_battle());
         let next = campaign.battle().expect("battle");
         assert_eq!(next.ships[0].torpedoes.total(), 1);
-        assert_eq!(next.ships[0].crew[2].health, Health::Dead);
+        assert_eq!(next.ships[0].dead(), 1);
+        assert_eq!(next.ships[0].officers[2].health, Health::Dead);
+    }
+
+    /// Leaves a ship with some of its people.
+    fn thin(ship: &mut ShipRecord, left: u32) {
+        let lost = ship.count(Health::Fit) - left;
+        assert_eq!(ship.release(lost), lost);
+    }
+
+    #[test]
+    fn a_ship_short_of_people_borrows_them_or_stays_behind() {
+        let mut campaign = Campaign::new(Faction::Earth, 1, 3);
+        let (lender, borrower) = (0, 1);
+        let least = spec(campaign.squadron[borrower].class).skeleton;
+        thin(&mut campaign.squadron[borrower], 1);
+        let before = campaign.squadron[lender].count(Health::Fit);
+        campaign.share_people();
+        assert_eq!(campaign.squadron.len(), 2);
+        assert!(campaign.squadron[borrower].count(Health::Fit) >= least);
+        assert!(campaign.squadron[lender].count(Health::Fit) < before);
+        assert!(campaign.is_usable());
+
+        let flown = spec(campaign.squadron[lender].class).skeleton * 5 / 4 + 1;
+        thin(&mut campaign.squadron[lender], flown);
+        thin(&mut campaign.squadron[borrower], 1);
+        campaign.share_people();
+        assert_eq!((campaign.squadron.len(), campaign.fallen.len()), (1, 1));
+        assert_eq!(campaign.squadron[0].count(Health::Fit), flown + 1);
+        assert!(campaign.is_usable());
+    }
+
+    #[test]
+    fn recruits_fill_every_post_and_water_down_the_practice() {
+        let mut campaign = Campaign::new(Faction::Earth, 1, 3);
+        campaign.supplies = 500;
+        let ship = &mut campaign.squadron[0];
+        ship.practice = 4.0;
+        ship.officers[1].health = Health::Dead;
+        let (half, old) = (ship.count(Health::Fit) / 2, ship.officers[1].name.clone());
+        thin(ship, half);
+        campaign.recruit(0);
+        let ship = &campaign.squadron[0];
+        assert_eq!((ship.count(Health::Dead), ship.recruit_cost()), (0, 0));
+        assert!((1.9..2.4).contains(&ship.practice), "{}", ship.practice);
+        assert_eq!(ship.officers[1].health, Health::Fit);
+        assert_ne!(ship.officers[1].name, old);
+        assert!(campaign.supplies < 500);
+    }
+
+    #[test]
+    fn a_save_with_more_people_than_the_ship_holds_is_refused() {
+        let sound = Campaign::ready_to_fight();
+        let mut crowded = sound.clone();
+        crowded.squadron[0].crew[0].fit += 1;
+        assert!(!crowded.is_usable());
+        let mut lost = sound;
+        lost.squadron[0].practice = f64::NAN;
+        assert!(!lost.is_usable());
     }
 
     #[test]
@@ -1389,7 +1604,7 @@ mod tests {
                 again.board_hulk(0, haul);
                 assert_eq!(again, campaign);
                 for ship in &campaign.squadron {
-                    assert!(ship.count(Health::Fit) >= 2);
+                    assert!(ship.count(Health::Fit) > spec(ship.class).skeleton);
                 }
             }
             assert!((15..=40).contains(&taken), "{haul:?}: {taken} of 40");
@@ -1513,7 +1728,9 @@ mod tests {
             .push(ShipRecord::new(ShipClass::Danu, "Alto Vento".into(), 9));
         campaign.squadron[0].modules[3] = 0.2;
         campaign.squadron[0].modules[5] = 0.55;
-        campaign.squadron[0].crew[1].health = Health::Dead;
+        campaign.squadron[0].crew[1].fit -= 1;
+        campaign.squadron[0].crew[1].dead += 1;
+        campaign.squadron[0].officers[1].health = Health::Dead;
         campaign.squadron[1].torpedoes = 1;
         campaign.squadron[1].refits = Refit::ALL.into();
         campaign.fallen.push("Vera Lund".into());

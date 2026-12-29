@@ -173,8 +173,11 @@ impl Layout {
             let area = Rect::new(left, above, right, above + tall);
             let need: f32 = rows.iter().map(|row| tallest(row)).sum();
             let mut top = area.min.y;
+            // A ship with many launchers has rows that would otherwise be too thin to see.
+            let least = (tall / rows.len() as f32).min(THINNEST);
+            let rest = tall - least * rows.len() as f32;
             for row in rows {
-                let height = tallest(&row) / need * tall;
+                let height = least + tallest(&row) / need * rest;
                 fill(&mut pieces, &row, (from, to), area, (top, height), chip);
                 top += height;
             }
@@ -386,6 +389,9 @@ impl Layout {
         (inside(start), inside(end))
     }
 }
+
+/// Height that every row of parts gets, in pixels.
+const THINNEST: f32 = 3.2;
 
 /// Parts that overlap along the ship go to different rows, like meetings on a calendar.
 fn rows_of(parts: Vec<Part>) -> Vec<Vec<Part>> {

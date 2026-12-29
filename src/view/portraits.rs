@@ -27,7 +27,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 pub const CARD: UVec2 = UVec2::new(300, 120);
 
 /// Share of a card a ship fills from end to end. Large ships look larger, but a corvette
-/// ten times shorter than a battleship still has to be recognised.
+/// ten times shorter than a dreadnought still has to be recognised.
 #[cfg(test)]
 fn share(class: ShipClass) -> f32 {
     static LONGEST: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
@@ -35,7 +35,7 @@ fn share(class: ShipClass) -> f32 {
         let lengths = ShipClass::EVERY.iter().map(|class| spec(*class).length);
         lengths.fold(0.0, f64::max)
     });
-    ((spec(class).length / longest) as f32).powf(0.42)
+    ((spec(class).length / longest) as f32).powf(0.3)
 }
 
 /// How large a model is drawn.
@@ -592,7 +592,7 @@ mod tests {
     #[test]
     #[ignore = "draws pictures instead of checking anything"]
     fn gallery() {
-        use crate::sim::spec::Faction;
+        use crate::sim::spec::{COMMON_RANKS, Faction};
         const TILE: UVec2 = UVec2::new(900, 420);
         let wanted = std::env::var("GALLERY").unwrap_or_else(|_| "earth:0".into());
         std::fs::create_dir_all("target/gallery").expect("folder");
@@ -619,6 +619,10 @@ mod tests {
                             || class.is_civilian()
                             || class.is_fixed()
                     })
+                    .collect(),
+                // The giants, line after line.
+                7 => ShipClass::of(faction)
+                    .filter(|class| class.rank() > COMMON_RANKS)
                     .collect(),
                 line => ShipClass::tree(faction)[line].into(),
             };

@@ -4,6 +4,7 @@
 //! thrust gravity points to the stern.
 
 use super::arms::Arsenal;
+use super::crew::Berths;
 use super::fit::Fit;
 use super::math::Box3;
 use super::passages::Passages;
@@ -124,10 +125,14 @@ impl Branch {
 }
 
 /// Classes along each line of development.
-pub const RANKS: usize = 8;
+pub const RANKS: usize = 10;
+/// Last rank that waves, voyages and operations send against anybody. The ones above belong
+/// to whoever chooses them.
+pub const COMMON_RANKS: usize = 8;
 const CLASSES: usize = 3 * 5 * RANKS;
-/// Carriers of each nation, one for each of the last ranks.
-const DECKS: usize = 2;
+/// Carriers of each nation and their ranks.
+const DECKS: usize = 3;
+const DECK_RANKS: [usize; DECKS] = [7, 8, 10];
 /// Ships of each nation that belong to no line: electronic warfare and support.
 const AIDES: usize = 2;
 /// Classes on the trees of the three nations.
@@ -180,30 +185,30 @@ macro_rules! fleet {
 // One row per line, in the order of `Branch::LINES`, from the first rank to the last.
 fleet! {
     [
-        [Bering "Bering", Dover "Dover", Skagerrak "Escagerraque", Cook "Cook", Hormuz "Ormuz", Malacca "Málaca", Sunda "Sunda", Tasman "Tasmânia",]
-        [Bass "Bass", Torres "Torres", Bosporus "Bósforo", Drake "Drake", Marmara "Mármara", Caspian "Cáspio", Indian "Índico", Austral "Austral",]
-        [Palk "Palk", Corinth "Corinto", Magellan "Magalhães", Bahama "Bahama", Andaman "Andamão", Coral "Coral", Sargasso "Sargaço", Pacific "Pacífico",]
-        [Gibraltar "Gibraltar", Baltic "Báltico", Aegean "Egeu", Ionian "Jônico", Adriatic "Adriático", Caribbean "Caribe", Arctic "Ártico", Atlantic "Atlântico",]
-        [Kiel "Kiel", Dardanelles "Dardanelos", Suez "Suez", Panama "Panamá", Bengal "Bengala", Weddell "Weddell", Ross "Ross", Barents "Barents",]
+        [Bering "Bering", Dover "Dover", Skagerrak "Escagerraque", Cook "Cook", Hormuz "Ormuz", Malacca "Málaca", Sunda "Sunda", Tasman "Tasmânia", Celebes "Célebes", Okhotsk "Okhotsk",]
+        [Bass "Bass", Torres "Torres", Bosporus "Bósforo", Drake "Drake", Marmara "Mármara", Caspian "Cáspio", Indian "Índico", Austral "Austral", Beaufort "Beaufort", Laptev "Laptev",]
+        [Palk "Palk", Corinth "Corinto", Magellan "Magalhães", Bahama "Bahama", Andaman "Andamão", Coral "Coral", Sargasso "Sargaço", Pacific "Pacífico", Arafura "Arafura", Mirovia "Miróvia",]
+        [Gibraltar "Gibraltar", Baltic "Báltico", Aegean "Egeu", Ionian "Jônico", Adriatic "Adriático", Caribbean "Caribe", Arctic "Ártico", Atlantic "Atlântico", Levantine "Levantino", Panthalassa "Pantalassa",]
+        [Kiel "Kiel", Dardanelles "Dardanelos", Suez "Suez", Panama "Panamá", Bengal "Bengala", Weddell "Weddell", Ross "Ross", Barents "Barents", Amundsen "Amundsen", Rheic "Reico",]
     ]
     [
-        [Sif "Sif", Akna "Akna", Dali "Dali", Leda "Leda", Ushas "Ushas", Aino "Aino", Niobe "Níobe", Atalanta "Atalanta",]
-        [Rusalka "Rusalka", Nokomis "Nokomis", Freyja "Freyja", Themis "Têmis", Diana "Diana", Latona "Latona", Sekhmet "Sekhmet", Aphrodite "Afrodite",]
-        [Kali "Kali", Innini "Innini", Hecate "Hécate", Lavinia "Lavínia", Sedna "Sedna", Fortuna "Fortuna", Tellus "Tellus", Lada "Lada",]
-        [Artemis "Ártemis", Eistla "Eistla", Thetis "Tétis", Guinevere "Guinevere", Danu "Danu", Lakshmi "Lakshmi", Ishtar "Ishtar", Ovda "Ovda",]
-        [Gula "Gula", Maat "Maat", Anat "Anat", Hathor "Hathor", Ozza "Ozza", Theia "Teia", Nike "Nike", Atla "Atla",]
+        [Sif "Sif", Akna "Akna", Dali "Dali", Leda "Leda", Ushas "Ushas", Aino "Aino", Niobe "Níobe", Atalanta "Atalanta", Asteria "Astéria", Penthesilea "Pentesileia",]
+        [Rusalka "Rusalka", Nokomis "Nokomis", Freyja "Freyja", Themis "Têmis", Diana "Diana", Latona "Latona", Sekhmet "Sekhmet", Aphrodite "Afrodite", Devana "Devana", Parvati "Parvati",]
+        [Kali "Kali", Innini "Innini", Hecate "Hécate", Lavinia "Lavínia", Sedna "Sedna", Fortuna "Fortuna", Tellus "Tellus", Lada "Lada", Louhi "Louhi", Tahmina "Tahmina",]
+        [Artemis "Ártemis", Eistla "Eistla", Thetis "Tétis", Guinevere "Guinevere", Danu "Danu", Lakshmi "Lakshmi", Ishtar "Ishtar", Ovda "Ovda", Lachesis "Láquesis", Atropos "Átropos",]
+        [Gula "Gula", Maat "Maat", Anat "Anat", Hathor "Hathor", Ozza "Ozza", Theia "Teia", Nike "Nike", Atla "Atla", Ulfrun "Ulfrun", Nemesis "Nêmesis",]
     ]
     [
-        [Pan "Pan", Atlas "Atlas", Telesto "Telesto", Helene "Helena", Polydeuces "Pólux", Calypso "Calipso", Janus "Jano", Epimetheus "Epimeteu",]
-        [Methone "Metone", Anthe "Ante", Pallene "Palene", Narvi "Narvi", Kiviuq "Kiviuq", Enceladus "Encélado", Skathi "Skathi", Fornjot "Fornjot",]
-        [Daphnis "Dafne", Prometheus "Prometeu", Paaliaq "Paaliaq", Hyperion "Hipérion", Tarvos "Tarvos", Iapetus "Jápeto", Ymir "Ymir", Fenrir "Fenrir",]
-        [Pandora "Pandora", Albiorix "Albiorix", Siarnaq "Siarnaq", Erriapus "Erríapo", Dione "Dione", Ijiraq "Ijiraq", Titan "Titã", Surtur "Surtur",]
-        [Loge "Loge", Hati "Hati", Mimas "Mimas", Skoll "Skoll", Bestla "Bestla", Bergelmir "Bergelmir", Thrymr "Thrymr", Aegir "Aegir",]
+        [Pan "Pan", Atlas "Atlas", Telesto "Telesto", Helene "Helena", Polydeuces "Pólux", Calypso "Calipso", Janus "Jano", Epimetheus "Epimeteu", Aegaeon "Egeon", Eggther "Eggther",]
+        [Methone "Metone", Anthe "Ante", Pallene "Palene", Narvi "Narvi", Kiviuq "Kiviuq", Enceladus "Encélado", Skathi "Skathi", Fornjot "Fornjot", Geirrod "Geirrod", Thiazzi "Thiazzi",]
+        [Daphnis "Dafne", Prometheus "Prometeu", Paaliaq "Paaliaq", Hyperion "Hipérion", Tarvos "Tarvos", Iapetus "Jápeto", Ymir "Ymir", Fenrir "Fenrir", Beli "Beli", Mundilfari "Mundilfari",]
+        [Pandora "Pandora", Albiorix "Albiorix", Siarnaq "Siarnaq", Erriapus "Erríapo", Dione "Dione", Ijiraq "Ijiraq", Titan "Titã", Surtur "Surtur", Bebhionn "Bebhionn", Alvaldi "Alvaldi",]
+        [Loge "Loge", Hati "Hati", Mimas "Mimas", Skoll "Skoll", Bestla "Bestla", Bergelmir "Bergelmir", Thrymr "Thrymr", Aegir "Aegir", Gridr "Gridr", Skrymir "Skrymir",]
     ]
     ;
-    [Labrador "Labrador", Mediterranean "Mediterrâneo",]
-    [Juno "Juno", Vesta "Vesta",]
-    [Farbauti "Farbauti", Hyrrokkin "Hyrrokkin",]
+    [Labrador "Labrador", Mediterranean "Mediterrâneo", Biscay "Biscaia",]
+    [Juno "Juno", Vesta "Vesta", Moira "Moira",]
+    [Farbauti "Farbauti", Hyrrokkin "Hyrrokkin", Jarnsaxa "Jarnsaxa",]
     ;
     // One of electronic warfare and one of support.
     [Tyrrhenian "Tirreno", Hudson "Hudson",]
@@ -265,9 +270,9 @@ impl ShipClass {
             _ if self.is_craft() => 1,
             Self::Hauler | Self::Tanker => 3,
             Self::Liner => 5,
-            Self::Depot | Self::Station => RANKS,
+            Self::Depot | Self::Station => COMMON_RANKS,
             _ if self.is_aide() => [5, 4][self.aide_index() % AIDES],
-            _ if self.is_carrier() => RANKS - DECKS + (self as usize - CLASSES) % DECKS + 1,
+            _ if self.is_carrier() => DECK_RANKS[(self as usize - CLASSES) % DECKS],
             _ => self as usize % RANKS + 1,
         }
     }
@@ -282,6 +287,33 @@ impl ShipClass {
 
     fn is_aide(self) -> bool {
         (CLASSES + 3 * DECKS..ON_TREES).contains(&(self as usize))
+    }
+
+    /// Number that chooses the small details of a hull. Ships designed later come after all the
+    /// others, so that the older ones keep every hatch where it was.
+    pub fn serial(self) -> u32 {
+        /// What there was before the giants: the lines, two carriers for each nation and the
+        /// rest.
+        const LINES: usize = 15 * COMMON_RANKS;
+        const EARLIER: usize = LINES + 6 + 3 * AIDES + 14;
+        let place = self as usize;
+        let number = if self.is_carrier() {
+            let (nation, deck) = ((place - CLASSES) / DECKS, (place - CLASSES) % DECKS);
+            if deck < 2 {
+                LINES + nation * 2 + deck
+            } else {
+                EARLIER + 30 + nation
+            }
+        } else if place >= CLASSES {
+            LINES + 6 + self.aide_index()
+        } else {
+            let (line, rank) = (place / RANKS, place % RANKS);
+            match rank.checked_sub(COMMON_RANKS) {
+                None => line * COMMON_RANKS + rank,
+                Some(later) => EARLIER + line * 2 + later,
+            }
+        };
+        number as u32
     }
 
     /// The electronic warfare ship and the tender of a nation.
@@ -508,31 +540,15 @@ pub enum Role {
 }
 
 impl Role {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Pilot => "Piloto",
-            Self::Gunner => "Artilheiro",
-            Self::Engineer => "Engenheiro",
-            Self::Sensors => "Operador de sensores",
-        }
-    }
-
     /// Department, which reads the same for anyone.
     pub fn department(self) -> &'static str {
         match self {
-            Self::Pilot => "pilotagem",
-            Self::Gunner => "artilharia",
-            Self::Engineer => "engenharia",
-            Self::Sensors => "sensores",
+            Self::Pilot => "Pilotagem",
+            Self::Gunner => "Artilharia",
+            Self::Engineer => "Engenharia",
+            Self::Sensors => "Sensores",
         }
     }
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct CrewSpec {
-    pub role: Role,
-    pub station: usize,
-    pub position: DVec3,
 }
 
 /// A weapon bolted to the module with the given index.
@@ -594,7 +610,11 @@ pub struct ShipSpec {
     pub arms: Arsenal,
     pub hull: Vec<HullVolume>,
     pub modules: Vec<ModuleSpec>,
-    pub crew: Vec<CrewSpec>,
+    pub crew: Vec<Berths>,
+    /// Fewest pairs of hands that can still run the ship.
+    pub skeleton: u32,
+    /// Teams of engineers that go where something is broken.
+    pub parties: usize,
     pub pdcs: Vec<Mount>,
     pub railguns: Vec<Mount>,
     pub tubes: Vec<Mount>,
@@ -622,8 +642,8 @@ impl ShipSpec {
             ShipClass::Liner => &["NP Estrela Dalva", "NP Cruzeiro do Sul", "NP Saudade"],
             ShipClass::Station => &["Baluarte Angrboda"],
             ShipClass::Depot => &[
-                "Estação Egeon",
-                "Estação Skrymir",
+                "Estação Utgard",
+                "Estação Tétis",
                 "Base Greip",
                 "Posto Gerd",
             ],
@@ -705,6 +725,45 @@ impl ShipSpec {
         mouth(drive) / all
     }
 
+    /// Work it takes to break or mend a part. A hole of the same size is a smaller share of a
+    /// compartment as large as a house.
+    pub fn toughness(&self, module: usize) -> f64 {
+        /// Half size up to which every compartment of a kind is alike, metres.
+        const COMMON: f64 = 10.0;
+        let part = &self.modules[module];
+        let size = part.shape.half.to_array().iter().product::<f64>().cbrt();
+        part.kind.toughness() * (size / COMMON).max(1.0).powi(2)
+    }
+
+    /// Heat a shot leaves in the ship, relative to what it leaves in one of common size: the
+    /// giants have far more metal to warm.
+    pub fn warming(&self) -> f64 {
+        /// Length of the largest ship that warms like the others, metres.
+        const COMMON: f64 = 220.0;
+        (COMMON / self.length).min(1.0).powf(1.3)
+    }
+
+    /// How likely what burns in a magazine is to take the ship with it, up to 1. The giants
+    /// keep their warheads in bays, with bulkheads and aisles between them, and one magazine
+    /// is only a part of what is aboard.
+    pub fn exposure(&self, magazine: usize) -> f64 {
+        /// Length from which a hull has room for bays, metres.
+        const ROOMY: f64 = 250.0;
+        /// Bulk of missiles in each cubic metre from which there is no way past them.
+        const CLOSE: f64 = 0.0145;
+        if self.length < ROOMY {
+            return 1.0;
+        }
+        let room = |index: usize| {
+            let half = self.modules[index].shape.half;
+            8.0 * half.x * half.y * half.z
+        };
+        let all: f64 = self.modules_of(ModuleKind::Magazine).map(room).sum();
+        let bulk = f64::from(self.torpedoes) * self.arms.missile.spec().bulk;
+        let packed = (bulk / (all * CLOSE)).min(1.0);
+        packed * room(magazine) / all
+    }
+
     pub fn modules_of(&self, kind: ModuleKind) -> impl Iterator<Item = usize> + '_ {
         self.modules
             .iter()
@@ -768,6 +827,48 @@ mod tests {
     }
 
     #[test]
+    fn older_ships_keep_their_numbers_and_nobody_shares_one() {
+        let known = [
+            (ShipClass::Bering, 0),
+            (ShipClass::Tasman, 7),
+            (ShipClass::Aegir, 119),
+            (ShipClass::Labrador, 120),
+            (ShipClass::Suttung, 131),
+            (ShipClass::Petrel, 132),
+            (ShipClass::Station, 145),
+        ];
+        for (class, number) in known {
+            assert_eq!(class.serial(), number, "{class:?}");
+        }
+        let mut all = ShipClass::EVERY.map(ShipClass::serial);
+        all.sort_unstable();
+        assert!(all.iter().copied().eq(0..ShipClass::EVERY.len() as u32));
+    }
+
+    #[test]
+    fn only_giants_warm_less_with_each_shot() {
+        for class in ShipClass::EVERY {
+            let less = spec(class).warming() < 1.0;
+            assert_eq!(less, class.rank() > COMMON_RANKS, "{class:?}");
+        }
+    }
+
+    #[test]
+    fn only_giants_keep_their_warheads_in_bays() {
+        for class in ShipClass::EVERY {
+            let ship = spec(class);
+            for magazine in ship.modules_of(K::Magazine) {
+                let exposed = ship.exposure(magazine);
+                assert!(exposed > 0.0 && exposed <= 1.0, "{class:?}: {exposed}");
+                assert!(exposed >= 1.0 || class.rank() > COMMON_RANKS, "{class:?}");
+            }
+        }
+        let largest = spec(ShipClass::Panthalassa);
+        let mut magazines = largest.modules_of(K::Magazine);
+        assert!(magazines.all(|magazine| largest.exposure(magazine) < 0.3));
+    }
+
+    #[test]
     fn turning_never_loads_the_hull_beyond_what_people_survive() {
         for class in ShipClass::EVERY {
             let ship = spec(class);
@@ -794,18 +895,6 @@ mod tests {
                     "{class:?} {:?} floats outside",
                     module.kind
                 );
-            }
-        }
-    }
-
-    #[test]
-    fn crew_sits_inside_the_assigned_station() {
-        for class in ShipClass::EVERY {
-            let ship = spec(class);
-            for member in &ship.crew {
-                let station = ship.modules[member.station].shape;
-                let offset = (member.position - station.center).abs();
-                assert!(offset.cmple(station.half).all());
             }
         }
     }

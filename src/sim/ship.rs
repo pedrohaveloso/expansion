@@ -2,6 +2,7 @@
 //! the sum of its modules and the people running them.
 
 use super::arms::{Belt, Missile, Slug};
+use super::crew::{Officer, Party, Squad};
 use super::damage::Weapon;
 use super::fit::Bay;
 use super::hangar::{Berth, MOST_CRAFT, Sortie};
@@ -14,62 +15,6 @@ use super::{Event, Loss, ShipId};
 use bevy::math::{DQuat, DVec3};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-
-const SURNAMES: [&str; 53] = [
-    "Rocha",
-    "Okafor",
-    "Lindqvist",
-    "Amaral",
-    "Tanaka",
-    "Moreau",
-    "Siqueira",
-    "Haddad",
-    "Novak",
-    "Prates",
-    "Iyer",
-    "Castelo",
-    "Bjarne",
-    "Quispe",
-    "Duarte",
-    "Zhou",
-    "Farias",
-    "Mbeki",
-    "Ivanova",
-    "Teixeira",
-    "Kowal",
-    "Braga",
-    "Nakano",
-    "Salgado",
-    "Petrov",
-    "Lacerda",
-    "Adeyemi",
-    "Fontes",
-    "Rasmus",
-    "Vilela",
-    "Osei",
-    "Marchetti",
-    "Pimentel",
-    "Sato",
-    "Guerra",
-    "Halloran",
-    "Bastos",
-    "Yilmaz",
-    "Campos",
-    "Dvorak",
-    "Nogueira",
-    "Achebe",
-    "Serrano",
-    "Lund",
-    "Paiva",
-    "Rahman",
-    "Torquato",
-    "Weiss",
-    "Jardim",
-    "Maliki",
-    "Estrela",
-    "Costa",
-    "Brandt",
-];
 
 /// Seconds of battery after the reactor goes dark.
 pub const BATTERY_SECONDS: f64 = 150.0;
@@ -119,25 +64,6 @@ impl Module {
             ModuleState::Destroyed => 0.0,
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Health {
-    Fit,
-    Wounded,
-    Dead,
-}
-
-#[derive(Debug, Clone)]
-pub struct CrewMember {
-    pub name: String,
-    pub role: Role,
-    pub station: usize,
-    /// Where they are now; engineers walk.
-    pub position: DVec3,
-    pub health: Health,
-    /// Part an engineer was sent to.
-    pub job: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -377,7 +303,9 @@ pub struct Ship {
     pub prev_pos: DVec3,
     pub prev_rot: DQuat,
     pub modules: Vec<Module>,
-    pub crew: Vec<CrewMember>,
+    pub crew: Vec<Squad>,
+    pub officers: Vec<Officer>,
+    pub parties: Vec<Party>,
     pub pdcs: Vec<Pdc>,
     pub railguns: Vec<Railgun>,
     pub tubes: Vec<f64>,
@@ -405,6 +333,10 @@ pub struct Ship {
     pub safety: f64,
     /// m/s left.
     pub delta_v: f64,
+    /// The same, tank by tank.
+    pub tanks: Vec<f64>,
+    /// Ran out, and the drive cannot be lit yet.
+    pub dry: bool,
     /// 0 is cold, 1 is the emergency limit.
     pub heat: f64,
     /// 0 is vacuum, 1 is sea level.
@@ -448,21 +380,7 @@ impl Ship {
                 fire: 0.0,
             })
             .collect();
-        let crew = spec
-            .crew
-            .iter()
-            .enumerate()
-            .map(|(seat, member)| CrewMember {
-                // Strides of a prime keep one crew from repeating a name.
-                name: SURNAMES[(id.0 * 17 + seat * 7 + usize::from(team) * 29) % SURNAMES.len()]
-                    .into(),
-                role: member.role,
-                station: member.station,
-                position: member.position,
-                health: Health::Fit,
-                job: None,
-            })
-            .collect();
+        let (crew, officers, parties) = super::crew::muster(&spec, id, team);
         let pdcs = spec
             .pdcs
             .iter()
@@ -506,6 +424,8 @@ impl Ship {
             prev_rot: DQuat::IDENTITY,
             modules,
             crew,
+            officers,
+            parties,
             pdcs,
             railguns,
             tubes: vec![0.0; spec.tubes.len()],
@@ -525,6 +445,8 @@ impl Ship {
             launch_delay: 0.0,
             safety: 0.0,
             delta_v: spec.delta_v,
+            tanks: Vec::new(),
+            dry: false,
             heat: 0.1,
             atmosphere: 0.0,
             strain: 0.0,
@@ -591,6 +513,12 @@ impl Ship {
         !self.withdrawn && !self.is_docked()
     }
 
+    /// Whether there is a hull to run into. The pieces of a wreck fly apart, and what is shot
+    /// at where they were finds nothing.
+    pub fn is_solid(&self) -> bool {
+        self.is_present() && !self.destroyed
+    }
+
     pub fn is_docked(&self) -> bool {
         self.berth.is_some_and(|berth| berth.docked)
     }
@@ -637,27 +565,6 @@ impl Ship {
 
     pub fn to_world(&self, local: DVec3) -> DVec3 {
         self.pos + self.rot * local
-    }
-
-    pub fn alive_crew(&self) -> usize {
-        self.crew
-            .iter()
-            .filter(|c| c.health != Health::Dead)
-            .count()
-    }
-
-    /// Fraction of a role still able to work, wounded counting half.
-    pub fn role_strength(&self, role: Role) -> f64 {
-        let (mut able, mut total) = (0.0, 0.0);
-        for member in self.crew.iter().filter(|c| c.role == role) {
-            total += 1.0;
-            able += match member.health {
-                Health::Fit => 1.0,
-                Health::Wounded => 0.5,
-                Health::Dead => 0.0,
-            };
-        }
-        if total > 0.0 { able / total } else { 0.0 }
     }
 
     /// Average output of every module of a kind.
@@ -748,15 +655,15 @@ impl Ship {
     }
 
     pub fn can_steer(&self) -> bool {
-        self.power() > 0.0 && self.helm_vacant < RELIEF_SECONDS && self.alive_crew() > 0
+        self.power() > 0.0 && self.helm_vacant < RELIEF_SECONDS && self.is_manned()
     }
 
     /// Whether the ship can still influence the battle.
     pub fn is_effective(&self) -> bool {
-        if self.destroyed || !self.is_present() || self.alive_crew() == 0 {
+        if self.destroyed || !self.is_present() || !self.is_manned() {
             return false;
         }
-        let drive = self.main_power() * self.output(ModuleKind::Drive) > 0.0 && self.delta_v > 0.0;
+        let drive = self.main_power() * self.output(ModuleKind::Drive) > 0.0 && self.may_move();
         let guns = self.main_power() > 0.0
             && self.slugs.total() > 0
             && self.output(ModuleKind::Railgun) > 0.0;
@@ -778,7 +685,7 @@ impl Ship {
                 Loss::Collision => Fate::Collision,
                 Loss::Cargo => Fate::CargoExploded,
             }
-        } else if self.alive_crew() == 0 {
+        } else if !self.is_manned() {
             Fate::CrewLost
         } else {
             Fate::Disabled
@@ -805,7 +712,7 @@ impl Ship {
             && self.torpedoes.total() > 0;
         let wing = self.spec.wing > 0 && self.output(ModuleKind::Hangar) > 0.0;
         let toothless = !(guns || tubes || wing || self.spec.is_civilian());
-        toothless || self.alive_crew() * 3 < self.crew.len()
+        toothless || self.hands() < f64::from(self.spec.complement()) * 0.45
     }
 
     /// Restocks a share of every consumable and patches what can still be patched.
@@ -946,56 +853,33 @@ impl Ship {
             self.strain -= (BEARABLE - load) * 0.008 * relief * dt;
         }
         self.strain = self.strain.clamp(0.0, 1.3);
-        if self.strain > 1.0 && rng.chance((self.strain - 1.0) * 0.5 * dt) {
-            let index = rng.index(self.crew.len());
-            self.hurt(index, false, events);
+        if self.strain > 1.0 {
+            let chance = (self.strain - 1.0) * 0.05 * dt;
+            for squad in 0..self.crew.len() {
+                self.harm_each(squad, chance, rng, events);
+            }
         }
 
         // An empty helm is covered by whoever is left, after a delay.
         let pilot = self
             .crew
             .iter()
-            .any(|c| c.role == Role::Pilot && c.health != Health::Dead);
+            .any(|squad| squad.role == Role::Pilot && squad.living() > 0);
         let bridge = self.output(ModuleKind::Bridge) > 0.0;
         if pilot && bridge {
             self.helm_vacant = 0.0;
         } else {
             self.helm_vacant += dt;
-            if self.helm_vacant >= RELIEF_SECONDS {
-                let relief = self
-                    .crew
-                    .iter()
-                    .position(|c| c.health == Health::Fit && c.role != Role::Pilot)
-                    .or_else(|| self.crew.iter().position(|c| c.health != Health::Dead));
-                if let Some(index) = relief {
-                    self.crew[index].role = Role::Pilot;
-                    self.helm_vacant = 0.0;
-                    if bridge {
-                        events.push(Event::HelmRelieved { ship: self.id });
-                    } else {
-                        // Emergency steering from engineering: slower, but it answers.
-                        self.helm_vacant = RELIEF_SECONDS * 0.5;
-                    }
+            if self.helm_vacant >= RELIEF_SECONDS && self.relieve_helm() {
+                self.helm_vacant = 0.0;
+                if bridge {
+                    events.push(Event::HelmRelieved { ship: self.id });
+                } else {
+                    // Emergency steering from engineering: slower, but it answers.
+                    self.helm_vacant = RELIEF_SECONDS * 0.5;
                 }
             }
         }
-    }
-
-    /// Worsens one crew member's condition; lethal wounds skip straight to death.
-    pub fn hurt(&mut self, index: usize, lethal: bool, events: &mut Vec<Event>) {
-        let member = &mut self.crew[index];
-        let next = match member.health {
-            Health::Dead => return,
-            Health::Fit if !lethal => Health::Wounded,
-            Health::Fit | Health::Wounded => Health::Dead,
-        };
-        member.health = next;
-        events.push(Event::CrewHurt {
-            ship: self.id,
-            member: index,
-            role: member.role,
-            health: next,
-        });
     }
 
     fn step_attitude(&mut self, dt: f64) {
@@ -1028,7 +912,7 @@ impl Ship {
         let steer = self.can_steer();
         let limit = self.spec.thrust_g(self.controls.throttle);
         let drive = self.thrust() * self.main_power();
-        let mut main = if steer && self.delta_v > 0.0 {
+        let mut main = if steer && self.delta_v > 0.0 && !self.dry {
             limit * G * drive
         } else {
             0.0
@@ -1049,14 +933,11 @@ impl Ship {
         };
         self.acc = self.rot * (DVec3::NEG_Z * main + strafe);
         self.vel += self.acc * dt;
-        self.delta_v = (self.delta_v - self.acc.length() * dt).max(0.0);
-        for index in 0..self.modules.len() {
-            let module = &self.modules[index];
-            if module.kind == ModuleKind::Tank && module.integrity < 0.7 {
-                let leak = (0.7 - module.integrity) * 0.012 * self.spec.delta_v;
-                self.delta_v = (self.delta_v - leak * dt).max(0.0);
-            }
+        // Once dry, what little is gathered goes to light the drive again.
+        if !self.dry {
+            self.delta_v = (self.delta_v - self.acc.length() * dt).max(0.0);
         }
+        self.step_fuel(dt);
     }
 
     fn step_heat(&mut self, dt: f64) {
@@ -1130,19 +1011,22 @@ impl Ship {
         events: &mut Vec<Event>,
     ) {
         let cooling = self.spec.fit.cooling;
+        let toughness = self.spec.toughness(index);
         let module = &mut self.modules[index];
         if module.integrity <= 0.0 || amount <= 0.0 {
             return;
         }
         let before = module.state();
-        let mut harm = amount / module.kind.toughness();
+        let mut harm = amount / toughness;
         if module.kind == ModuleKind::Radiator {
             harm *= cooling.harm();
             if cooling.frailty() > 0.0 && rng.chance(cooling.frailty() * amount.min(1.0)) {
                 harm = 1.0;
             }
         }
+        let whole = module.integrity;
         module.integrity = (module.integrity - harm).max(0.0);
+        let ruined = whole - module.integrity;
         let after = module.state();
         let kind = module.kind;
         if before != after {
@@ -1152,6 +1036,7 @@ impl Ship {
                 state: after,
             });
         }
+        self.crush(index, ruined, rng, events);
         if after != ModuleState::Destroyed {
             return;
         }
@@ -1170,7 +1055,7 @@ impl Ship {
                 let magazines = self.spec.modules_of(ModuleKind::Magazine).count();
                 self.torpedoes.lose(1.0 / magazines as f64);
                 // Fire and fragments can still cook off what a projectile missed.
-                if rng.chance(0.45 * loaded) {
+                if rng.chance(0.45 * loaded * self.spec.exposure(index)) {
                     self.blow_up(Loss::Magazine, events);
                 }
             }
@@ -1273,7 +1158,7 @@ mod tests {
         ship.delta_v = 100.0;
         ship.controls.throttle = 1.0;
         run(&mut ship, 10.0);
-        assert!(ship.delta_v <= 0.0);
+        assert!(ship.dry);
         assert!(ship.vel.length() < 101.0);
     }
 
@@ -1303,11 +1188,7 @@ mod tests {
     fn breach_destroys_the_ship_unless_the_core_is_ejected() {
         for eject in [false, true] {
             let mut ship = ship(ShipClass::Gibraltar);
-            for member in &mut ship.crew {
-                if member.role == Role::Engineer {
-                    member.health = Health::Dead;
-                }
-            }
+            ship.lose(Role::Engineer);
             ship.core = Core::Breaching(BREACH_SECONDS);
             ship.controls.eject_core = eject;
             run(&mut ship, BREACH_SECONDS + 1.0);
@@ -1321,11 +1202,7 @@ mod tests {
             let mut ship = ship(ShipClass::Gibraltar);
             ship.atmosphere = if vented { 0.0 } else { 1.0 };
             ship.controls.vented = vented;
-            for member in &mut ship.crew {
-                if member.role == Role::Engineer {
-                    member.health = Health::Dead;
-                }
-            }
+            ship.lose(Role::Engineer);
             ship.modules[0].fire = 0.4;
             run(&mut ship, 5.0);
             assert_eq!(ship.modules[0].fire > 0.0, burns);
@@ -1378,11 +1255,7 @@ mod tests {
     #[test]
     fn someone_takes_the_helm_when_pilots_die() {
         let mut ship = ship(ShipClass::Gibraltar);
-        for member in &mut ship.crew {
-            if member.role == Role::Pilot {
-                member.health = Health::Dead;
-            }
-        }
+        ship.lose(Role::Pilot);
         let events = run(&mut ship, RELIEF_SECONDS + 1.0);
         assert!(
             events

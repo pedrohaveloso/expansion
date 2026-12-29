@@ -734,7 +734,7 @@ fn steer_clear(battle: &Battle, me: &Ship, heading: DVec3) -> DVec3 {
     }
     for other in &battle.ships {
         let family = me.berth.is_some() || other.berth.is_some();
-        if other.id == me.id || !other.is_present() || (family && other.team == me.team) {
+        if other.id == me.id || !other.is_solid() || (family && other.team == me.team) {
             continue;
         }
         let offset = me.pos - other.pos;

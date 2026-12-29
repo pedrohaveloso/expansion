@@ -5,13 +5,14 @@ use super::glyphs::{Glyph, of_module, of_refit, of_stop};
 use super::menu::{CONTENT, Page, page_title};
 use super::munitions::Bench;
 use super::portraits::close_up;
+use super::sheet::thousands;
 use super::ui::{BAD, GOOD, Style, Tone, WARN, clickable, column, meter, row, tone_of};
 use crate::boarding::Haul;
 use crate::campaign::{
     Campaign, FILE, HUNTED, MAX_SQUADRON, Phase, REFIT_PRICE, SECTORS, SIGNALS, ShipRecord, Stop,
 };
 use crate::sim::Verdict;
-use crate::sim::ship::Health;
+use crate::sim::crew::{Health, Post};
 use crate::sim::spec::{Faction, ShipClass, spec};
 use crate::store;
 use bevy::prelude::*;
@@ -724,6 +725,14 @@ fn spawn_ship(
                         }
                         name.spawn(f.bold(&ship.name, 22.0, paint.pale));
                         name.spawn(f.text(layout.name, 18.0, paint.soft));
+                        let mut officers = ship.officers.iter();
+                        let captain = officers.find(|officer| {
+                            officer.post == Post::Command && officer.health != Health::Dead
+                        });
+                        if let Some(captain) = captain {
+                            let who = format!("Cmte. {}", captain.name);
+                            name.spawn(f.text(&who, 18.0, paint.soft));
+                        }
                         for refit in &ship.refits {
                             name.spawn(f.glyph(of_refit(*refit), 18.0, paint.mark));
                         }
@@ -832,7 +841,7 @@ fn spawn_condition(line: &mut ChildSpawnerCommands, f: &Style, ship: &ShipRecord
     }
 }
 
-/// One figure for each person, in the colour of their health.
+/// People aboard by their health, how practised they are, and the officers out of action.
 fn spawn_crew(line: &mut ChildSpawnerCommands, f: &Style, ship: &ShipRecord) {
     line.spawn(row(5.0)).with_children(|people| {
         for (health, tint) in [
@@ -848,7 +857,7 @@ fn spawn_crew(line: &mut ChildSpawnerCommands, f: &Style, ship: &ShipRecord) {
                     Glyph::Crew
                 };
                 people.spawn(f.glyph(glyph, 16.0, tint));
-                people.spawn(f.bold(&count.to_string(), 18.0, tint));
+                people.spawn(f.bold(&thousands(f64::from(count)), 18.0, tint));
             }
         }
         let drill = (ship.drill() - 1.0) * 100.0;
@@ -857,6 +866,18 @@ fn spawn_crew(line: &mut ChildSpawnerCommands, f: &Style, ship: &ShipRecord) {
             people.spawn(f.bold(&format!("+{drill:.0}%"), 18.0, f.livery.mark));
         }
     });
+    for officer in &ship.officers {
+        let (glyph, tint) = match officer.health {
+            Health::Fit => continue,
+            Health::Wounded => (Glyph::Crew, WARN),
+            Health::Dead => (Glyph::Skull, BAD),
+        };
+        line.spawn(row(4.0)).with_children(|person| {
+            person.spawn(f.glyph(glyph, 16.0, tint));
+            let who = format!("{} ({})", officer.name, officer.post.name());
+            person.spawn(f.text(&who, 18.0, tint));
+        });
+    }
 }
 
 /// Way to what a ship of the squadron carries.

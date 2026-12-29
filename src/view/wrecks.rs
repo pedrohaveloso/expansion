@@ -7,6 +7,7 @@ use super::meshes::{Builder, Corner, Paint};
 use super::noise::{hash, value3};
 use super::ships::Wrecks;
 use super::world::{Palette, faction_index};
+use crate::sim::ship::Ship;
 use crate::sim::spec::{ModuleKind, ShipSpec, spec};
 use crate::sim::{Loss, ShipId};
 use bevy::asset::RenderAssetUsages;
@@ -19,6 +20,8 @@ use std::sync::mpsc::{Receiver, channel};
 
 /// Pieces with fewer triangles than this are not worth an entity.
 const LEAST_TRIANGLES: usize = 14;
+/// Length from which the machinery of a wreck is simplified, metres.
+const GIANT: f64 = 220.0;
 /// Seconds the torn edges take to go dark.
 const COOLING: f32 = 11.0;
 
@@ -63,7 +66,15 @@ fn shatter(ship: &ShipSpec, sections: &[Section; 3]) -> Vec<Fragment> {
     let mut pieces = blank(&seeds);
     for section in sections {
         scatter(&section.hull, &seeds, &mut pieces, 0, grain);
-        scatter(&section.machinery, &seeds, &mut pieces, 1, grain * 2.0);
+        // Cut in pieces, the small parts of a giant would weigh more than the ship did.
+        let simple;
+        let machinery = if ship.length > GIANT {
+            simple = section.machinery.simplified(ship.length as f32 / 330.0);
+            &simple
+        } else {
+            &section.machinery
+        };
+        scatter(machinery, &seeds, &mut pieces, 1, grain * 2.0);
     }
     // The inside never saw the light that was baked into the outside.
     for color in &mut guts.colors {
@@ -97,7 +108,7 @@ fn seeds(ship: &ShipSpec) -> Vec<Vec3> {
         })
         .collect();
     let total: f32 = bulk.iter().sum();
-    let salt = ship.class as u32 + 900;
+    let salt = ship.class.serial() + 900;
     (0..count)
         .map(|index| {
             let mut pick = (index as f32 + 0.5) / count as f32 * total;
@@ -261,17 +272,23 @@ fn grain(ship: &ShipSpec) -> f32 {
         .iter()
         .map(|volume| volume.shape.half.x.max(volume.shape.half.y) as f32)
         .fold(0.0, f32::max);
-    ((ship.length as f32 * beam).sqrt() / 32.0).clamp(0.4, 1.7)
+    let most = if ship.length > GIANT { 3.4 } else { 1.7 };
+    ((ship.length as f32 * beam).sqrt() / 32.0).clamp(0.4, most)
 }
 
 /// Decks, frames and machinery: what a cut through the hull would show.
 fn interior(ship: &ShipSpec) -> Builder {
     let mut b = Builder::new();
-    let salt = ship.class as i32 * 100;
+    let salt = ship.class.serial() as i32 * 100;
     for (part, volume) in ship.hull.iter().enumerate() {
         let (center, half) = (volume.shape.center.as_vec3(), volume.shape.half.as_vec3());
         let inner = half * 0.88;
-        let pitch = (half.z * 0.24).clamp(2.6, 6.0);
+        let (highest, link) = if ship.length > GIANT {
+            (12.0, 4.0)
+        } else {
+            (6.0, 1.6)
+        };
+        let pitch = (half.z * 0.24).clamp(2.6, highest);
         let decks = (inner.z * 2.0 / pitch) as i32;
         for deck in 0..=decks {
             let z = -inner.z + inner.z * 2.0 * deck as f32 / decks.max(1) as f32;
@@ -306,7 +323,7 @@ fn interior(ship: &ShipSpec) -> Builder {
             let edge = center + Vec3::new(x, y, 0.0) * inner * 0.96;
             let reach = Vec3::Z * inner.z;
             // Cut into lengths, so beams snap instead of vanishing whole.
-            let lengths = (inner.z / 1.6).ceil().max(1.0) as i32;
+            let lengths = (inner.z / link).ceil().max(1.0) as i32;
             for length in 0..lengths {
                 let (from, to) = (
                     length as f32 / lengths as f32,
@@ -358,10 +375,10 @@ fn origin(ship: &crate::sim::ship::Ship) -> Vec3 {
 }
 
 #[derive(Component)]
-struct Piece {
-    ship: ShipId,
-    center: Vec3,
-    velocity: Vec3,
+pub struct Piece {
+    pub ship: ShipId,
+    pub center: Vec3,
+    pub velocity: Vec3,
     axis: Vec3,
     rate: f32,
 }
@@ -463,7 +480,8 @@ fn cut_hulls(game: Res<Game>, mut breakers: ResMut<Breakers>) {
         ready,
         working,
     } = &mut *breakers;
-    for ship in &game.battle.ships {
+    let whole = |ship: &&Ship| !ship.destroyed;
+    for ship in game.battle.ships.iter().filter(whole) {
         let coat = Coat::of(&ship.spec);
         if cut.contains_key(&coat) || ready.contains_key(&coat) || working.contains_key(&coat) {
             continue;
@@ -740,7 +758,12 @@ mod tests {
                 .iter()
                 .map(|f| f.shell.triangles() + f.guts.triangles() + f.edges.triangles())
                 .sum();
-            assert!(shreds < 450_000, "{class:?}: {shreds} triangles");
+            let most = if ship.length > GIANT {
+                600_000
+            } else {
+                450_000
+            };
+            assert!(shreds < most, "{class:?}: {shreds} triangles");
             // No single piece should still look like the ship.
             let largest = fragments.iter().map(|f| area(&f.shell)).fold(0.0, f32::max);
             assert!(

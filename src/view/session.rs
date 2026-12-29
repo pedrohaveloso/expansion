@@ -7,12 +7,13 @@ use super::menu::Page;
 use super::munitions::Bench;
 use super::online::{Companion, Online, spawn_companions};
 use super::settings::spawn_form;
+use super::sheet::thousands;
 use super::tree::Errand;
 use super::ui::{BAD, Clickable, GOOD, Style, Tone, WARN, clickable, column, row};
 use crate::sim::damage::Weapon;
 use crate::sim::mission::Fate;
 use crate::sim::scenario::OPERATIONS;
-use crate::sim::ship::{Health, Ship};
+use crate::sim::ship::Ship;
 use crate::sim::spec::Faction;
 use crate::sim::{Battle, ShipId, Verdict};
 use bevy::prelude::*;
@@ -376,7 +377,10 @@ fn spawn_heading(
             let time = game.battle.time as u32;
             fact(Glyph::Clock, &format!("{}:{:02}", time / 60, time % 60));
             let (saved, aboard) = survivors(game.me());
-            fact(Glyph::Crew, &format!("{saved} de {aboard}"));
+            fact(Glyph::Crew, &{
+                let count = |people: u32| thousands(f64::from(people));
+                format!("{} de {}", count(saved), count(aboard))
+            });
             if let Some((faction, amount)) = earned {
                 facts.spawn(row(9.0)).with_children(|fact| {
                     fact.spawn(f.flag(faction, 30.0));
@@ -481,13 +485,9 @@ fn summary(game: &Game, verdict: Verdict) -> Vec<String> {
 }
 
 /// People who came back, and how many had left.
-fn survivors(ship: &Ship) -> (usize, usize) {
-    let alive = ship
-        .crew
-        .iter()
-        .filter(|c| c.health != Health::Dead)
-        .count();
-    (if ship.destroyed { 0 } else { alive }, ship.crew.len())
+fn survivors(ship: &Ship) -> (u32, u32) {
+    let alive = if ship.destroyed { 0 } else { ship.living() };
+    (alive, ship.spec.complement())
 }
 
 /// One sentence on how a ship ended and by whose hand.
@@ -519,7 +519,7 @@ pub fn ending(battle: &Battle, id: ShipId) -> String {
         Fate::MagazineExploded => format!("O paiol de {name} detonou{hand}."),
         Fate::Collision => format!("{name} se partiu numa colisão."),
         Fate::CargoExploded => format!("A carga de {name} explodiu{hand}."),
-        Fate::CrewLost => format!("{name} perdeu toda a tripulação{hand}."),
+        Fate::CrewLost => format!("{name} ficou com gente de menos para operar{hand}."),
         Fate::Disabled => format!("{name} ficou à deriva, sem motor nem armas{hand}."),
         Fate::Withdrew => format!("{name} deixou a batalha."),
     }

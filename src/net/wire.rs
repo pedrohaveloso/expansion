@@ -11,7 +11,7 @@ use crate::sim::{ShipId, Verdict};
 use crate::view::game::{Mode, Setup};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-pub const PROTOCOL: u32 = 4;
+pub const PROTOCOL: u32 = 5;
 /// People in one battle, the host included.
 pub const MAX_PLAYERS: usize = 4;
 /// Longest name shown on the field.

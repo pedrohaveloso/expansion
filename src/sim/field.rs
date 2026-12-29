@@ -319,10 +319,8 @@ impl Battle {
             let force = speed * 0.34 * (-distance / reach).exp();
             ship.damage_module(module, force, &mut self.rng, &mut self.events);
         }
-        for member in 0..ship.crew.len() {
-            if self.rng.chance(speed / 700.0) {
-                ship.hurt(member, false, &mut self.events);
-            }
+        for squad in 0..ship.crew.len() {
+            ship.harm_each(squad, speed / 700.0, &mut self.rng, &mut self.events);
         }
     }
 }

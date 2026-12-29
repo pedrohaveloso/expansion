@@ -2,14 +2,14 @@
 //! brought home, and whoever is still aboard has something to say about it.
 
 use crate::sim::math::Rng;
-use crate::sim::ship::{Health, Ship};
+use crate::sim::ship::Ship;
 use crate::sim::spec::{ShipClass, spec};
 use serde::{Deserialize, Serialize};
 
 /// Most wrecks worth looking into after one battle.
 const MOST_HULKS: usize = 3;
 /// People a party is made of, at most.
-pub const PARTY: usize = 8;
+pub const PARTY: u32 = 120;
 
 /// A ship out of action that did not explode.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -55,8 +55,8 @@ impl Haul {
 pub struct Outcome {
     pub taken: bool,
     /// People of ours who come back hurt, and who do not come back.
-    pub hurt: usize,
-    pub lost: usize,
+    pub hurt: u32,
+    pub lost: u32,
 }
 
 impl Hulk {
@@ -69,11 +69,7 @@ impl Hulk {
                 class: ship.spec.class,
                 name: ship.name.clone(),
                 modules: ship.modules.iter().map(|module| module.integrity).collect(),
-                defenders: ship
-                    .crew
-                    .iter()
-                    .filter(|member| member.health == Health::Fit)
-                    .count() as u32,
+                defenders: ship.living() - ship.wounded(),
             })
             .collect();
         hulks.sort_by_key(|hulk| std::cmp::Reverse((hulk.class.rank(), hulk.name.clone())));
@@ -88,36 +84,34 @@ impl Hulk {
     }
 
     /// Chance of coming back with it, for a party of `party` people with some practice.
-    pub fn chance(&self, haul: Haul, party: usize, drill: f64) -> f64 {
-        let edge = party as f64 - f64::from(self.defenders);
-        (haul.ease() + edge * 0.04 + (drill - 1.0) * 0.6).clamp(0.08, 0.92)
+    pub fn chance(&self, haul: Haul, party: u32, drill: f64) -> f64 {
+        // What counts is how many there are of one for each of the other.
+        let (party, defenders) = (f64::from(party), f64::from(self.defenders));
+        let edge = (party - defenders) / (party + defenders).max(1.0);
+        (haul.ease() + edge * 0.30 + (drill - 1.0) * 0.6).clamp(0.08, 0.92)
     }
 
-    pub fn attempt(&self, haul: Haul, party: usize, drill: f64, rng: &mut Rng) -> Outcome {
+    pub fn attempt(&self, haul: Haul, party: u32, drill: f64, rng: &mut Rng) -> Outcome {
         let taken = rng.chance(self.chance(haul, party, drill));
         // Somebody aboard always fires the first shot, if there is anybody.
-        let danger = (f64::from(self.defenders) / party.max(1) as f64).min(1.5);
+        let danger = (f64::from(self.defenders) / f64::from(party.max(1))).min(1.5);
         let risk = if taken {
             0.16 * danger
         } else {
             0.22 + 0.30 * danger
         };
-        let (mut hurt, mut lost) = (0, 0);
-        for _ in 0..party {
-            if rng.chance(risk) {
-                if rng.chance(0.3) {
-                    lost += 1;
-                } else {
-                    hurt += 1;
-                }
-            }
+        let harmed = rng.binomial(party, risk);
+        let lost = rng.binomial(harmed, 0.3);
+        Outcome {
+            taken,
+            hurt: harmed - lost,
+            lost,
         }
-        Outcome { taken, hurt, lost }
     }
 
     /// What the party risks, in a word.
-    pub fn danger(&self, party: usize) -> &'static str {
-        match f64::from(self.defenders) / party.max(1) as f64 {
+    pub fn danger(&self, party: u32) -> &'static str {
+        match f64::from(self.defenders) / f64::from(party.max(1)) {
             share if share < 0.3 => "risco baixo",
             share if share < 0.8 => "risco médio",
             _ => "risco alto",
@@ -128,7 +122,7 @@ impl Hulk {
     pub fn is_sound(&self) -> bool {
         self.modules.len() == spec(self.class).modules.len()
             && self.modules.iter().all(|m| (0.0..=1.0).contains(m))
-            && self.defenders <= 100
+            && self.defenders <= spec(self.class).complement()
     }
 }
 
@@ -148,7 +142,7 @@ mod tests {
 
     #[test]
     fn more_defenders_and_greedier_parties_do_worse() {
-        let (empty, manned) = (hulk(0), hulk(9));
+        let (empty, manned) = (hulk(0), hulk(6));
         for haul in Haul::ALL {
             assert!(empty.chance(haul, 6, 1.0) > manned.chance(haul, 6, 1.0));
             assert!(manned.chance(haul, 8, 1.0) > manned.chance(haul, 4, 1.0));
@@ -156,7 +150,7 @@ mod tests {
         }
         let ease = Haul::ALL.map(|haul| empty.chance(haul, 1, 1.0));
         assert!(ease[0] > ease[1] && ease[1] > ease[2]);
-        assert!(hulk(100).chance(Haul::Ship, 1, 1.0) > 0.0);
+        assert!(hulk(9_000).chance(Haul::Ship, 1, 1.0) > 0.0);
     }
 
     #[test]

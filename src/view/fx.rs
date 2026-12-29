@@ -652,6 +652,7 @@ fn react(
             | Event::ModuleRepaired { .. }
             | Event::CrewHurt { .. }
             | Event::HelmRelieved { .. }
+            | Event::OfficerHurt { .. }
             | Event::FireStarted { .. }
             | Event::CoreBreaching { .. } => {}
         }

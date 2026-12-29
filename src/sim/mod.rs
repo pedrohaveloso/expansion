@@ -2,9 +2,11 @@
 
 pub mod ai;
 pub mod arms;
+pub mod crew;
 pub mod damage;
 pub mod field;
 pub mod fit;
+pub mod fuel;
 pub mod hangar;
 pub mod math;
 pub mod mission;
@@ -29,6 +31,7 @@ mod yards;
 use ai::Pilot;
 use arms::{Arsenal, Belt, Missile};
 use bevy::math::DVec3;
+use crew::{Health, Toll};
 use damage::{Impact, Penetrator, Weapon, strike};
 use field::{Place, Rock};
 use math::{Rng, closest_approach};
@@ -37,8 +40,8 @@ use ordnance::{Decoy, Round, Seek, Torpedo};
 use sense::{SIDES, Track};
 use serde::{Deserialize, Serialize};
 use share::among_cores;
-use ship::{Controls, Health, ModuleState, Ship};
-use spec::{ModuleKind, Role, ShipClass, ShipSpec, spec};
+use ship::{Controls, ModuleState, Ship};
+use spec::{ModuleKind, ShipClass, ShipSpec, spec};
 use special::Beam;
 use std::sync::Arc;
 
@@ -138,8 +141,12 @@ pub enum Event {
     },
     CrewHurt {
         ship: ShipId,
-        member: usize,
-        role: Role,
+        squad: usize,
+        toll: Toll,
+    },
+    OfficerHurt {
+        ship: ShipId,
+        officer: usize,
         health: Health,
     },
     HelmRelieved {
@@ -669,7 +676,7 @@ impl Battle {
         ships.beside(round.prev_pos, round.pos, near);
         for &index in near.iter() {
             let ship = &self.ships[index];
-            if ship.team == round.team || !ship.is_present() {
+            if ship.team == round.team || !ship.is_solid() {
                 continue;
             }
             let from = round.prev_pos - ship.prev_pos;
@@ -885,6 +892,39 @@ mod tests {
             }
         }
         battle.verdict()
+    }
+
+    #[test]
+    fn shots_fly_through_the_place_where_a_ship_blew_up() {
+        for lost in [false, true] {
+            let mut battle = Battle::new(3);
+            let shooter = battle.add_ship(ShipClass::Barents, "Nós".into(), 0, DVec3::ZERO, None);
+            let at = DVec3::NEG_Z * 3_000.0;
+            let prey = battle.add_ship(ShipClass::Panthalassa, "Eles".into(), 1, at, None);
+            battle.ships[prey.0].destroyed = lost;
+            let vel = DVec3::NEG_Z * 12_000.0;
+            battle.rounds.push(Round {
+                id: 1,
+                weapon: Weapon::Slug,
+                slug: crate::sim::arms::Slug::Dart,
+                owner: shooter,
+                team: 0,
+                pos: DVec3::NEG_Z * 400.0,
+                prev_pos: DVec3::NEG_Z * 400.0 - vel * DT,
+                vel,
+                age: 0.0,
+                life: 6.0,
+                seek: None,
+                steer: 0.0,
+            });
+            let mut hits = 0;
+            for _ in 0..40 {
+                battle.step();
+                let events = battle.events.drain(..);
+                hits += events.filter(|e| matches!(e, Event::Impact { .. })).count();
+            }
+            assert_eq!(hits > 0, !lost, "{hits} hits, lost: {lost}");
+        }
     }
 
     /// Barents with everything of one kind in ruins, told to do all it can.

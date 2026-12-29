@@ -4,7 +4,7 @@
 use super::super::arms::{Cannon, Missile, Rail, Special};
 use super::super::fit::Fit;
 use super::super::passages::Passages;
-use super::super::spec::{Faction, ModuleKind as K, Role, ShipClass, ShipSpec};
+use super::super::spec::{Faction, ModuleKind as K, ShipClass, ShipSpec};
 use super::{Layout, arms, turn_acceleration, turn_rate};
 use bevy::math::DVec3;
 
@@ -402,7 +402,9 @@ fn craft(l: Layout, class: ShipClass, role: &'static str, length: f64, cruise: f
         arms: arms(missile, rail, cannon),
         hull: l.hull,
         modules: l.modules,
-        crew: l.crew,
+        crew: Vec::new(),
+        skeleton: 0,
+        parties: 0,
         pdcs: l.pdcs,
         railguns: l.railguns,
         tubes: l.tubes,
@@ -415,10 +417,9 @@ fn craft(l: Layout, class: ShipClass, role: &'static str, length: f64, cruise: f
 
 /// Compartments of a craft, all in one pressure shell around `z`.
 fn cockpit(l: &mut Layout, wide: f64, z: f64) {
-    let seat = l.module(K::Bridge, [0.0, 0.2, z - 3.6], [wide * 0.62, 0.8, 1.6]);
+    l.module(K::Bridge, [0.0, 0.2, z - 3.6], [wide * 0.62, 0.8, 1.6]);
     l.module(K::Magazine, [0.0, -0.5, z - 0.6], [wide * 0.6, 0.5, 1.0]);
     l.module(K::Reactor, [0.0, 0.0, z + 2.2], [wide * 0.62, 0.9, 1.3]);
-    l.crew(seat, &[Role::Pilot, Role::Gunner]);
 }
 
 /// Coalition strike craft: a pressure can behind its own small bow plate.

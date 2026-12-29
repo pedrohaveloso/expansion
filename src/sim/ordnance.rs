@@ -189,9 +189,8 @@ impl Impact {
             self.modules.retain(|(module, _)| *module != entry.0);
             self.modules.push(entry);
         }
-        for entry in other.crew {
-            self.crew.retain(|(member, _)| *member != entry.0);
-            self.crew.push(entry);
+        for (squad, toll) in other.crew {
+            self.count(squad, toll);
         }
     }
 }
@@ -312,7 +311,7 @@ impl Battle {
 
     fn ship_marks(&self, index: usize) -> Vec<Option<DVec3>> {
         let ship = &self.ships[index];
-        let powered = ship.power() > 0.0 && ship.alive_crew() > 0;
+        let powered = ship.power() > 0.0 && ship.is_manned();
         if !powered || ship.destroyed || !ship.is_present() {
             return vec![None; ship.pdcs.len()];
         }
@@ -498,7 +497,7 @@ impl Battle {
             state.cooldown = ship.spec.rail_reload;
             let slug = ship.slugs.draw(ship.controls.slug).unwrap_or_default();
             self.tallies[index].slugs_fired += 1;
-            ship.heat += rail.heat;
+            ship.heat += rail.heat * ship.spec.warming();
             let pos = ship.to_world(mount.muzzle(aim));
             // Recoil of a few kilos of slug on a hull of thousands of tonnes.
             ship.vel -= ship.rot * aim * 0.12;
@@ -635,7 +634,7 @@ impl Battle {
         let ready = ship.interceptors > 0
             && ship.controls.pdc_mode != PdcMode::Hold
             && ship.power() > 0.0
-            && ship.alive_crew() > 0
+            && ship.is_manned()
             && ship.output(ModuleKind::Magazine) > 0.0
             && ship.safety <= 0.0;
         if !ready {
@@ -990,7 +989,7 @@ impl Battle {
         }
         for index in 0..self.ships.len() {
             let ship = &self.ships[index];
-            if ship.team == torpedo.team || !ship.is_present() {
+            if ship.team == torpedo.team || !ship.is_solid() {
                 continue;
             }
             let from = torpedo.prev_pos - ship.prev_pos;
@@ -1303,6 +1302,14 @@ mod tests {
         incoming(&mut battle, id, DVec3::X * 9_000.0, 1);
         assert_eq!(arrivals(&mut battle), 0);
         let (mut battle, id) = duel(ShipClass::Gibraltar);
+        // Whoever fired them has to exist to be credited with a kill.
+        battle.add_ship(
+            ShipClass::Gibraltar,
+            "Ataque".into(),
+            1,
+            DVec3::X * 9.0e5,
+            None,
+        );
         incoming(&mut battle, id, DVec3::X * 9_000.0, 16);
         assert!(arrivals(&mut battle) > 0);
     }

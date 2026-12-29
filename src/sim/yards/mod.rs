@@ -2,6 +2,7 @@
 
 mod decks;
 mod earth;
+mod giants;
 mod saturn;
 mod train;
 mod venus;
@@ -11,10 +12,7 @@ use super::fit::Fit;
 use super::math::Box3;
 use super::passages::Passages;
 use super::signature;
-use super::spec::{
-    CrewSpec, Faction, HullVolume, ModuleKind, ModuleSpec, Mount, Role, ShipClass, ShipSpec,
-};
-use Role::{Engineer, Gunner, Pilot, Sensors};
+use super::spec::{Faction, HullVolume, ModuleKind, ModuleSpec, Mount, ShipClass, ShipSpec};
 use bevy::math::DVec3;
 use std::sync::LazyLock;
 
@@ -46,6 +44,7 @@ pub(super) fn common(class: ShipClass) -> Arsenal {
 /// there. Ships without such a place ignore it.
 pub(super) fn draw_with(class: ShipClass, wanted: Option<Special>) -> ShipSpec {
     let mut ship = drawing(class);
+    super::crew::man(&mut ship);
     // A station only turns.
     if !class.is_fixed() {
         ship.cruise_g *= THRUST;
@@ -239,6 +238,25 @@ fn special(class: ShipClass) -> Option<(Special, &'static [usize])> {
         C::Erriapus => (Macarico, &[4, 5]),
         C::Fenrir => (Macarico, &[11, 12]),
         C::Loge => (Chuvisco, &[2]),
+        // Giants carry more of the same: there is room.
+        C::Arafura => (Farol, &[0, 6]),
+        C::Celebes | C::Mirovia | C::Biscay => (Farol, &[0, 1]),
+        C::Okhotsk => (Farol, &[0, 1, 14, 15]),
+        C::Beaufort => (Trovao, &[4, 5, 6, 7]),
+        C::Levantine | C::Panthalassa => (Trovao, &[0, 1, 2, 3]),
+        C::Laptev => (Trovao, &[0, 1]),
+        C::Amundsen | C::Rheic => (Granizo, &[0, 1, 2, 3]),
+        C::Penthesilea => (Prisma, &[0, 9]),
+        C::Asteria | C::Parvati | C::Louhi | C::Tahmina | C::Moira => (Prisma, &[0, 1]),
+        C::Devana => (Clava, &[0, 4]),
+        C::Lachesis => (Clava, &[0, 1]),
+        C::Atropos | C::Nemesis => (Clava, &[0, 1, 2, 3]),
+        C::Ulfrun => (Enxame, &[2, 3]),
+        C::Aegaeon | C::Eggther | C::Jarnsaxa => (Macarico, &[0, 1]),
+        C::Geirrod | C::Thiazzi | C::Bebhionn => (Pilao, &[0, 1]),
+        C::Alvaldi => (Pilao, &[0, 3]),
+        C::Gridr | C::Skrymir => (Pilao, &[2, 3]),
+        C::Beli | C::Mundilfari => (Abrolho, &[0, 1]),
         _ => return None,
     };
     Some(found)
@@ -478,6 +496,39 @@ fn drawing(class: ShipClass) -> ShipSpec {
         ShipClass::Albatross => decks::albatross(),
         ShipClass::Erinys => decks::erinys(),
         ShipClass::Beetle => decks::beetle(),
+        ShipClass::Celebes => giants::earth::celebes(),
+        ShipClass::Okhotsk => giants::earth::okhotsk(),
+        ShipClass::Beaufort => giants::earth::beaufort(),
+        ShipClass::Laptev => giants::earth::laptev(),
+        ShipClass::Arafura => giants::earth::arafura(),
+        ShipClass::Mirovia => giants::earth::mirovia(),
+        ShipClass::Levantine => giants::earth::levantine(),
+        ShipClass::Panthalassa => giants::earth::panthalassa(),
+        ShipClass::Amundsen => giants::earth::amundsen(),
+        ShipClass::Rheic => giants::earth::rheic(),
+        ShipClass::Biscay => giants::earth::biscay(),
+        ShipClass::Asteria => giants::venus::asteria(),
+        ShipClass::Penthesilea => giants::venus::penthesilea(),
+        ShipClass::Devana => giants::venus::devana(),
+        ShipClass::Parvati => giants::venus::parvati(),
+        ShipClass::Louhi => giants::venus::louhi(),
+        ShipClass::Tahmina => giants::venus::tahmina(),
+        ShipClass::Lachesis => giants::venus::lachesis(),
+        ShipClass::Atropos => giants::venus::atropos(),
+        ShipClass::Ulfrun => giants::venus::ulfrun(),
+        ShipClass::Nemesis => giants::venus::nemesis(),
+        ShipClass::Moira => giants::venus::moira(),
+        ShipClass::Aegaeon => giants::saturn::aegaeon(),
+        ShipClass::Eggther => giants::saturn::eggther(),
+        ShipClass::Geirrod => giants::saturn::geirrod(),
+        ShipClass::Thiazzi => giants::saturn::thiazzi(),
+        ShipClass::Beli => giants::saturn::beli(),
+        ShipClass::Mundilfari => giants::saturn::mundilfari(),
+        ShipClass::Bebhionn => giants::saturn::bebhionn(),
+        ShipClass::Alvaldi => giants::saturn::alvaldi(),
+        ShipClass::Gridr => giants::saturn::gridr(),
+        ShipClass::Skrymir => giants::saturn::skrymir(),
+        ShipClass::Jarnsaxa => giants::saturn::jarnsaxa(),
     }
 }
 
@@ -485,7 +536,6 @@ fn drawing(class: ShipClass) -> ShipSpec {
 pub(super) struct Layout {
     hull: Vec<HullVolume>,
     modules: Vec<ModuleSpec>,
-    crew: Vec<CrewSpec>,
     pdcs: Vec<Mount>,
     railguns: Vec<Mount>,
     tubes: Vec<Mount>,
@@ -497,7 +547,6 @@ impl Layout {
         Self {
             hull: Vec::new(),
             modules: Vec::new(),
-            crew: Vec::new(),
             pdcs: Vec::new(),
             railguns: Vec::new(),
             tubes: Vec::new(),
@@ -557,22 +606,6 @@ impl Layout {
     pub(super) fn mirrored(&mut self, kind: ModuleKind, center: [f64; 3], half: [f64; 3]) {
         self.module(kind, center, half);
         self.module(kind, [-center[0], center[1], center[2]], half);
-    }
-
-    /// Seats `roles` in two rows inside a module.
-    pub(super) fn crew(&mut self, station: usize, roles: &[Role]) {
-        let shape = self.modules[station].shape;
-        let columns = roles.len().div_ceil(2);
-        for (seat, &role) in roles.iter().enumerate() {
-            let column = (seat / 2) as f64 + 0.5;
-            let x = (column / columns as f64 * 2.0 - 1.0) * shape.half.x * 0.8;
-            let y = if seat % 2 == 0 { 0.45 } else { -0.45 } * shape.half.y;
-            self.crew.push(CrewSpec {
-                role,
-                station,
-                position: shape.center + DVec3::new(x, y, 0.0),
-            });
-        }
     }
 
     pub(super) fn pdc(&mut self, position: [f64; 3], axis: [f64; 3]) {
@@ -645,10 +678,6 @@ pub(super) fn turn_rate(length: f64, agility: f64) -> f64 {
 pub(super) fn turn_acceleration(length: f64, agility: f64) -> f64 {
     TIP_JERK / (length / 2.0) * agility
 }
-
-/// What the crew of a compartment is trained for, repeated until every seat is taken.
-const BRIDGE: [Role; 4] = [Pilot, Gunner, Sensors, Gunner];
-const QUARTERS: [Role; 4] = [Gunner, Engineer, Pilot, Sensors];
 
 /// Missiles, railguns and cannons of a class.
 pub(super) fn arms(missile: Missile, rail: Rail, cannon: Cannon) -> Arsenal {
@@ -727,29 +756,15 @@ impl Layout {
         }
     }
 
-    /// Seats the crew and works out everything that follows from size and yard.
+    /// Works out everything that follows from size and yard.
     pub(super) fn launch(
-        mut self,
+        self,
         class: ShipClass,
         role: &'static str,
         length: f64,
         arms: Arsenal,
     ) -> ShipSpec {
         let faction = class.faction();
-        // Seats grow with the ship, but slower: big hulls are mostly machinery.
-        let seats = (length / 13.0).powf(0.75);
-        for (kind, share, roles) in [
-            (ModuleKind::Bridge, 1.15, &BRIDGE[..]),
-            (ModuleKind::Quarters, 0.9, &QUARTERS[..]),
-            (ModuleKind::Engineering, 0.75, &[Engineer][..]),
-        ] {
-            let station = self.modules.iter().position(|module| module.kind == kind);
-            if let Some(station) = station {
-                let count = ((seats * share).round() as usize).clamp(roles.len().min(3), 8);
-                let crew: Vec<Role> = roles.iter().copied().cycle().take(count).collect();
-                self.crew(station, &crew);
-            }
-        }
         let (thrust, shrink, agility, delta_v) = match faction {
             Faction::Earth => (5.0 * 46f64.powf(0.65), 0.65, 0.96, 26_000.0),
             Faction::Venus => (8.0 * 28f64.powf(0.62), 0.62, 1.10, 28_000.0),
@@ -788,7 +803,9 @@ impl Layout {
             arms,
             hull: self.hull,
             modules: self.modules,
-            crew: self.crew,
+            crew: Vec::new(),
+            skeleton: 0,
+            parties: 0,
             pdcs: self.pdcs,
             railguns: self.railguns,
             tubes: self.tubes,

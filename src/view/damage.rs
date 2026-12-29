@@ -2,6 +2,7 @@
 //! is and who works on it. A click on one tells the engineers where to go first.
 
 use super::chart::Chart;
+use super::chronicle::ROLES;
 use super::game::{Game, Screen, step_battle};
 use super::glyphs::Glyph;
 use super::keys::relabel;
@@ -10,11 +11,10 @@ use super::ui::{
     BAD, Clickable, GOOD, INK, Style, TEXT, Tone, WARN, clickable, column, photo, row, set_text,
 };
 use crate::sim::ship::{ModuleState, RepairFocus, Ship};
-use crate::sim::spec::ModuleKind;
+use crate::sim::spec::{ModuleKind, Role};
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui_widgets::{Activate, Button, observe};
-use bevy::window::PrimaryWindow;
 
 const BOARD: Vec2 = Vec2::new(1620.0, 836.0);
 const PLAN: Vec2 = Vec2::new(1440.0, 520.0);
@@ -47,6 +47,10 @@ struct ShareText(usize);
 #[derive(Component)]
 struct Hand(usize, usize);
 
+/// People of a trade still standing.
+#[derive(Component)]
+struct TradeText(Role);
+
 #[derive(Component)]
 struct Tip;
 
@@ -70,7 +74,7 @@ impl Plugin for DamagePlugin {
             .add_systems(OnEnter(Screen::Battle), close)
             .add_systems(
                 Update,
-                (toggle, paint_parts, paint_focus, explain)
+                (toggle, paint_parts, count_people, paint_focus, explain)
                     .chain()
                     .after(step_battle)
                     .run_if(in_state(Screen::Battle)),
@@ -130,12 +134,12 @@ fn short(kind: ModuleKind, width: f32) -> &'static str {
 /// What the ship loses with a part.
 fn why(kind: ModuleKind) -> &'static str {
     match kind {
-        ModuleKind::Bridge => "Sem ela, a nave fica sem leme até outro tripulante assumir.",
+        ModuleKind::Bridge => "Sem ela, a nave fica sem leme até outra equipe assumir.",
         ModuleKind::Engineering => "Sem ele, os consertos e o combate a incêndio ficam lentos.",
         ModuleKind::Quarters => "Mantém o ar da cabine e ajuda a tripulação a se recuperar.",
         ModuleKind::Reactor => "Alimenta o motor e as armas. Se falhar, pode explodir.",
         ModuleKind::Drive => "Empurra a nave.",
-        ModuleKind::Tank => "Leva o propelente. Furado, a nave perde ∆v.",
+        ModuleKind::Tank => "Leva o propelente. Furado, perde o que tem dentro.",
         ModuleKind::Magazine => "Guarda os mísseis e os projéteis. Pode explodir.",
         ModuleKind::Sensors => "Sem eles, os canhões e a railgun perdem precisão.",
         ModuleKind::Thrusters => "Viram a nave e a empurram de lado.",
@@ -216,7 +220,15 @@ pub fn spawn_board(root: &mut ChildSpawnerCommands, f: &Style, me: &Ship) {
                             name.spawn(f.bold(&me.name, 36.0, TEXT));
                             name.spawn(f.text(me.spec.name, 22.0, f.livery.soft));
                         });
-                        head.spawn(f.key(&relabel("N")));
+                        head.spawn(row(30.0)).with_children(|people| {
+                            for (role, glyph) in ROLES {
+                                people.spawn(row(8.0)).with_children(|trade| {
+                                    trade.spawn(f.glyph(glyph, 22.0, f.livery.soft));
+                                    trade.spawn((f.bold("", 21.0, TEXT), TradeText(role)));
+                                });
+                            }
+                            people.spawn(f.key(&relabel("N")));
+                        });
                     });
                 board
                     .spawn((
@@ -236,30 +248,29 @@ pub fn spawn_board(root: &mut ChildSpawnerCommands, f: &Style, me: &Ship) {
                                 dress(part, f, plan, piece);
                             });
                         well.commands_mut().entity(plan).insert(Large);
+                        // Under the plan, where it hides none of the parts.
+                        well.spawn((
+                            Tip,
+                            Visibility::Hidden,
+                            Node {
+                                position_type: PositionType::Absolute,
+                                left: px(18),
+                                bottom: px(7),
+                                align_items: AlignItems::Baseline,
+                                ..row(12.0)
+                            },
+                            Pickable::IGNORE,
+                        ))
+                        .with_children(|tip| {
+                            tip.spawn((f.bold("", 20.0, TEXT), TipText::Name));
+                            tip.spawn((f.text("", 19.0, f.livery.soft), TipText::Why));
+                        });
                     });
                 board.spawn(row(2.0)).with_children(|choices| {
                     for (focus, glyph, name) in FOCUSES {
                         spawn_focus(choices, f, focus, glyph, name);
                     }
                 });
-            });
-        center
-            .spawn((
-                Tip,
-                Visibility::Hidden,
-                GlobalZIndex(8),
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: px(330),
-                    padding: UiRect::axes(px(14), px(10)),
-                    ..column(3.0)
-                },
-                BackgroundColor(TEXT),
-                Pickable::IGNORE,
-            ))
-            .with_children(|tip| {
-                tip.spawn((f.bold("", 20.0, INK), TipText::Name));
-                tip.spawn((f.paragraph("", 19.0, INK), TipText::Why));
             });
     });
 }
@@ -300,6 +311,11 @@ fn spawn_focus(
 /// Height that a pictogram, a name and a number need one under the other.
 const STACK: f32 = 92.0;
 
+/// Workers there is room for beside the percentage of a part.
+fn hands_that_fit(wide: f32) -> usize {
+    (((wide - 50.0) / 23.0) as usize).clamp(1, HANDS)
+}
+
 /// Name, state and workers of a part, inside its own box.
 fn dress(part: &mut EntityCommands, f: &Style, plan: Entity, piece: &Piece) {
     let module = piece.module;
@@ -310,6 +326,10 @@ fn dress(part: &mut EntityCommands, f: &Style, plan: Entity, piece: &Piece) {
         Hovered::default(),
         observe(move |_: On<Activate>, mut game: ResMut<Game>| ask_for(&mut game, module)),
     ));
+    // The bar along the bottom keeps its own room.
+    part.entry::<Node>().and_modify(|mut node| {
+        node.padding.bottom = px(8);
+    });
     // Wide and low parts are read in one line, the others from top to bottom.
     let low = tall < STACK && wide > 170.0;
     if low {
@@ -344,7 +364,7 @@ fn dress(part: &mut EntityCommands, f: &Style, plan: Entity, piece: &Piece) {
                     ink(),
                     Pickable::IGNORE,
                 ));
-                for hand in 0..HANDS {
+                for hand in 0..hands_that_fit(wide) {
                     let (image, _) = photo(f.glyph_image(Glyph::Crew), 18.0, 18.0);
                     line.spawn((
                         Hand(module, hand),
@@ -450,6 +470,30 @@ fn paint_parts(
     }
 }
 
+/// Fit people of each trade out of all there were.
+fn count_people(
+    game: Res<Game>,
+    board: Res<Board>,
+    mut texts: Query<(&TradeText, &mut Text, &mut TextColor)>,
+) {
+    if !board.open {
+        return;
+    }
+    let me = game.me();
+    for (trade, mut text, mut color) in &mut texts {
+        let squads = me.crew.iter().filter(|squad| squad.role == trade.0);
+        let (fit, all) = squads.fold((0, 0), |(fit, all), squad| {
+            (fit + u32::from(squad.fit), all + squad.aboard())
+        });
+        set_text(&mut text, format!("{fit}/{all}"));
+        color.set_if_neq(TextColor(match me.role_share(trade.0) {
+            share if share > 0.85 => TEXT,
+            share if share > 0.4 => WARN,
+            _ => BAD,
+        }));
+    }
+}
+
 fn share_of(ship: &Ship, module: usize) -> String {
     if is_gone(ship, module) {
         "perdido".into()
@@ -488,27 +532,20 @@ fn paint_focus(
     }
 }
 
-/// Beside the pointer, what the part under it is for.
+/// What the part under the pointer is for.
 fn explain(
     game: Res<Game>,
     board: Res<Board>,
-    scale: Res<UiScale>,
-    window: Single<&Window, With<PrimaryWindow>>,
     boxes: Query<(&PartBox, &Hovered)>,
-    mut tip: Single<(&mut Node, &mut Visibility), With<Tip>>,
+    mut tip: Single<&mut Visibility, With<Tip>>,
     mut texts: Query<(&TipText, &mut Text)>,
 ) {
     let under = boxes.iter().find(|(_, hovered)| hovered.get());
-    let at = window.cursor_position().map(|at| at / scale.0);
-    let (node, visibility) = &mut *tip;
-    let (Some((part, _)), Some(at), true) = (under, at, board.open) else {
-        visibility.set_if_neq(Visibility::Hidden);
+    let (Some((part, _)), true) = (under, board.open) else {
+        tip.set_if_neq(Visibility::Hidden);
         return;
     };
-    visibility.set_if_neq(Visibility::Inherited);
-    let edge = window.size() / scale.0 - Vec2::new(350.0, 130.0);
-    let at = (at + Vec2::new(20.0, 22.0)).min(edge);
-    (node.left, node.top) = (px(at.x), px(at.y));
+    tip.set_if_neq(Visibility::Inherited);
     let me = game.me();
     let kind = me.modules[part.module].kind;
     let share = share_of(me, part.module);
@@ -557,6 +594,13 @@ mod tests {
         let mut game = game(ShipClass::Adriatic);
         ask_for(&mut game, 3);
         assert_eq!(game.me().controls.repair_first, None);
+    }
+
+    #[test]
+    fn a_narrow_part_shows_fewer_workers() {
+        for (wide, hands) in [(57.0, 1), (98.0, 2), (120.0, 3), (400.0, 3)] {
+            assert_eq!(hands_that_fit(wide), hands);
+        }
     }
 
     #[test]

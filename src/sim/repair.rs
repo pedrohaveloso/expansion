@@ -3,12 +3,12 @@
 
 use super::Event;
 use super::math::{G, Rng};
-use super::ship::{Health, ModuleState, RepairFocus, Ship};
+use super::ship::{ModuleState, RepairFocus, Ship};
 use super::spec::{ModuleKind, Role};
 use bevy::math::DVec3;
 
-/// People who can get their hands into one part at a time.
-const CREW_PER_JOB: usize = 3;
+/// Parties that can get their hands into one part at a time.
+const PARTIES_PER_JOB: usize = 3;
 /// Pace along the passages of a ship under way, m/s.
 const PACE: f64 = 5.0;
 /// Integrity at which a part works like new, and where engineers stop by themselves.
@@ -22,7 +22,7 @@ const ARM: f64 = 1.2;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Work {
     pub module: usize,
-    /// People there, and on the way.
+    /// Parties there, and on the way.
     pub present: usize,
     pub coming: usize,
 }
@@ -47,9 +47,12 @@ impl Ship {
     /// Every part being worked on, in the order of the hull.
     pub fn works(&self) -> Vec<Work> {
         let mut works: Vec<Work> = Vec::new();
-        for member in self.crew.iter().filter(|c| c.health != Health::Dead) {
-            let Some(module) = member.job else { continue };
-            let there = self.is_at(member.position, module);
+        if self.role_share(Role::Engineer) <= 0.0 {
+            return works;
+        }
+        for party in &self.parties {
+            let Some(module) = party.job else { continue };
+            let there = self.is_at(party.position, module);
             let slot = works.iter().position(|work| work.module == module);
             let slot = slot.unwrap_or_else(|| {
                 works.push(Work {
@@ -79,14 +82,20 @@ impl Ship {
             (
                 !asked,
                 module.fire <= 0.0,
-                priority(module.kind, self.controls.repair_focus),
+                // What leaks is lost for good: only the reactor comes before it.
+                if self.is_leaking(index) {
+                    1
+                } else {
+                    priority(module.kind, self.controls.repair_focus)
+                },
+                module.kind != ModuleKind::Reactor,
                 index,
             )
         });
         jobs
     }
 
-    fn is_at(&self, position: DVec3, module: usize) -> bool {
+    pub(super) fn is_at(&self, position: DVec3, module: usize) -> bool {
         let shape = self.spec.modules[module].shape;
         let gap = ((position - shape.center).abs() - shape.half).max(DVec3::ZERO);
         gap.length() <= ARM
@@ -95,78 +104,62 @@ impl Ship {
     /// Hands out the jobs: whoever is closest takes the most urgent one with room left.
     fn assign_engineers(&mut self) {
         let jobs = self.jobs();
-        let mut idle: Vec<usize> = (0..self.crew.len())
-            .filter(|&index| {
-                let member = &self.crew[index];
-                member.role == Role::Engineer && member.health != Health::Dead
-            })
-            .collect();
-        for index in 0..self.crew.len() {
-            // Somebody else may have taken the helm, or the part may be done.
-            if !idle.contains(&index) {
-                self.crew[index].job = None;
-            }
+        let mut idle: Vec<usize> = (0..self.parties.len()).collect();
+        if self.role_share(Role::Engineer) <= 0.0 {
+            idle.clear();
         }
         for job in jobs {
             let place = self.spec.modules[job].shape.center;
-            for _ in 0..CREW_PER_JOB {
+            for _ in 0..PARTIES_PER_JOB {
                 let next = idle
                     .iter()
                     .enumerate()
                     .min_by(|(_, a), (_, b)| {
                         let cost = |index: usize| {
-                            let member = &self.crew[index];
+                            let party = &self.parties[index];
                             // Nobody drops their tools for a job just as far away.
-                            let loyal = if member.job == Some(job) { 0.4 } else { 1.0 };
-                            member.position.distance(place) * loyal
+                            let loyal = if party.job == Some(job) { 0.4 } else { 1.0 };
+                            party.position.distance(place) * loyal
                         };
                         cost(**a).total_cmp(&cost(**b))
                     })
                     .map(|(slot, _)| slot);
-                let Some(slot) = next else { return };
-                let member = idle.swap_remove(slot);
-                self.crew[member].job = Some(job);
+                let Some(slot) = next else { break };
+                let party = idle.swap_remove(slot);
+                self.parties[party].job = Some(job);
                 // Large ships split their people up; small ones have nobody to split.
                 if idle.len() <= 1 {
                     break;
                 }
             }
         }
-        for member in idle {
-            self.crew[member].job = None;
+        for party in idle {
+            self.parties[party].job = None;
         }
     }
 
-    /// Moves everyone who has somewhere to be, through the passages of the ship.
+    /// Moves every party that has somewhere to be, through the passages of the ship.
     pub(super) fn walk(&mut self, dt: f64) {
         let load = self.acc.length() / G;
         // Above a few g nobody walks: they climb, and then they hold on.
         let grip = (1.0 - (load - 1.5).max(0.0) * 0.14).clamp(0.12, 1.0);
-        for index in 0..self.crew.len() {
-            let member = &self.crew[index];
-            if member.role != Role::Engineer || member.health == Health::Dead {
-                continue;
-            }
-            let goal = match member.job {
-                Some(job) if self.is_at(member.position, job) => continue,
+        for index in 0..self.parties.len() {
+            let party = &self.parties[index];
+            let goal = match party.job {
+                Some(job) if self.is_at(party.position, job) => continue,
                 Some(job) => self.spec.modules[job].shape.center,
-                None => self.spec.crew[index].position,
+                None => self.spec.muster(index),
             };
-            let from = member.position;
+            let from = party.position;
             let next = self.spec.passages.waypoint(from, goal);
-            let hurt = if member.health == Health::Wounded {
-                0.5
-            } else {
-                1.0
-            };
-            let step = PACE * grip * hurt * dt;
+            let step = PACE * grip * dt;
             let way = next - from;
             let moved = if way.length() <= step {
                 next
             } else {
                 from + way.normalize() * step
             };
-            self.crew[index].position = moved;
+            self.parties[index].position = moved;
         }
     }
 
@@ -180,15 +173,13 @@ impl Ship {
         let help = if self.tended > 0.0 { 1.6 } else { 1.0 };
         let craft = workshop * pressure * load * self.workshop * help;
         let mut effort = vec![0.0f64; self.modules.len()];
-        for member in &self.crew {
-            if let Some(job) = member.job
-                && self.is_at(member.position, job)
+        // Fewer engineers mean thinner parties.
+        let craft = craft * self.role_share(Role::Engineer);
+        for party in &self.parties {
+            if let Some(job) = party.job
+                && self.is_at(party.position, job)
             {
-                effort[job] += match member.health {
-                    Health::Fit => craft,
-                    Health::Wounded => craft * 0.4,
-                    Health::Dead => 0.0,
-                };
+                effort[job] += craft;
             }
         }
         for index in 0..self.modules.len() {
@@ -219,18 +210,12 @@ impl Ship {
         module.fire = (module.fire + (growth - 0.10 * effort.min(2.0)) * dt).clamp(0.0, 1.0);
         let burning = module.fire;
         self.damage_module(index, burning * 1.6 * dt, rng, events);
-        for member in 0..self.crew.len() {
-            let here =
-                self.crew[member].station == index || self.is_at(self.crew[member].position, index);
-            if here && rng.chance(burning * 0.03 * dt) {
-                self.hurt(member, false, events);
-            }
-        }
+        self.scorch(index, burning * 0.03 * dt, rng, events);
     }
 
     fn mend(&mut self, index: usize, effort: f64, dt: f64, events: &mut Vec<Event>) {
         let before = self.modules[index].state();
-        let toughness = self.modules[index].kind.toughness();
+        let toughness = self.spec.toughness(index);
         let module = &mut self.modules[index];
         module.integrity = (module.integrity + effort * 0.42 / toughness * dt).min(1.0);
         let after = module.state();
@@ -323,13 +308,9 @@ mod tests {
         assert!((ship.modules[bridge].integrity - 0.4).abs() < 1e-9);
         let work = ship.works()[0];
         assert!(work.module == bridge && work.present == 0 && work.coming > 0);
-        let engineer = ship
-            .crew
-            .iter()
-            .find(|c| c.job.is_some())
-            .expect("engineer");
-        let home = ship.spec.crew.iter().find(|c| c.role == Role::Engineer);
-        assert_ne!(engineer.position, home.expect("post").position);
+        let sent = ship.parties.iter().position(|party| party.job.is_some());
+        let sent = sent.expect("party");
+        assert_ne!(ship.parties[sent].position, ship.spec.muster(sent));
         wait(&mut ship, 90.0);
         assert!(ship.modules[bridge].integrity > 0.6);
     }

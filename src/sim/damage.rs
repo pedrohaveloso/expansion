@@ -1,9 +1,10 @@
 //! What happens after something hits a hull: armour, over-penetration, spall and casualties.
 
+use super::crew::Toll;
 use super::fit::{Plating, resistance};
 use super::math::{Box3, Rng};
 use super::packing::short;
-use super::ship::{BREACH_SECONDS, Core, Health, ModuleState, Ship};
+use super::ship::{BREACH_SECONDS, Core, ModuleState, Ship};
 use super::spec::ModuleKind;
 use super::train::is_volatile;
 use super::{Event, Loss};
@@ -100,8 +101,8 @@ pub struct Impact {
     pub spall: Vec<(DVec3, DVec3)>,
     /// Modules touched and the state they were left in.
     pub modules: Vec<(usize, ModuleState)>,
-    /// Crew touched and the condition they were left in.
-    pub crew: Vec<(usize, Health)>,
+    /// People lost in each squad it went through.
+    pub crew: Vec<(usize, Toll)>,
     /// What this hit set off, when it is the one that blew the ship up.
     pub fatal: Option<Loss>,
 }
@@ -123,7 +124,18 @@ pub fn strike(
     events: &mut Vec<Event>,
 ) -> Option<Impact> {
     let whole = !ship.destroyed;
+    let before = ship.crew.clone();
     let mut impact = run_through(ship, shot, rng, events)?;
+    // Everybody it cost, on its way and in what it broke.
+    for (squad, (now, then)) in ship.crew.iter().zip(&before).enumerate() {
+        let toll = Toll {
+            dead: now.dead.saturating_sub(then.dead),
+            wounded: now.wounded.saturating_sub(then.wounded),
+        };
+        if !toll.is_empty() {
+            impact.count(squad, toll);
+        }
+    }
     impact.fatal = ship.lost_to.filter(|_| whole && ship.destroyed);
     Some(impact)
 }
@@ -218,16 +230,7 @@ fn run_through(
                     continue;
                 }
                 let start = shot.origin + shot.dir * inside_from;
-                sweep_crew(
-                    ship,
-                    start,
-                    point,
-                    shot.radius,
-                    true,
-                    rng,
-                    events,
-                    &mut impact,
-                );
+                ship.sweep((start, point), shot.radius, 1.0, rng, events);
                 let slope = shot.dir.dot(normal);
                 penetration -= armor_mm / slope.max(0.1);
                 if penetration <= 0.0 {
@@ -260,16 +263,7 @@ fn run_through(
                         let start = shot.origin + shot.dir * inside_from;
                         let end = point + shot.dir * (length * 0.5);
                         impact.path_end = end;
-                        sweep_crew(
-                            ship,
-                            start,
-                            end,
-                            shot.radius,
-                            true,
-                            rng,
-                            events,
-                            &mut impact,
-                        );
+                        ship.sweep((start, end), shot.radius, 1.0, rng, events);
                     }
                     return Some(impact);
                 }
@@ -311,6 +305,8 @@ fn off_centre(shape: &Box3, shot: &Penetrator) -> f64 {
     (aside / shape.half).length()
 }
 
+/// Half size of the largest reactor whose core grows with it, metres.
+const LARGEST_CORE: f64 = 10.0;
 /// Share of a reactor's cross-section taken by the plasma core.
 const CORE: f64 = 0.24;
 /// Share taken by the vessel and magnets that keep it contained.
@@ -333,6 +329,9 @@ fn pierce(
     }
     match ship.spec.modules[index].kind {
         ModuleKind::Reactor if ship.core == Core::Online => {
+            // The largest plants grow in pumps and shielding, and the plasma stays as it is.
+            let half = ship.spec.modules[index].shape.half;
+            let offset = offset * (half.max_element() / LARGEST_CORE).max(1.0);
             if offset < CORE {
                 ship.modules[index].integrity = 0.0;
                 ship.blow_up(Loss::Reactor, events);
@@ -343,7 +342,7 @@ fn pierce(
             }
         }
         ModuleKind::Magazine => {
-            let loaded = ship.racks();
+            let loaded = ship.racks() * ship.spec.exposure(index);
             if rng.chance(1.0 - (-length * WARHEADS_PER_METRE * loaded).exp()) {
                 ship.modules[index].integrity = 0.0;
                 ship.blow_up(Loss::Magazine, events);
@@ -405,35 +404,23 @@ fn spall(
         }
         let end = from + dir * reach;
         impact.spall.push((from, end));
-        sweep_crew(ship, from, end, 0.25, false, rng, events, impact);
+        ship.sweep((from, end), 0.25, 0.35, rng, events);
     }
 }
 
-fn sweep_crew(
-    ship: &mut Ship,
-    from: DVec3,
-    to: DVec3,
-    radius: f64,
-    lethal: bool,
-    rng: &mut Rng,
-    events: &mut Vec<Event>,
-    impact: &mut Impact,
-) {
-    const BODY_RADIUS: f64 = 0.4;
-    for index in 0..ship.crew.len() {
-        if ship.crew[index].health == Health::Dead {
-            continue;
+impl Impact {
+    /// Adds people of a squad to what the shot did.
+    pub fn count(&mut self, squad: usize, toll: Toll) {
+        match self.crew.iter_mut().find(|(at, _)| *at == squad) {
+            Some((_, before)) => *before = before.plus(toll),
+            None => self.crew.push((squad, toll)),
         }
-        let position = ship.crew[index].position;
-        let (_, distance) = super::math::closest_approach(from - position, to - position);
-        if distance > radius + BODY_RADIUS {
-            continue;
-        }
-        let kills = lethal || rng.chance(0.35);
-        ship.hurt(index, kills, events);
-        let health = ship.crew[index].health;
-        impact.crew.retain(|(member, _)| *member != index);
-        impact.crew.push((index, health));
+    }
+
+    /// Everybody it hurt, whatever their squad.
+    pub fn toll(&self) -> Toll {
+        let tolls = self.crew.iter().map(|(_, toll)| *toll);
+        tolls.fold(Toll::default(), Toll::plus)
     }
 }
 
@@ -616,14 +603,23 @@ mod tests {
     }
 
     #[test]
-    fn slug_kills_the_crew_member_in_its_path() {
+    fn slug_kills_people_in_its_path() {
         let mut ship = ship();
-        let seat = ship.crew[0].position;
+        let bridge = ship.spec.modules_of(ModuleKind::Bridge).next();
+        let seat = ship.spec.modules[bridge.expect("bridge")].shape.center;
         let origin = DVec3::new(seat.x, 80.0, seat.z);
-        let (impact, _) = hit(&mut ship, &slug(origin, DVec3::NEG_Y));
-        assert_eq!(ship.crew[0].health, Health::Dead);
-        let crew = impact.expect("hit").crew;
-        assert!(crew.contains(&(0, Health::Dead)));
+        let mut told = 0;
+        for seed in 0..20 {
+            let mut ship = ship.clone();
+            let shot = slug(origin, DVec3::NEG_Y);
+            let impact = strike(&mut ship, &shot, &mut Rng::new(seed), &mut Vec::new());
+            let toll = impact.expect("hit").toll();
+            assert_eq!(u32::from(toll.dead), ship.dead());
+            told += u32::from(toll.dead);
+        }
+        assert!(told > 10, "{told} in 20 shots");
+        hit(&mut ship, &slug(origin + DVec3::Z * 300.0, DVec3::NEG_Y));
+        assert_eq!(ship.dead(), 0);
     }
 
     #[test]

@@ -9,16 +9,18 @@ use super::glyphs::Glyph;
 use super::keys::say;
 use super::plan::{self, Layout, Looks, Trace};
 use super::portraits::close_up;
+use super::sheet::thousands;
 use super::ui::{
     BAD, CONSOLE, DIM, FOE, FRIEND, INK, Style, TEXT, TRACK, WARN, column, photo, row, set_text,
     side_color, speed,
 };
 use crate::sim::arms::Special;
 use crate::sim::fit::Bay;
+use crate::sim::fuel::Fuel;
 use crate::sim::math::G;
 use crate::sim::ordnance::Course;
 use crate::sim::sense::Known;
-use crate::sim::ship::{Health, ModuleState, PdcMode, Power, SINK_ROOM, Ship};
+use crate::sim::ship::{ModuleState, PdcMode, Power, SINK_ROOM, Ship};
 use crate::sim::spec::{ModuleKind, ShipClass};
 use crate::sim::stores::Store;
 use crate::sim::{Event, ShipId};
@@ -68,8 +70,11 @@ enum Gauge {
 #[derive(Component)]
 struct GaugeText(Gauge);
 
+/// Hands left, with a mark at the fewest that can run the ship.
 #[derive(Component)]
-struct CrewFigure(usize);
+struct CrewBar;
+
+const CREW_BAR: f32 = 44.0;
 
 #[derive(Component)]
 struct SideFlag(Side);
@@ -324,14 +329,31 @@ fn spawn_ours(wing: &mut ChildSpawnerCommands, f: &Style, me: &Ship) {
         },
     ))
     .with_children(|people| {
-        if me.spec.crew.len() <= 8 {
-            for index in 0..me.spec.crew.len() {
-                people.spawn((f.glyph(Glyph::Crew, 14.0, TEXT), CrewFigure(index)));
-            }
-        } else {
-            people.spawn(f.glyph(Glyph::Crew, 18.0, DIM));
-            people.spawn((f.bold("", 19.0, TEXT), Reading::Crew));
-        }
+        people.spawn(f.glyph(Glyph::Crew, 18.0, DIM));
+        people
+            .spawn((
+                Node {
+                    width: px(CREW_BAR),
+                    height: px(6),
+                    margin: UiRect::horizontal(px(7)),
+                    ..default()
+                },
+                BackgroundColor(f.livery.lift),
+            ))
+            .with_children(|bar| {
+                bar.spawn((
+                    CrewBar,
+                    sized(0.0, 0.0, CREW_BAR, 6.0),
+                    BackgroundColor(TEXT),
+                ));
+                // Below this mark nobody can run the ship.
+                let least = me.spec.skeleton as f32 / me.spec.complement().max(1) as f32;
+                bar.spawn((
+                    sized(least * CREW_BAR - 1.0, -3.0, 2.0, 12.0),
+                    BackgroundColor(BAD),
+                ));
+            });
+        people.spawn((f.bold("", 19.0, TEXT), Reading::Crew));
     });
     wing.spawn(well(f, sized(212.0, 38.0, 312.0, 126.0)))
         .with_children(|well| {
@@ -1061,7 +1083,13 @@ fn slot_reading(me: &Ship, item: Item) -> (String, bool) {
         Item::Pdc => {
             let rounds: u32 = me.pdcs.iter().map(|pdc| pdc.ammo).sum();
             let usable = powered && working(ModuleKind::Pdc) && rounds > 0;
-            (rounds.to_string(), usable)
+            // Beside five weapons there is room for five digits.
+            let words = if rounds < 100_000 {
+                rounds.to_string()
+            } else {
+                format!("{}k", rounds / 1_000)
+            };
+            (words, usable)
         }
         Item::Special if is_laser(me) => (String::new(), me.has_special()),
         Item::Special => (me.special_rounds().to_string(), me.has_special()),
@@ -1297,6 +1325,25 @@ fn update_switches(
     }
 }
 
+/// What is left to burn and, when something is wrong, the time it takes to end.
+fn fuel_words(me: &Ship, now: f64) -> String {
+    match me.fuel() {
+        Fuel::Dry(Some(wait)) => format!("motor em {}", clock(wait)),
+        Fuel::Dry(None) => "sem tanque".into(),
+        // Takes turns with the amount.
+        Fuel::Leaking(left) if now % 4.0 < 2.0 => format!("vaza {}", clock(left)),
+        Fuel::Leaking(_) | Fuel::Fine => {
+            format!("{:.1} km/s", me.delta_v / 1000.0).replace('.', ",")
+        }
+    }
+}
+
+/// Minutes and seconds left.
+pub fn clock(seconds: f64) -> String {
+    let whole = seconds.ceil() as u32;
+    format!("{}:{:02}", whole / 60, whole % 60)
+}
+
 fn update_gauges(
     game: Res<Game>,
     helm: Res<Helm>,
@@ -1310,7 +1357,13 @@ fn update_gauges(
         heat if heat > 0.6 => WARN,
         _ => TEXT,
     };
-    let fuel = if left < 0.2 { BAD } else { TEXT };
+    let fuel = match me.fuel() {
+        // Blinks with the loss, once a second.
+        Fuel::Leaking(_) if game.battle.time.fract() < 0.5 => BAD,
+        Fuel::Leaking(_) => WARN,
+        _ if left < 0.2 => BAD,
+        _ => TEXT,
+    };
     for (gauge, mut node, mut color) in &mut gauges {
         let (value, tint) = match gauge {
             Gauge::Heat => (me.heat, heat),
@@ -1340,10 +1393,7 @@ fn update_gauges(
     for (number, mut text, mut color) in &mut numbers {
         let (content, tint) = match number.0 {
             Gauge::Heat => (format!("{:.0}%", me.heat.clamp(0.0, 1.0) * 100.0), heat),
-            Gauge::DeltaV => (
-                format!("{:.1} km/s", me.delta_v / 1000.0).replace('.', ","),
-                fuel,
-            ),
+            Gauge::DeltaV => (fuel_words(me, game.battle.time), fuel),
             Gauge::Throttle => (String::new(), TEXT),
         };
         set_text(&mut text, content);
@@ -1351,18 +1401,27 @@ fn update_gauges(
     }
 }
 
-fn update_people(game: Res<Game>, mut figures: Query<(&CrewFigure, &mut ImageNode)>) {
-    let me = game.me();
-    for (figure, mut image) in &mut figures {
-        let tint = match me.crew[figure.0].health {
-            Health::Fit => TEXT,
-            Health::Wounded => WARN,
-            Health::Dead => BAD.with_alpha(0.75),
-        };
-        if image.color != tint {
-            image.color = tint;
-        }
+/// Colour of the crew: whole, thinned out, or close to being too few.
+fn crew_tint(ship: &Ship) -> Color {
+    let least = f64::from(ship.spec.skeleton);
+    match ship.hands() {
+        hands if hands < least * 1.6 => BAD,
+        hands if hands < f64::from(ship.spec.complement()) * 0.85 => WARN,
+        _ => TEXT,
     }
+}
+
+fn update_people(
+    game: Res<Game>,
+    mut bar: Single<(&mut Node, &mut BackgroundColor), With<CrewBar>>,
+) {
+    let me = game.me();
+    let left = me.hands() as f32 / me.spec.complement().max(1) as f32;
+    let width = px((left * CREW_BAR).round());
+    if bar.0.width != width {
+        bar.0.width = width;
+    }
+    bar.1.set_if_neq(BackgroundColor(crew_tint(me)));
 }
 
 fn update_readings(
@@ -1391,17 +1450,7 @@ fn update_readings(
                 format!("m/s  {:.1} g", me.acc.length() / G).replace('.', ","),
                 color.0,
             ),
-            Reading::Crew => {
-                let count = |health: Health| me.crew.iter().filter(|c| c.health == health).count();
-                let (dead, hurt) = (count(Health::Dead), count(Health::Wounded));
-                let tint = match (dead, hurt) {
-                    (0, 0) => TEXT,
-                    (0, _) => WARN,
-                    _ => BAD,
-                };
-                let fit = me.crew.len() - dead - hurt;
-                (format!("{fit}/{}", me.crew.len()), tint)
-            }
+            Reading::Crew => (thousands(f64::from(me.living())), crew_tint(me)),
             // A new aim takes the place of the name for a moment.
             Reading::Target if target.is_some() && aimed.1 > 0.0 => {
                 let part = part.map_or("Centro da nave", ModuleKind::name);
@@ -1641,7 +1690,8 @@ fn trace_hits(
             if let Event::Impact { ship, by, impact } = event
                 && *ship == shown.ship
             {
-                let value = weight(game.subject().id, *ship, *by, impact);
+                let crew = game.battle.ship(*ship).spec.complement();
+                let value = weight(game.subject().id, *ship, *by, crew, impact);
                 if value > 0.0 && best.is_none_or(|(other, _)| value >= other) {
                     best = Some((value, impact));
                 }

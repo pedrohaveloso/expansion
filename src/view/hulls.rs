@@ -5,6 +5,7 @@ pub mod arsenal;
 mod decks;
 mod earth;
 mod flush;
+mod giants;
 mod kit;
 mod mooring;
 mod saturn;
@@ -248,6 +249,39 @@ fn assemble_with(coat: Coat, moored: bool) -> ShipModel {
     let mut kit = Kit::new(ship, &paint);
     match class {
         ShipClass::Dover => earth::dover(&mut kit),
+        ShipClass::Celebes => giants::earth::celebes(&mut kit),
+        ShipClass::Okhotsk => giants::earth::okhotsk(&mut kit),
+        ShipClass::Beaufort => giants::earth::beaufort(&mut kit),
+        ShipClass::Laptev => giants::earth::laptev(&mut kit),
+        ShipClass::Arafura => giants::earth::arafura(&mut kit),
+        ShipClass::Mirovia => giants::earth::mirovia(&mut kit),
+        ShipClass::Levantine => giants::earth::levantine(&mut kit),
+        ShipClass::Panthalassa => giants::earth::panthalassa(&mut kit),
+        ShipClass::Amundsen => giants::earth::amundsen(&mut kit),
+        ShipClass::Rheic => giants::earth::rheic(&mut kit),
+        ShipClass::Biscay => giants::earth::biscay(&mut kit),
+        ShipClass::Asteria => giants::venus::asteria(&mut kit),
+        ShipClass::Penthesilea => giants::venus::penthesilea(&mut kit),
+        ShipClass::Devana => giants::venus::devana(&mut kit),
+        ShipClass::Parvati => giants::venus::parvati(&mut kit),
+        ShipClass::Louhi => giants::venus::louhi(&mut kit),
+        ShipClass::Tahmina => giants::venus::tahmina(&mut kit),
+        ShipClass::Lachesis => giants::venus::lachesis(&mut kit),
+        ShipClass::Atropos => giants::venus::atropos(&mut kit),
+        ShipClass::Ulfrun => giants::venus::ulfrun(&mut kit),
+        ShipClass::Nemesis => giants::venus::nemesis(&mut kit),
+        ShipClass::Moira => giants::venus::moira(&mut kit),
+        ShipClass::Aegaeon => giants::saturn::aegaeon(&mut kit),
+        ShipClass::Eggther => giants::saturn::eggther(&mut kit),
+        ShipClass::Geirrod => giants::saturn::geirrod(&mut kit),
+        ShipClass::Thiazzi => giants::saturn::thiazzi(&mut kit),
+        ShipClass::Beli => giants::saturn::beli(&mut kit),
+        ShipClass::Mundilfari => giants::saturn::mundilfari(&mut kit),
+        ShipClass::Bebhionn => giants::saturn::bebhionn(&mut kit),
+        ShipClass::Alvaldi => giants::saturn::alvaldi(&mut kit),
+        ShipClass::Gridr => giants::saturn::gridr(&mut kit),
+        ShipClass::Skrymir => giants::saturn::skrymir(&mut kit),
+        ShipClass::Jarnsaxa => giants::saturn::jarnsaxa(&mut kit),
         ShipClass::Skagerrak => earth::skagerrak(&mut kit),
         ShipClass::Cook => earth::cook(&mut kit),
         ShipClass::Malacca => earth::malacca(&mut kit),
@@ -944,7 +978,7 @@ fn earth(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 3
     };
     let k = shield.half.x as f32 / 8.5;
     let octagon = 1.0 / (PI / 8.0).cos();
-    let mut dice = Dice(ship.class as u32 + 5, 0);
+    let mut dice = Dice(ship.class.serial() + 5, 0);
 
     // Two spaced plates: the outer one breaks up incoming fragments.
     let (z0, z1) = ends(shield);
@@ -1216,7 +1250,7 @@ fn blade(z: f32, w: f32, h: f32) -> Ring {
 fn venus(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 3]) -> Vec<Flag> {
     let k =
         ship.modules[0].shape.half.x as f32 / 2.8 * if ship.length > 100.0 { 1.187 } else { 1.0 };
-    let mut dice = Dice(ship.class as u32 + 31, 0);
+    let mut dice = Dice(ship.class.serial() + 31, 0);
     let skin = |segment: usize, side: usize| match side {
         // Upper facets ivory, lower ones wine, with an amber band.
         _ if segment % 4 == 2 => paint.accent,
@@ -1377,7 +1411,7 @@ fn saturn(ship: &ShipSpec, paint: &Colors, [bow, middle, stern]: &mut [Section; 
     } else {
         ship.hull[0].shape.half.x as f32 / 5.0
     };
-    let mut dice = Dice(ship.class as u32 + 71, 0);
+    let mut dice = Dice(ship.class.serial() + 71, 0);
     let patch = |dice: &mut Dice| match dice.roll() {
         r if r < 0.42 => scaled(paint.main, dice.range(0.75, 1.15)),
         r if r < 0.66 => scaled(paint.second, dice.range(0.8, 1.3)),
@@ -2286,6 +2320,7 @@ impl Builder {
 mod tests {
     use super::mooring::adrift;
     use super::*;
+    use crate::sim::spec::COMMON_RANKS;
 
     /// Weapons that stand too high or too deep in the plating, for every class.
     #[test]
@@ -2413,10 +2448,13 @@ mod tests {
                     );
                 }
             }
-            assert!(
-                (if class.is_craft() { 1500 } else { 4000 }..160_000).contains(&triangles),
-                "{class:?}: {triangles}"
-            );
+            let range = match class.rank() {
+                _ if class.is_craft() => 1_500..160_000,
+                // Twice the length asks for more of the same small parts.
+                rank if rank > COMMON_RANKS => 4_000..340_000,
+                _ => 4_000..160_000,
+            };
+            assert!(range.contains(&triangles), "{class:?}: {triangles}");
             // The visible hull must exist where shots are resolved.
             for volume in &ship.hull {
                 let center = volume.shape.center.as_vec3();

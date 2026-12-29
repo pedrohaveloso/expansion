@@ -38,6 +38,7 @@ pub enum Fate {
     Collision,
     /// What it was carrying went off.
     CargoExploded,
+    /// Too few people left to run the ship.
     CrewLost,
     /// Adrift: no drive, guns or torpedoes left.
     Disabled,
@@ -280,7 +281,7 @@ impl Battle {
         const COST: [u32; 3] = [2, 5, 9];
         let faction = super::spec::Faction::ALL[self.rng.index(3)];
         // Newer hulls show up as the night goes on.
-        let newest = 2 + wave as usize;
+        let newest = (2 + wave as usize).min(super::spec::COMMON_RANKS);
         let options: Vec<ShipClass> = ShipClass::of(faction)
             .filter(|class| class.rank() <= newest)
             .collect();
@@ -399,9 +400,7 @@ mod tests {
     }
 
     fn disable(battle: &mut Battle, index: usize) {
-        for member in &mut battle.ships[index].crew {
-            member.health = super::super::ship::Health::Dead;
-        }
+        battle.ships[index].abandon();
     }
 
     fn squadron() -> Battle {

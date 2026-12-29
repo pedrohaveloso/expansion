@@ -6,7 +6,7 @@ use super::damage::{Impact, strike};
 use super::math::Rng;
 use super::mission::Tally;
 use super::ordnance::{Course, Seek, Torpedo};
-use super::ship::{Core, Health, Ship};
+use super::ship::{Core, Ship};
 use super::spec::ShipSpec;
 use super::{Battle, Event, ShipId};
 use bevy::math::DVec3;
@@ -86,8 +86,7 @@ pub fn shoot(spec: &Arc<ShipSpec>, threat: Threat, origin: DVec3, dir: DVec3) ->
         } else if ship.core != Core::Online {
             odds.failing += share;
         }
-        let hurt = ship.crew.iter().filter(|c| c.health != Health::Fit).count();
-        odds.hurt += hurt as f64 * share;
+        odds.hurt += f64::from(ship.wounded() + ship.dead()) * share;
         first.get_or_insert((ship, impact));
     }
     let (ship, impact) = first?;

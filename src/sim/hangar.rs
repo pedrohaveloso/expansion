@@ -5,7 +5,7 @@ use super::ai::Pilot;
 use super::math::look_rotation;
 use super::mission::FARTHEST;
 use super::packing::short;
-use super::ship::{Core, Health, Ship};
+use super::ship::{Core, Ship};
 use super::spec::{ModuleKind, Mount, spec};
 use super::stores::Loadout;
 use super::{Battle, DT, Event, ShipId};
@@ -76,7 +76,7 @@ pub struct Muster {
 }
 
 /// Craft of the largest wing there is.
-pub const MOST_CRAFT: usize = 12;
+pub const MOST_CRAFT: usize = 16;
 
 pub const FLIGHTS: [&str; 2] = ["Alfa", "Bravo"];
 
@@ -99,7 +99,8 @@ impl Ship {
         let fuel = self.delta_v > self.spec.delta_v * 0.28;
         let sound = self.output(ModuleKind::Drive) > 0.7
             && self.core == Core::Online
-            && self.crew.iter().all(|c| c.health == Health::Fit);
+            && self.living() == self.spec.complement()
+            && self.wounded() == 0;
         !(armed && fuel && sound)
     }
 
@@ -125,9 +126,7 @@ impl Ship {
         for module in &mut self.modules {
             (module.integrity, module.fire) = (1.0, 0.0);
         }
-        for member in &mut self.crew {
-            member.health = Health::Fit;
-        }
+        self.heal();
         self.core = Core::Online;
         self.battery = super::ship::BATTERY_SECONDS;
         (self.heat, self.strain) = (0.1, 0.0);
@@ -266,7 +265,7 @@ impl Battle {
             if berth.carrier != carrier || usize::from(berth.flight) != flight {
                 continue;
             }
-            if ship.destroyed || ship.withdrawn || ship.alive_crew() == 0 {
+            if ship.destroyed || ship.withdrawn || !ship.is_manned() {
                 muster.lost += 1;
             } else if !berth.docked {
                 muster.out += 1;
@@ -321,7 +320,7 @@ impl Battle {
         let open =
             !carrier.destroyed && carrier.is_present() && carrier.output(ModuleKind::Hangar) > 0.0;
         let recalled = self.duty(berth) == Sortie::Hold;
-        let alive = !ship.destroyed && ship.is_present() && ship.alive_crew() > 0;
+        let alive = !ship.destroyed && ship.is_present() && ship.is_manned();
         if !(open && alive && (recalled || ship.is_spent())) {
             return;
         }
@@ -374,7 +373,7 @@ impl Battle {
         let output = carrier.output(ModuleKind::Hangar);
         let able = !carrier.destroyed
             && carrier.is_present()
-            && carrier.alive_crew() > 0
+            && carrier.is_manned()
             && carrier.power() > 0.0;
         if !able || carrier.catapult > 0.0 || output <= 0.0 {
             return;
@@ -659,11 +658,7 @@ mod tests {
         for module in hangars {
             battle.ships[deck.0].modules[module].integrity = 0.0;
         }
-        battle.ships[deck.0].crew.iter_mut().for_each(|c| {
-            if c.role == super::super::spec::Role::Engineer {
-                c.health = Health::Dead;
-            }
-        });
+        battle.ships[deck.0].lose(super::super::spec::Role::Engineer);
         battle.ships[deck.0].controls.flights[0] = Sortie::Strike(prey);
         run(&mut battle, 6.0);
         assert_eq!(battle.muster(deck, 0).out, 0);

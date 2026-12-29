@@ -1036,7 +1036,7 @@ fn next_lot<T>(store: &Store<T>, pick: u8) -> u8 {
 fn hands(game: &Game, hand: Hand) -> Vec<(usize, u8, ShipId)> {
     let mut hands = Vec::new();
     for ship in &game.battle.ships {
-        let lost = ship.destroyed || ship.withdrawn || ship.alive_crew() == 0;
+        let lost = ship.destroyed || ship.withdrawn || !ship.is_manned();
         if let Some(berth) = ship.berth
             && berth.carrier == game.player
             && hand.holds(usize::from(berth.flight))
@@ -1424,6 +1424,7 @@ pub fn concerns(ours: Option<ShipId>, place: DVec3, event: &Event) -> bool {
         | Event::ModuleDamaged { ship, .. }
         | Event::ModuleRepaired { ship, .. }
         | Event::CrewHurt { ship, .. }
+        | Event::OfficerHurt { ship, .. }
         | Event::HelmRelieved { ship }
         | Event::FireStarted { ship, .. }
         | Event::CoreBreaching { ship }

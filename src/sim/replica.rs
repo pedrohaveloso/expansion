@@ -6,13 +6,12 @@
 //! battles in step.
 
 use super::arms::{Missile, Slug};
+use super::crew::Health;
 use super::hangar::{Berth, MOST_CRAFT, Sortie};
 use super::ordnance::{Course, Decoy, Round, Seek, Torpedo};
 use super::packing::{Hundredths, Pose, Roll, RoughWay, Steps, Way, short};
-use super::ship::{
-    Controls, Core, Health, ModuleState, PdcMode, Power, RepairFocus, SINK_ROOM, Ship,
-};
-use super::spec::{ModuleKind, Role, ShipClass};
+use super::ship::{Controls, Core, ModuleState, PdcMode, Power, RepairFocus, SINK_ROOM, Ship};
+use super::spec::{ModuleKind, ShipClass};
 use super::{Battle, DT, Event, Loss, ShipId, damage::Weapon, mission::Tally};
 use bevy::math::{DQuat, DVec3};
 use serde::{Deserialize, Serialize};
@@ -330,8 +329,12 @@ impl Salvo {
 pub struct Condition {
     /// Integrity and fire of each module, in 1/255.
     modules: Vec<(u8, u8)>,
-    crew: Vec<Hand>,
-    /// Where each of them stands, in tenths of a metre. Only told of ships whose inside
+    /// Fit, wounded and dead of each squad.
+    crew: Vec<(u16, u16, u16)>,
+    officers: Vec<Health>,
+    /// Part each repair party was sent to.
+    jobs: Vec<Option<u16>>,
+    /// Where each party stands, in tenths of a metre. Only told of ships whose inside
     /// somebody may be looking at.
     places: Vec<[i16; 3]>,
     pdcs: Vec<u32>,
@@ -347,6 +350,8 @@ pub struct Condition {
     interceptors: u32,
     sunk: Hundredths,
     delta_v: Hundredths,
+    tanks: Vec<Hundredths>,
+    dry: bool,
     heat: Hundredths,
     atmosphere: Hundredths,
     strain: Hundredths,
@@ -360,9 +365,6 @@ pub struct Condition {
     helm_vacant: Hundredths,
     tally: Tally,
 }
-
-/// One person aboard: what they do, how they are and where they are going.
-type Hand = (Role, Health, Option<u16>);
 
 /// Longest list of munitions a copy accepts.
 const MOST_LOTS: usize = 8;
@@ -384,16 +386,19 @@ impl Condition {
             crew: ship
                 .crew
                 .iter()
-                .map(|c| {
-                    let job = c.job.and_then(|job| u16::try_from(job).ok());
-                    (c.role, c.health, job)
-                })
+                .map(|squad| (squad.fit, squad.wounded, squad.dead))
+                .collect(),
+            officers: ship.officers.iter().map(|o| o.health).collect(),
+            jobs: ship
+                .parties
+                .iter()
+                .map(|party| party.job.and_then(|job| u16::try_from(job).ok()))
                 .collect(),
             places: ship
-                .crew
+                .parties
                 .iter()
                 .filter(|_| inside)
-                .map(|c| (c.position * 10.0).to_array().map(|axis| axis as i16))
+                .map(|party| (party.position * 10.0).to_array().map(|axis| axis as i16))
                 .collect(),
             pdcs: ship.pdcs.iter().map(|pdc| pdc.ammo).collect(),
             railguns: ship
@@ -419,6 +424,8 @@ impl Condition {
             interceptors: ship.interceptors,
             sunk: Hundredths::new(ship.sunk),
             delta_v: Hundredths::new(ship.delta_v),
+            tanks: ship.tanks.iter().map(|t| Hundredths::new(*t)).collect(),
+            dry: ship.dry,
             heat: Hundredths::new(ship.heat),
             atmosphere: Hundredths::new(ship.atmosphere),
             strain: Hundredths::new(ship.strain),
@@ -441,15 +448,27 @@ impl Condition {
             module.fire = f64::from(*fire) / 255.0;
         }
         let parts = ship.modules.len();
-        for (member, (role, health, job)) in ship.crew.iter_mut().zip(&self.crew) {
-            (member.role, member.health) = (*role, *health);
-            member.job = job.map(usize::from).filter(|job| *job < parts);
+        // People change squads, but nobody joins or leaves during a battle.
+        let count = |(fit, wounded, dead): &(u16, u16, u16)| {
+            u32::from(*fit) + u32::from(*wounded) + u32::from(*dead)
+        };
+        let told: u32 = self.crew.iter().map(count).sum();
+        if self.crew.len() == ship.crew.len() && told == ship.spec.complement() {
+            for (squad, counts) in ship.crew.iter_mut().zip(&self.crew) {
+                (squad.fit, squad.wounded, squad.dead) = *counts;
+            }
         }
-        for (member, at) in ship.crew.iter_mut().zip(&self.places) {
+        for (officer, health) in ship.officers.iter_mut().zip(&self.officers) {
+            officer.health = *health;
+        }
+        for (party, job) in ship.parties.iter_mut().zip(&self.jobs) {
+            party.job = job.map(usize::from).filter(|job| *job < parts);
+        }
+        for (party, at) in ship.parties.iter_mut().zip(&self.places) {
             let place = DVec3::from(at.map(|axis| f64::from(axis) / 10.0));
             // Small differences are only the walk since the report was written.
-            if member.position.distance(place) > 2.5 {
-                member.position = place;
+            if party.position.distance(place) > 2.5 {
+                party.position = place;
             }
         }
         for (pdc, ammo) in ship.pdcs.iter_mut().zip(&self.pdcs) {
@@ -481,6 +500,10 @@ impl Condition {
         ship.interceptors = self.interceptors;
         ship.sunk = self.sunk.open().clamp(0.0, SINK_ROOM);
         ship.delta_v = self.delta_v.open();
+        ship.dry = self.dry;
+        for (tank, held) in ship.tanks.iter_mut().zip(&self.tanks) {
+            *tank = held.open();
+        }
         ship.heat = self.heat.open();
         ship.atmosphere = self.atmosphere.open();
         ship.strain = self.strain.open();
@@ -888,12 +911,11 @@ impl Battle {
                         module,
                         state: ModuleState::Destroyed,
                     } => self.ships[ship.0].modules[*module].integrity = 0.0,
-                    Event::CrewHurt {
+                    Event::OfficerHurt {
                         ship,
-                        member,
+                        officer,
                         health,
-                        ..
-                    } => self.ships[ship.0].crew[*member].health = *health,
+                    } => self.ships[ship.0].officers[*officer].health = *health,
                     Event::CraftLaunched { craft, .. } | Event::CraftLanded { craft, .. } => {
                         let docked = matches!(event, Event::CraftLanded { .. });
                         if let Some(berth) = &mut self.ships[craft.0].berth {
@@ -1010,9 +1032,12 @@ impl Event {
             Self::ModuleDamaged { ship, module, .. }
             | Self::ModuleRepaired { ship, module, .. }
             | Self::FireStarted { ship, module } => part(ship, *module),
-            Self::CrewHurt { ship, member, .. } => ships
+            Self::CrewHurt { ship, squad, .. } => ships
                 .get(ship.0)
-                .is_some_and(|ship| *member < ship.crew.len()),
+                .is_some_and(|ship| *squad < ship.crew.len()),
+            Self::OfficerHurt { ship, officer, .. } => ships
+                .get(ship.0)
+                .is_some_and(|ship| *officer < ship.officers.len()),
             Self::DecoyDropped { ship }
             | Self::InterceptorLaunched { ship }
             | Self::HelmRelieved { ship }
@@ -1101,6 +1126,27 @@ mod tests {
             ..Report::default()
         };
         assert_eq!(follow(&listed).torpedoes.len(), 1);
+    }
+
+    #[test]
+    fn a_crew_that_does_not_add_up_is_ignored() {
+        let mut original = duel();
+        original.ships[0].crew[0].fit -= 1;
+        original.ships[0].crew[0].dead += 1;
+        let sound = original.report(None);
+        assert_eq!(follow(&sound).ships[0].dead(), 1);
+
+        let full = duel().ships[0].crew.clone();
+        let crews: [Vec<(u16, u16, u16)>; 3] = [
+            vec![(u16::MAX, u16::MAX, u16::MAX); full.len()],
+            vec![(0, 0, 0); full.len()],
+            vec![(full.iter().map(|squad| squad.fit).sum(), 0, 0)],
+        ];
+        for crew in crews {
+            let mut report = original.report(None);
+            report.conditions[0].1.crew = crew;
+            assert_eq!(follow(&report).ships[0].crew, full);
+        }
     }
 
     #[test]

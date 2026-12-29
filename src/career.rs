@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 pub const FILE: &str = "career.json";
 
 /// Research asked for the first ship of a line, the second, and so on.
-const PRICES: [u32; RANKS] = [80, 200, 420, 750, 1_200, 1_800, 2_600, 3_600];
+const PRICES: [u32; RANKS] = [80, 200, 420, 750, 1_200, 1_800, 2_600, 3_600, 5_000, 7_000];
 /// Most a battle decided by another computer can earn: that computer counts the hits.
 const SHARED_REWARD: u32 = 10_000;
 /// Ships on each side of a career battle.
@@ -265,7 +265,7 @@ pub fn assign(battle: &mut Battle, player: ShipClass, seed: u64) {
 
 /// How good the automatic captains are at this rank.
 pub fn skill(player: ShipClass) -> f64 {
-    0.12 + 0.09 * player.rank() as f64
+    (0.12 + 0.09 * player.rank() as f64).min(0.95)
 }
 
 #[cfg(test)]

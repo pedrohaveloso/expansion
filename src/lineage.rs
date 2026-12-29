@@ -6,7 +6,7 @@ use ShipClass as C;
 
 /// Columns and rows of the board.
 pub const COLUMNS: usize = 7;
-pub const ROWS: usize = 10;
+pub const ROWS: usize = 12;
 
 /// Stretch of history that covers some rows of the board.
 #[derive(Debug, Clone, Copy)]
@@ -59,15 +59,16 @@ const fn era(name: &'static str, from: u16, until: u16, row: usize) -> Era {
 }
 
 /// The Coalition builds by programme: orderly lines, one hull growing out of another.
-const EARTH_ERAS: [Era; 5] = [
+const EARTH_ERAS: [Era; 6] = [
     era("Patrulha dos estreitos", 2291, 2303, 0),
     era("Guerra das tarifas", 2304, 2318, 2),
     era("Primeira frota de linha", 2319, 2333, 4),
     era("Corrida dos couraçados", 2334, 2349, 6),
     era("Esquadra do oceano", 2350, 2368, 8),
+    era("Programa Pantalassa", 2369, 2384, 10),
 ];
 
-static EARTH: [Place; 44] = [
+static EARTH: [Place; 55] = [
     at(
         C::Gibraltar,
         3,
@@ -420,18 +421,107 @@ static EARTH: [Place; 44] = [
         2333,
         "O estaleiro tirou o canhão de uma Drake e gastou a energia dele em ruído.",
     ),
+    at(
+        C::Celebes,
+        0,
+        10,
+        &[C::Tasman],
+        2370,
+        "Seus trinta e seis canhões ficam em três anéis, e nenhum lado da nave tem menos que os outros.",
+    ),
+    at(
+        C::Arafura,
+        2,
+        10,
+        &[C::Pacific],
+        2371,
+        "Os seis silos saem inteiros da nave. O porto troca um deles em quarenta minutos.",
+    ),
+    at(
+        C::Beaufort,
+        4,
+        10,
+        &[C::Austral],
+        2372,
+        "Os artilheiros precisam de bicicletas para ir de uma torre à outra no mesmo turno.",
+    ),
+    at(
+        C::Levantine,
+        3,
+        10,
+        &[C::Atlantic],
+        2373,
+        "O almirantado pediu uma Atlântico maior e recebeu uma nave que não cabia em nenhuma doca.",
+    ),
+    at(
+        C::Amundsen,
+        6,
+        10,
+        &[C::Barents],
+        2374,
+        "Abriu caminho pelo anel de gelo de Saturno sem disparar um tiro até o outro lado.",
+    ),
+    at(
+        C::Okhotsk,
+        0,
+        11,
+        &[C::Celebes],
+        2376,
+        "A frota inteira se esconde atrás dela quando os radares contam mais de cem mísseis.",
+    ),
+    at(
+        C::Mirovia,
+        2,
+        11,
+        &[C::Arafura],
+        2378,
+        "Quatro paióis do tamanho de fragatas dividem uma espinha, e cada um tem o seu comandante.",
+    ),
+    at(
+        C::Laptev,
+        4,
+        11,
+        &[C::Beaufort],
+        2379,
+        "Os dois cascos existem só para segurar o canhão que passa entre eles.",
+    ),
+    at(
+        C::Rheic,
+        6,
+        11,
+        &[C::Amundsen],
+        2380,
+        "A tripulação do segundo muro nunca viu a do primeiro, e as duas dizem que a outra trabalha menos.",
+    ),
+    at(
+        C::Panthalassa,
+        3,
+        11,
+        &[C::Levantine],
+        2382,
+        "Leva mais de duas mil pessoas, duas padarias e a bandeira do almirante.",
+    ),
+    at(
+        C::Biscay,
+        1,
+        11,
+        &[C::Mediterranean],
+        2384,
+        "Quatro conveses de voo em cruz lançam dezesseis Petrels antes que o inimigo termine de contar.",
+    ),
 ];
 
 /// The Directorate thinks in schools: a pilot's ship, a sniper's ship, a ship nobody sees.
-const VENUS_ERAS: [Era; 5] = [
+const VENUS_ERAS: [Era; 6] = [
     era("Escola de caça", 2296, 2308, 0),
     era("Doutrina do primeiro tiro", 2309, 2322, 3),
     era("Frota silenciosa", 2323, 2336, 5),
     era("Cruzadores do Comitê", 2337, 2351, 7),
     era("Capitânias", 2352, 2368, 9),
+    era("Conselho das três Moiras", 2369, 2384, 10),
 ];
 
-static VENUS: [Place; 44] = [
+static VENUS: [Place; 55] = [
     at(
         C::Artemis,
         3,
@@ -784,18 +874,107 @@ static VENUS: [Place; 44] = [
         2335,
         "As barbatanas que escondiam a tripulação da Diana viraram uma antena que esconde a esquadra.",
     ),
+    at(
+        C::Asteria,
+        0,
+        10,
+        &[C::Atalanta],
+        2369,
+        "É uma caçadora com o tamanho de um cruzador, e os pilotos ainda brigam pela cadeira da frente.",
+    ),
+    at(
+        C::Devana,
+        4,
+        10,
+        &[C::Aphrodite],
+        2371,
+        "Os dois canos disparam com meio segundo de diferença, porque juntos trincavam os vidros da ponte.",
+    ),
+    at(
+        C::Louhi,
+        2,
+        10,
+        &[C::Lada],
+        2372,
+        "Cada dedo guarda trinta mísseis, e o comandante decide quantos mostra.",
+    ),
+    at(
+        C::Ulfrun,
+        6,
+        10,
+        &[C::Atla],
+        2373,
+        "O fio do machado tem noventa metros de altura. Quem olha de frente não vê mais nada.",
+    ),
+    at(
+        C::Lachesis,
+        3,
+        10,
+        &[C::Ovda],
+        2374,
+        "Mede o fio antes do corte: três proas procuram o mesmo alvo de três lugares.",
+    ),
+    at(
+        C::Penthesilea,
+        0,
+        11,
+        &[C::Asteria],
+        2376,
+        "Os dois braços cobrem de canhões tudo o que voa ao lado da nave.",
+    ),
+    at(
+        C::Parvati,
+        4,
+        11,
+        &[C::Devana],
+        2378,
+        "O cano tem duzentos e vinte metros, e as pétalas protegem quem mira.",
+    ),
+    at(
+        C::Tahmina,
+        2,
+        11,
+        &[C::Louhi],
+        2379,
+        "As tampas dos silos abrem fileira por fileira, como a plateia de um teatro que se levanta.",
+    ),
+    at(
+        C::Nemesis,
+        6,
+        11,
+        &[C::Ulfrun],
+        2380,
+        "O Comitê a manda aos planetas que atrasam o imposto. Costuma bastar.",
+    ),
+    at(
+        C::Atropos,
+        3,
+        11,
+        &[C::Lachesis],
+        2383,
+        "Corta o que as outras duas fiaram e mediram. O Diretório não construiu a segunda.",
+    ),
+    at(
+        C::Moira,
+        1,
+        11,
+        &[C::Vesta],
+        2384,
+        "Cada anel tem a sua esquadrilha, o seu refeitório e a sua opinião sobre os outros dois.",
+    ),
 ];
 
 /// The Free Front never planned anything: every ship was something else first.
-const SATURN_ERAS: [Era; 5] = [
+const SATURN_ERAS: [Era; 6] = [
     era("Naves de trabalho", 2288, 2304, 0),
     era("Levante dos estaleiros", 2305, 2316, 2),
     era("Anos de cerco", 2317, 2331, 4),
     era("Economia de guerra", 2332, 2348, 6),
     era("Últimas trincheiras", 2349, 2368, 8),
+    era("Cidades que navegam", 2369, 2384, 10),
 ];
 
-static SATURN: [Place; 44] = [
+static SATURN: [Place; 55] = [
     at(
         C::Pandora,
         3,
@@ -1148,6 +1327,94 @@ static SATURN: [Place; 44] = [
         2330,
         "Era o radiotelescópio de Encélado. A Frente o soltou do chão e virou a antena para o inimigo.",
     ),
+    at(
+        C::Bebhionn,
+        3,
+        10,
+        &[C::Surtur],
+        2369,
+        "Três transatlânticos sem passageiros foram amarrados com cabo de elevador. O piano ficou.",
+    ),
+    at(
+        C::Beli,
+        2,
+        10,
+        &[C::Fenrir],
+        2370,
+        "As caixas crescem para os lados porque ninguém achou lugar para elas no meio.",
+    ),
+    at(
+        C::Aegaeon,
+        0,
+        10,
+        &[C::Epimetheus],
+        2371,
+        "Cada braço tinha uma broca. Hoje tem um canhão e o nome de quem trabalhava nele.",
+    ),
+    at(
+        C::Geirrod,
+        4,
+        10,
+        &[C::Fornjot],
+        2373,
+        "Prensava placas de casco em Mimas. Agora as atira pela outra ponta.",
+    ),
+    at(
+        C::Gridr,
+        6,
+        10,
+        &[C::Aegir],
+        2374,
+        "Partia cometas para vender a água. O gelo da proa é o último pedaço que sobrou.",
+    ),
+    at(
+        C::Eggther,
+        0,
+        11,
+        &[C::Aegaeon],
+        2375,
+        "Era o forte que vigiava a divisa de Encélado. A Frente levou a divisa junto com ele.",
+    ),
+    at(
+        C::Mundilfari,
+        2,
+        11,
+        &[C::Beli],
+        2377,
+        "Os silos giram no eixo de um elevador espacial que nunca ficou pronto.",
+    ),
+    at(
+        C::Thiazzi,
+        4,
+        11,
+        &[C::Geirrod],
+        2379,
+        "Os dois canos vieram da mesma montanha e contam histórias diferentes sobre quem furou melhor.",
+    ),
+    at(
+        C::Skrymir,
+        6,
+        11,
+        &[C::Gridr],
+        2380,
+        "Escavaram meia lua para morar nela. Quando a guerra chegou, puseram motores.",
+    ),
+    at(
+        C::Alvaldi,
+        3,
+        11,
+        &[C::Bebhionn],
+        2382,
+        "O estaleiro fugiu com quatro naves ainda nas carreiras, e todas entraram na conta do casco.",
+    ),
+    at(
+        C::Jarnsaxa,
+        1,
+        11,
+        &[C::Hyrrokkin],
+        2384,
+        "Os caças são consertados, armados e lançados sem que ninguém precise fechar a doca.",
+    ),
 ];
 
 /// Everything on the board of a nation.
@@ -1159,7 +1426,7 @@ pub fn board(faction: Faction) -> &'static [Place] {
     }
 }
 
-pub fn eras(faction: Faction) -> &'static [Era; 5] {
+pub fn eras(faction: Faction) -> &'static [Era; 6] {
     match faction {
         Faction::Earth => &EARTH_ERAS,
         Faction::Venus => &VENUS_ERAS,

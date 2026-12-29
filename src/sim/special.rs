@@ -85,7 +85,7 @@ impl Battle {
             return;
         };
         let weapon = weapon.spec();
-        let crewed = ship.power() > 0.0 && ship.alive_crew() > 0;
+        let crewed = ship.power() > 0.0 && ship.is_manned();
         for gun in 0..self.ships[index].gadgets.len() {
             let ship = &mut self.ships[index];
             let output = ship.modules[ship.spec.specials[gun].module].output();
@@ -195,7 +195,7 @@ impl Battle {
         let aim = ship.gadgets[gun].aim;
         let start = Self::muzzle(ship, &mount, aim);
         ship.gadgets[gun].active = true;
-        ship.heat += weapon.heat * DT;
+        ship.heat += weapon.heat * DT * ship.spec.warming();
         self.beams.push(Beam {
             ship: ShipId(index),
             from: start,
@@ -278,7 +278,7 @@ impl Battle {
         let lit = ship.controls.fire_special && ship.main_power() > 0.0 && ship.heat < TOO_HOT;
         ship.gadgets[gun].active = lit;
         if lit {
-            ship.heat += weapon.heat * DT / ship.gadgets.len() as f64;
+            ship.heat += weapon.heat * DT * ship.spec.warming() / ship.gadgets.len() as f64;
         }
     }
 
@@ -336,7 +336,7 @@ impl Battle {
         let state = &mut ship.gadgets[gun];
         state.rounds = state.rounds.saturating_sub(1);
         state.active = true;
-        ship.heat += weapon.heat;
+        ship.heat += weapon.heat * ship.spec.warming();
         let dir = ship.rot * scattered;
         let pos = Self::muzzle(ship, &ship.spec.specials[gun], aim);
         self.next_round += 1;
@@ -434,7 +434,7 @@ impl Battle {
         let copy = self.replica.is_some();
         for target in 0..self.ships.len() {
             let ship = &self.ships[target];
-            if ship.team == round.team || !ship.is_present() {
+            if ship.team == round.team || !ship.is_solid() {
                 continue;
             }
             let from = round.prev_pos - ship.prev_pos;

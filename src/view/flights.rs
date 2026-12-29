@@ -242,7 +242,7 @@ fn doing(battle: &Battle, me: &Ship, flight: usize, one: Option<u8>) -> (Glyph, 
         let ship = battle.ship(mark);
         format!("{}, {}", ship.name, gap(ship.pos))
     };
-    let alive = |craft: &&Ship| !craft.destroyed && !craft.withdrawn && craft.alive_crew() > 0;
+    let alive = |craft: &&Ship| !craft.destroyed && !craft.withdrawn && craft.is_manned();
     if !crew().any(|craft| alive(&craft)) {
         return (Glyph::Skull, "Perdida".into(), BAD);
     }
@@ -273,7 +273,7 @@ fn condition(craft: &Ship) -> (Color, f64) {
     let Some(berth) = craft.berth else {
         return (Color::NONE, 0.0);
     };
-    if craft.destroyed || craft.withdrawn || craft.alive_crew() == 0 {
+    if craft.destroyed || craft.withdrawn || !craft.is_manned() {
         (BAD.with_alpha(0.4), 0.0)
     } else if !berth.docked {
         (FRIEND, craft.delta_v / craft.spec.delta_v)

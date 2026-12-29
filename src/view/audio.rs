@@ -494,6 +494,7 @@ fn play_events(
             | Event::ModuleDamaged { .. }
             | Event::ModuleRepaired { .. }
             | Event::CrewHurt { .. }
+            | Event::OfficerHurt { .. }
             | Event::HelmRelieved { .. }
             | Event::FireStarted { .. }
             | Event::CoreBreaching { .. }

@@ -7,7 +7,7 @@ use crate::sim::arms::Method;
 use crate::sim::spec::{ShipClass, ShipSpec, spec};
 use bevy::prelude::*;
 
-pub const ROMAN: [&str; 8] = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII"];
+pub const ROMAN: [&str; 10] = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
 
 /// Width of everything about a ship, on every page that shows one.
 pub const WIDTH: f32 = 684.0;
@@ -387,7 +387,14 @@ pub fn spawn_details(
         for (glyph, value) in [
             (Glyph::Length, format!("{} m", figure(ship.length, 0))),
             (Glyph::Crate, format!("{} t", thousands(ship.mass))),
-            (Glyph::Crew, format!("{} tripulantes", ship.crew.len())),
+            (
+                Glyph::Crew,
+                format!(
+                    "{} tripulantes, mínimo {}",
+                    thousands(f64::from(ship.complement())),
+                    ship.skeleton
+                ),
+            ),
             (Glyph::Decoy, format!("{} iscas", ship.decoys)),
         ] {
             line.spawn(f.glyph(glyph, 16.0, DIM));
