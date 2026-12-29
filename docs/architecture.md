@@ -134,13 +134,14 @@ Um campo novo em `Controls` já entra na fita. Qualquer outra mudança feita na 
 
 ## Batalhas grandes
 
-Com 64 naves há até 15 mil projéteis no ar. Medido em uma GTX 1050 com um Ryzen 7 1800X, o jogo fica em 60 quadros por segundo, com cerca de 14 ms de trabalho na linha principal no pior momento, 1,2 GB de memória e de 680 a 870 MB na placa. A folga maior é da placa: o que costuma atrasar é o processador. `--meter` escreve essas medidas no log a cada segundo, e `cargo test --lib fleet_report -- --ignored --nocapture` mostra quanto custa um passo da simulação.
+Com 64 naves há até 15 mil projéteis no ar. Medido em uma GTX 1050 com um Ryzen 7 1800X, o jogo fica em 60 quadros por segundo, com cerca de 14 ms de trabalho na linha principal no pior momento, 1,2 GB de memória e de 560 a 680 MB na placa. A folga maior é da placa: o que costuma atrasar é o processador. `--meter` escreve essas medidas no log a cada segundo, e `cargo test --lib fleet_report -- --ignored --nocapture` mostra quanto custa um passo da simulação.
 
 - Cada projétil só é comparado com o que está na mesma faixa do campo (`Lane`, em `sim/mod.rs`).
 - As decisões dos capitães, a mira dos canhões e a triagem dos projéteis são divididas entre núcleos (`sim/share.rs`), em threads que ficam abertas. Essas partes só leem o campo de batalha, e as respostas voltam em ordem, então a batalha é a mesma em qualquer computador.
 - Cada nave tem três modelos (`Detail`, em `view/ships.rs`). Abaixo de 15% da altura da tela, o casco perde o que é menor que um ponto e as torres viram parte dele. Abaixo de 6,5%, sobram poucos milhares de triângulos, sem chamas nem radiadores. A nave seguida, o alvo e os destroços têm sempre o modelo completo. Cada modelo é uma entidade sem pai comum, para que os escondidos não precisem acompanhar a nave.
 - Traçantes, faíscas, fumaça e clarões vão para a placa como registros de 48 bytes, e `sprites.wesl` calcula os cantos de cada um e desenha fogo, gás, cascas e clarões a partir de uma textura de ruído (`cloud_noise`). Refazer as malhas no processador custava 8 ms por quadro, somadas a linha principal e a do desenho.
 - `sharpness.rs` reduz a cena a até 70% da largura e da altura quando a placa passa do tempo de um quadro, e `upscale.wesl` a espalha de volta antes do brilho. A interface fica fora disso. Se o atraso for do processador, nada muda, porque desenhar menos pontos não ajudaria.
+- A memória da placa é reservada em blocos de 8 MB. Com os de 64 MB, o tamanho que o wgpu escolhe para economizar, uma batalha de 64 naves reservava quase 200 MB a mais, e o que era liberado não voltava para a placa.
 - O telescópio é desenhado um quadro sim, outro não. No `--meter`, o custo dele aparece separado, com `telescope:` na frente.
 - As cópias menores das texturas guardam a aspereza do relevo que elas perderam (`steadied`, em `textures.rs`), para as chapas distantes não cintilarem.
 - Um furo é um pedaço de malha plana sobre o casco. O shader segue o olhar para dentro e desenha a borda rasgada e as cavernas atrás dela, então não há geometria a mais. Cada nave guarda os 40 mais recentes.

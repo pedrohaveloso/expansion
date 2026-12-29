@@ -162,6 +162,10 @@ impl Options {
     }
 }
 
+/// Memory of the card is reserved a block at a time, and a block only goes back when nothing is
+/// left in it. The sizes the library offers left 200 MB of a large battle unused.
+const BLOCK: u64 = 8 << 20;
+
 pub fn run(options: Options) -> AppExit {
     let mode = if options.windowed || options.at.is_some() {
         WindowMode::Windowed
@@ -218,9 +222,10 @@ pub fn run(options: Options) -> AppExit {
     if options.tour {
         app.add_plugins(tour::TourPlugin);
     }
-    // The default reserves video memory 256 MB at a time, too coarse for a 2 GB card.
     let graphics = WgpuSettings {
-        memory_hints: MemoryHints::MemoryUsage,
+        memory_hints: MemoryHints::Manual {
+            suballocated_device_memory_block_size: BLOCK..BLOCK + 1,
+        },
         ..default()
     };
     app.add_plugins(

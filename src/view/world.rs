@@ -8,6 +8,7 @@ use bevy::asset::{RenderAssetUsages, embedded_asset, load_embedded_asset};
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::light::{
     CascadeShadowConfigBuilder, DirectionalLightShadowMap, NotShadowCaster, NotShadowReceiver,
+    PointLightShadowMap,
 };
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
@@ -137,6 +138,8 @@ impl Plugin for WorldPlugin {
             .add_plugins(MaterialPlugin::<HoleMaterial>::default())
             .insert_resource(ClearColor(Color::BLACK))
             .insert_resource(DirectionalLightShadowMap { size: 2048 })
+            // No lamp casts shadows, but the engine keeps 24 MB of the card for them.
+            .insert_resource(PointLightShadowMap { size: 1 })
             .add_systems(PreStartup, load_palette)
             .add_systems(Startup, (spawn_sun, spawn_stars));
         // Buffers grow by copying themselves into a larger one. Smaller buffers keep both
